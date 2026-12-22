@@ -44,6 +44,12 @@ export type Track = {
   clips: AudioClip[];
 };
 
+/** Timeline loop range in seconds. */
+export type LoopRange = {
+  start: number;
+  end: number;
+};
+
 export type ClipMeta = Omit<AudioClip, 'data' | 'peaks'>;
 
 export type TrackMeta = Omit<Track, 'clips'> & {

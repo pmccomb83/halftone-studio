@@ -1,4 +1,4 @@
-import type { AudioClip, MasterSettings, RecordedTake, Track } from '../types';
+import type { AudioClip, LoopRange, MasterSettings, RecordedTake, Track } from '../types';
 import {
   bufferChannels,
   integratedLoudnessOfBuffer,
@@ -433,7 +433,11 @@ export class StudioEngine {
   private startFrom = 0;
   private playToken = 0;
   private endTimer: number | null = null;
+  private loopTimer: number | null = null;
   private playingSignature = '';
+  private playingTracks: Track[] = [];
+  private loopRange: LoopRange | null = null;
+  private loopNextBoundaryCtx = 0;
 
   private inputMeterBuf: Float32Array<ArrayBuffer> | null = null;
   private outputMeterBuf: Float32Array<ArrayBuffer> | null = null;
@@ -802,6 +806,43 @@ export class StudioEngine {
     };
   }
 
+  /** Set or clear the loop range. Playback restarts inside a new range. */
+  setLoop(range: LoopRange | null): void {
+    const next =
+      range && range.end - range.start > 0.05
+        ? { start: Math.max(0, range.start), end: range.end }
+        : null;
+    if (!next && !this.loopRange) return;
+    if (
+      next &&
+      this.loopRange &&
+      Math.abs(next.start - this.loopRange.start) < 0.001 &&
+      Math.abs(next.end - this.loopRange.end) < 0.001
+    ) {
+      return;
+    }
+    this.loopRange = next;
+    if (!this.playing || !this.ctx) return;
+
+    const position = this.getPosition();
+    let restartAt = position;
+    if (next && (position < next.start - 0.01 || position >= next.end - 0.01)) {
+      restartAt = next.start;
+    }
+    void this.play(this.playingTracks, restartAt).catch(() => {
+      this.playing = false;
+      this.callbacks.onPlaybackEnd?.();
+    });
+  }
+
+  private effectiveLoop(total = this.mixDuration): LoopRange | null {
+    if (!this.loopRange) return null;
+    const start = Math.max(0, this.loopRange.start);
+    const end = Math.min(this.loopRange.end, total);
+    if (end - start <= 0.05) return null;
+    return { start, end };
+  }
+
   syncMix(tracks: Track[]): void {
     this.mixDuration = mixDuration(tracks);
     const signature = arrangementSignature(tracks);
@@ -815,8 +856,16 @@ export class StudioEngine {
         return;
       }
       const position = this.getPosition();
-      const restartAt =
-        position >= this.mixDuration - 0.02 ? Math.max(0, this.mixDuration - 0.05) : position;
+      const loop = this.effectiveLoop(this.mixDuration);
+      let restartAt = position;
+      if (loop) {
+        restartAt =
+          position >= loop.start - 0.01 && position < loop.end - 0.01
+            ? position
+            : loop.start;
+      } else if (position >= this.mixDuration - 0.02) {
+        restartAt = Math.max(0, this.mixDuration - 0.05);
+      }
       void this.play(tracks, restartAt).catch(() => {
         this.playing = false;
         this.callbacks.onPlaybackEnd?.();
@@ -835,6 +884,56 @@ export class StudioEngine {
     }
   }
 
+  /** Schedule every clip that overlaps a timeline segment. */
+  private scheduleSegment(
+    ctx: BaseAudioContext,
+    tracks: Track[],
+    startSec: number,
+    endSec: number,
+    when: number,
+    token: number,
+    bufferCache: Map<string, AudioBuffer>,
+  ): void {
+    if (endSec <= startSec + 0.0001) return;
+    for (const track of tracks) {
+      const node = this.trackNodes.get(track.id);
+      if (!node) continue;
+      for (const clip of track.clips) {
+        if (clip.duration <= 0) continue;
+        const clipStart = clip.start;
+        const clipEnd = clip.start + clip.duration;
+        const playStart = Math.max(clipStart, startSec);
+        const playEnd = Math.min(clipEnd, endSec);
+        if (playEnd - playStart <= 0.001) continue;
+        const buffer = clipBuffer(ctx, clip, bufferCache);
+        if (!buffer) continue;
+
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        const clipLevel = ctx.createGain();
+        clipLevel.gain.value = clipGain(clip);
+        source.connect(clipLevel).connect(node.gain);
+        source.start(
+          when + (playStart - startSec),
+          Math.max(0, clip.offset + (playStart - clipStart)),
+          Math.max(0.001, playEnd - playStart),
+        );
+        source.onended = () => {
+          if (token !== this.playToken) return;
+          const index = node.sources.indexOf(source);
+          if (index >= 0) node.sources.splice(index, 1);
+          try {
+            source.disconnect();
+            clipLevel.disconnect();
+          } catch {
+            // The graph may already be torn down.
+          }
+        };
+        node.sources.push(source);
+      }
+    }
+  }
+
   async play(tracks: Track[], from = 0): Promise<number> {
     const total = mixDuration(tracks);
     if (tracks.length === 0 || total <= 0) {
@@ -842,8 +941,13 @@ export class StudioEngine {
     }
     const ctx = await this.ensureContext();
 
+    this.playingTracks = tracks;
     this.stopSources();
-    const startFrom = clamp(from, 0, Math.max(0, total - 0.01));
+    const loop = this.effectiveLoop(total);
+    let startFrom = clamp(from, 0, Math.max(0, total - 0.01));
+    if (loop && (startFrom < loop.start - 0.001 || startFrom >= loop.end - 0.001)) {
+      startFrom = loop.start;
+    }
     const when = ctx.currentTime + 0.045;
     const anySolo = tracks.some((track) => track.soloed);
     const bufferCache = new Map<string, AudioBuffer>();
@@ -854,51 +958,13 @@ export class StudioEngine {
     for (const track of tracks) {
       const gainValue = effectiveGain(track, anySolo);
       if (gainValue <= 0 || track.clips.length === 0) continue;
-      const hasAudibleClip = track.clips.some(
-        (clip) => clip.duration > 0 && clip.start + clip.duration > startFrom + 0.001,
-      );
-      if (!hasAudibleClip) continue;
 
       const gain = ctx.createGain();
       gain.gain.value = gainValue;
       const panner = ctx.createStereoPanner();
       panner.pan.value = clamp(track.pan, -1, 1);
       gain.connect(panner).connect(this.masterChain!.input);
-      const sources: AudioBufferSourceNode[] = [];
-
-      for (const clip of track.clips) {
-        if (clip.duration <= 0) continue;
-        if (clip.start + clip.duration <= startFrom + 0.001) continue;
-        const buffer = clipBuffer(ctx, clip, bufferCache);
-        if (!buffer) continue;
-
-        const source = ctx.createBufferSource();
-        source.buffer = buffer;
-        const clipLevel = ctx.createGain();
-        clipLevel.gain.value = clipGain(clip);
-        source.connect(clipLevel).connect(gain);
-
-        if (clip.start >= startFrom) {
-          source.start(when + (clip.start - startFrom), Math.max(0, clip.offset), clip.duration);
-        } else {
-          const skip = startFrom - clip.start;
-          const remaining = clip.duration - skip;
-          if (remaining <= 0.001) {
-            source.disconnect();
-            clipLevel.disconnect();
-            continue;
-          }
-          source.start(when, Math.max(0, clip.offset + skip), remaining);
-        }
-        sources.push(source);
-      }
-
-      if (sources.length === 0) {
-        gain.disconnect();
-        panner.disconnect();
-        continue;
-      }
-      this.trackNodes.set(track.id, { sources, gain, panner });
+      this.trackNodes.set(track.id, { sources: [], gain, panner });
     }
 
     this.playing = true;
@@ -907,11 +973,30 @@ export class StudioEngine {
     this.startFrom = startFrom;
     this.currentPosition = startFrom;
 
-    const endDelay = Math.max(0.05, when + (total - startFrom) - ctx.currentTime + 0.03);
-    this.endTimer = window.setTimeout(() => {
-      if (token !== this.playToken || !this.playing) return;
-      this.finishPlayback(total);
-    }, endDelay * 1000);
+    if (loop) {
+      this.scheduleSegment(ctx, tracks, startFrom, loop.end, when, token, bufferCache);
+      const loopLength = loop.end - loop.start;
+      const lead = Math.min(0.25, loopLength / 2);
+      this.loopNextBoundaryCtx = when + (loop.end - startFrom);
+
+      const scheduleNextCycle = () => {
+        if (token !== this.playToken || !this.playing) return;
+        const boundary = Math.max(this.loopNextBoundaryCtx, ctx.currentTime + 0.01);
+        this.scheduleSegment(ctx, tracks, loop.start, loop.end, boundary, token, bufferCache);
+        this.loopNextBoundaryCtx = boundary + loopLength;
+        const delay = Math.max(0, (this.loopNextBoundaryCtx - lead - ctx.currentTime) * 1000);
+        this.loopTimer = window.setTimeout(scheduleNextCycle, delay);
+      };
+      const delay = Math.max(0, (this.loopNextBoundaryCtx - lead - ctx.currentTime) * 1000);
+      this.loopTimer = window.setTimeout(scheduleNextCycle, delay);
+    } else {
+      this.scheduleSegment(ctx, tracks, startFrom, total, when, token, bufferCache);
+      const endDelay = Math.max(0.05, when + (total - startFrom) - ctx.currentTime + 0.03);
+      this.endTimer = window.setTimeout(() => {
+        if (token !== this.playToken || !this.playing) return;
+        this.finishPlayback(total);
+      }, endDelay * 1000);
+    }
 
     return startFrom;
   }
@@ -929,6 +1014,15 @@ export class StudioEngine {
   getPosition(): number {
     if (!this.playing || !this.ctx) return this.currentPosition;
     const elapsed = Math.max(0, this.ctx.currentTime - this.startAtCtxTime);
+    const loop = this.effectiveLoop(this.mixDuration);
+    if (loop) {
+      const firstSpan = Math.max(0, loop.end - this.startFrom);
+      if (elapsed < firstSpan) return clamp(this.startFrom + elapsed, 0, this.mixDuration);
+      const loopLength = loop.end - loop.start;
+      if (loopLength > 0) {
+        return clamp(loop.start + ((elapsed - firstSpan) % loopLength), 0, this.mixDuration);
+      }
+    }
     return clamp(this.startFrom + elapsed, 0, this.mixDuration);
   }
 
@@ -974,6 +1068,10 @@ export class StudioEngine {
     if (this.endTimer !== null) {
       window.clearTimeout(this.endTimer);
       this.endTimer = null;
+    }
+    if (this.loopTimer !== null) {
+      window.clearTimeout(this.loopTimer);
+      this.loopTimer = null;
     }
     for (const node of this.trackNodes.values()) {
       for (const source of node.sources) {

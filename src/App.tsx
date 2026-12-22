@@ -81,6 +81,7 @@ import type {
   BeforeInstallPromptEvent,
   ExportOptions,
   LibrarySong,
+  LoopRange,
   MasterMetrics,
   MasterSettings,
   PermissionState,
@@ -373,6 +374,8 @@ export default function App() {
 
   const [armedTrackId, setArmedTrackId] = useState<string | null>(null);
   const [selectedClip, setSelectedClip] = useState<SelectedClip>(null);
+  const [loopRange, setLoopRange] = useState<LoopRange | null>(null);
+  const [loopEnabled, setLoopEnabled] = useState(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -594,6 +597,8 @@ export default function App() {
       armedTrackIdRef.current = restoredArmed;
       selectedClipRef.current = null;
       setSelectedClip(null);
+      setLoopRange(null);
+      setLoopEnabled(false);
       audioSavedIdsRef.current = new Set(audioRecords.keys());
       lastSavedSigRef.current.set(id, songSignature(makeSongDraft(id, restoredState)));
       docStateRef.current = restoredState;
@@ -632,6 +637,8 @@ export default function App() {
     armedTrackIdRef.current = first.id;
     selectedClipRef.current = null;
     setSelectedClip(null);
+    setLoopRange(null);
+    setLoopEnabled(false);
     audioSavedIdsRef.current = new Set();
     songIdRef.current = null;
     setSongId(null);
@@ -832,6 +839,10 @@ export default function App() {
     engine.syncMix(tracks);
   }, [engine, tracks]);
 
+  useEffect(() => {
+    engine.setLoop(loopEnabled ? loopRange : null);
+  }, [engine, loopRange, loopEnabled]);
+
   useEffect(
     () => () => {
       engine.dispose();
@@ -1026,10 +1037,11 @@ export default function App() {
         armedTrackIdRef.current = targetTrack.id;
       }
 
-      const startPos = Math.max(0, engine.getPosition());
+      let startPos = Math.max(0, engine.getPosition());
       const total = mixDuration(existing);
       if (!engine.isPlaying() && total > startPos + 0.01) {
         const actual = await engine.play(existing, startPos);
+        startPos = actual;
         setPosition(actual);
         setIsPlaying(true);
         startedPlayback = true;
@@ -1318,6 +1330,33 @@ export default function App() {
       setIsPlaying(true);
     } catch (error) {
       notify(errorText(error, 'Playback could not start.'), 'error');
+    }
+  };
+
+  const handleLoopRangeChange = (range: LoopRange | null) => {
+    if (!range) {
+      setLoopRange(null);
+      setLoopEnabled(false);
+      return;
+    }
+    const start = Math.max(0, roundTo(range.start, 3));
+    const end = Math.max(start + 0.05, roundTo(range.end, 3));
+    setLoopRange({ start, end });
+    setLoopEnabled(true);
+    if (!engine.isPlaying()) {
+      engine.setPosition(start);
+      setPosition(start);
+    }
+  };
+
+  const handleLoopEnabledChange = (enabled: boolean) => {
+    setLoopEnabled(enabled);
+    if (enabled && loopRange && !engine.isPlaying()) {
+      const current = engine.getPosition();
+      if (current < loopRange.start - 0.01 || current >= loopRange.end - 0.01) {
+        engine.setPosition(loopRange.start);
+        setPosition(loopRange.start);
+      }
     }
   };
 
@@ -2164,6 +2203,10 @@ export default function App() {
             recordingElapsed={recordingElapsed}
             importing={importing}
             disabled={autoBusy || exporting}
+            loopRange={loopRange}
+            loopEnabled={loopEnabled}
+            onLoopRangeChange={handleLoopRangeChange}
+            onLoopEnabledChange={handleLoopEnabledChange}
             onAddTrack={handleAddTrack}
             onImportClick={handleImportClick}
             onSeek={(seconds) => {

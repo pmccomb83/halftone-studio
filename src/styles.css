@@ -973,6 +973,96 @@ button:disabled {
   white-space: nowrap;
 }
 
+.loop-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.loop-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 253, 249, 0.7);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s;
+}
+
+.loop-toggle svg {
+  color: var(--orange);
+}
+
+.loop-toggle:hover:not(:disabled) {
+  border-color: rgba(242, 92, 51, 0.45);
+  color: var(--ink);
+}
+
+.loop-toggle.is-active {
+  border-color: rgba(242, 92, 51, 0.45);
+  background: rgba(242, 92, 51, 0.12);
+  color: var(--ink);
+}
+
+.loop-toggle .loop-time {
+  color: var(--ink-soft);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.loop-toggle:disabled,
+.loop-clear:disabled {
+  opacity: 0.45;
+}
+
+.loop-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: rgba(255, 253, 249, 0.7);
+  color: var(--muted);
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s;
+}
+
+.loop-clear:hover:not(:disabled) {
+  border-color: rgba(242, 92, 51, 0.45);
+  background: rgba(242, 92, 51, 0.1);
+  color: var(--ink);
+}
+
+.loop-empty {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
 .arr-actions {
   display: flex;
   align-items: center;
@@ -1381,6 +1471,7 @@ button:disabled {
   position: absolute;
   top: 0;
   bottom: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   padding-left: 6px;
@@ -1393,8 +1484,56 @@ button:disabled {
   pointer-events: none;
 }
 
+.loop-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  min-width: 2px;
+  border-right: 1.5px solid var(--orange);
+  border-left: 1.5px solid var(--orange);
+  background: rgba(242, 92, 51, 0.24);
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.loop-band.is-draft {
+  border-color: rgba(242, 92, 51, 0.65);
+  border-style: dashed;
+  background: rgba(242, 92, 51, 0.14);
+}
+
+.loop-band.is-off {
+  border-color: var(--muted-2);
+  background: rgba(28, 27, 24, 0.08);
+  opacity: 0.55;
+}
+
 .daw-lanes {
   position: relative;
+}
+
+.loop-region {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  border-right: 1px solid rgba(242, 92, 51, 0.5);
+  border-left: 1px solid rgba(242, 92, 51, 0.5);
+  background: rgba(242, 92, 51, 0.07);
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.loop-region.is-draft {
+  border-style: dashed;
+  background: rgba(242, 92, 51, 0.05);
+}
+
+.loop-region.is-off {
+  border-color: rgba(28, 27, 24, 0.22);
+  background: rgba(28, 27, 24, 0.04);
+  opacity: 0.55;
 }
 
 .daw-lane {

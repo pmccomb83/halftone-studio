@@ -1,18 +1,20 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import {
   Copy,
   LoaderCircle,
   MousePointer2,
   Plus,
+  Repeat,
   Scissors,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import type { StudioEngine } from '../audio/engine';
 import { clipPeakBuckets } from '../audio/peaks';
 import { MiniWave } from './MiniWave';
-import type { AudioClip, Track } from '../types';
+import type { AudioClip, LoopRange, Track } from '../types';
 import {
   clamp,
   countClips,
@@ -39,6 +41,10 @@ type ArrangementProps = {
   recordingElapsed: number;
   importing: boolean;
   disabled: boolean;
+  loopRange: LoopRange | null;
+  loopEnabled: boolean;
+  onLoopRangeChange: (range: LoopRange | null) => void;
+  onLoopEnabledChange: (enabled: boolean) => void;
   onAddTrack: () => void;
   onImportClick: () => void;
   onSeek: (seconds: number) => void;
@@ -66,6 +72,8 @@ type ArrangementProps = {
 const MOVE_SNAP = 0.25;
 const TRIM_SNAP = 0.1;
 const MIN_CLIP = 0.1;
+const MIN_LOOP = 0.25;
+const RANGE_DRAG_PX = 5;
 
 type DragMode = 'move' | 'trim-left' | 'trim-right';
 
@@ -644,6 +652,10 @@ export function Arrangement({
   recordingElapsed,
   importing,
   disabled,
+  loopRange,
+  loopEnabled,
+  onLoopRangeChange,
+  onLoopEnabledChange,
   onAddTrack,
   onImportClick,
   onSeek,
@@ -670,6 +682,10 @@ export function Arrangement({
   }, [visibleDuration, tickStep]);
 
   const gridStep = `${(tickStep / visibleDuration) * 100}%`;
+  const [draftRange, setDraftRange] = useState<LoopRange | null>(null);
+  const rangeDragRef = useRef<{ pointerId: number; anchor: number; startX: number } | null>(null);
+  const shownLoopRange = draftRange ?? loopRange;
+  const loopStateClass = draftRange ? ' is-draft' : loopEnabled ? ' is-active' : ' is-off';
   const selectedTrack = selectedClip ? tracks.find((track) => track.id === selectedClip.trackId) : null;
   const selected = selectedTrack
     ? selectedTrack.clips.find((clip) => clip.id === selectedClip?.clipId) ?? null
@@ -682,10 +698,65 @@ export function Arrangement({
     onSeek(clamp(raw, 0, Math.max(0, visibleDuration - 0.02)));
   };
 
+  const rulerTime = (element: HTMLElement, clientX: number): number => {
+    const rect = element.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    return clamp(((clientX - rect.left) / rect.width) * visibleDuration, 0, visibleDuration);
+  };
+
   const handleRulerPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || isRecording || transportBusy) return;
+    if (event.button !== 0 || isRecording || transportBusy || disabled) return;
     onSelectClip(null);
-    seekFromPointer(event);
+    rangeDragRef.current = {
+      pointerId: event.pointerId,
+      anchor: rulerTime(event.currentTarget, event.clientX),
+      startX: event.clientX,
+    };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture can fail if the pointer is already gone.
+    }
+  };
+
+  const handleRulerPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = rangeDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (Math.abs(event.clientX - drag.startX) < RANGE_DRAG_PX) {
+      setDraftRange(null);
+      return;
+    }
+    const current = rulerTime(event.currentTarget, event.clientX);
+    setDraftRange({
+      start: roundTo(Math.min(drag.anchor, current), 2),
+      end: roundTo(Math.max(drag.anchor, current), 2),
+    });
+  };
+
+  const finishRulerPointer = (event: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    const drag = rangeDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    rangeDragRef.current = null;
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // The pointer capture may already be released.
+    }
+    setDraftRange(null);
+    if (cancelled) return;
+
+    const current = rulerTime(event.currentTarget, event.clientX);
+    if (Math.abs(event.clientX - drag.startX) >= RANGE_DRAG_PX) {
+      const start = roundTo(Math.min(drag.anchor, current), 2);
+      const end = roundTo(Math.max(drag.anchor, current), 2);
+      if (end - start >= MIN_LOOP) {
+        onLoopRangeChange({ start, end });
+        return;
+      }
+    }
+    onSeek(clamp(current, 0, Math.max(0, visibleDuration - 0.02)));
   };
 
   const handleLanePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -712,6 +783,41 @@ export function Arrangement({
             {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'} · {clipCount}{' '}
             {clipCount === 1 ? 'clip' : 'clips'} · {formatDuration(totalDuration)}
           </span>
+          <div className="loop-tools" role="group" aria-label="Loop range">
+            {loopRange ? (
+              <>
+                <button
+                  type="button"
+                  className={`loop-toggle${loopEnabled ? ' is-active' : ''}`}
+                  onClick={() => onLoopEnabledChange(!loopEnabled)}
+                  disabled={disabled || isRecording}
+                  aria-pressed={loopEnabled}
+                  title={loopEnabled ? 'Turn loop playback off' : 'Turn loop playback on'}
+                >
+                  <Repeat size={13} strokeWidth={2} aria-hidden="true" />
+                  <span>Loop</span>
+                  <span className="loop-time">
+                    {formatClock(loopRange.start, true)} – {formatClock(loopRange.end, true)}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="loop-clear"
+                  onClick={() => onLoopRangeChange(null)}
+                  disabled={disabled || isRecording}
+                  aria-label="Clear loop range"
+                  title="Clear loop range"
+                >
+                  <X size={13} strokeWidth={2} aria-hidden="true" />
+                </button>
+              </>
+            ) : (
+              <span className="loop-empty">
+                <Repeat size={12} strokeWidth={2} aria-hidden="true" />
+                Drag on the ruler to set a loop range
+              </span>
+            )}
+          </div>
         </div>
         <div className="arr-actions">
           <button
@@ -769,13 +875,29 @@ export function Arrangement({
             <div
               className="daw-ruler"
               onPointerDown={handleRulerPointerDown}
+              onPointerMove={handleRulerPointerMove}
+              onPointerUp={(event) => finishRulerPointer(event, false)}
+              onPointerCancel={(event) => finishRulerPointer(event, true)}
               role="slider"
               tabIndex={-1}
-              aria-label="Timeline ruler. Drag to move the playhead."
+              aria-label="Timeline ruler. Click to move the playhead. Drag to select a loop range."
               aria-valuemin={0}
               aria-valuemax={Math.round(visibleDuration)}
               aria-valuenow={Math.round(clamp(position, 0, visibleDuration))}
             >
+              {shownLoopRange ? (
+                <div
+                  className={`loop-band${loopStateClass}`}
+                  style={{
+                    left: `${clamp(shownLoopRange.start / visibleDuration, 0, 1) * 100}%`,
+                    width: `${Math.max(
+                      0.6,
+                      clamp((shownLoopRange.end - shownLoopRange.start) / visibleDuration, 0, 1) * 100,
+                    )}%`,
+                  }}
+                  aria-hidden="true"
+                />
+              ) : null}
               {ticks.map((tick) => (
                 <span
                   key={tick}
@@ -838,6 +960,19 @@ export function Arrangement({
                 );
               })}
               {tracks.length === 0 ? <div className="lane-empty standalone">Add a track to get started.</div> : null}
+              {shownLoopRange ? (
+                <div
+                  className={`loop-region${loopStateClass}`}
+                  style={{
+                    left: `${clamp(shownLoopRange.start / visibleDuration, 0, 1) * 100}%`,
+                    width: `${Math.max(
+                      0.6,
+                      clamp((shownLoopRange.end - shownLoopRange.start) / visibleDuration, 0, 1) * 100,
+                    )}%`,
+                  }}
+                  aria-hidden="true"
+                />
+              ) : null}
               <TimelinePlayhead engine={engine} visibleDuration={visibleDuration} />
             </div>
           </div>
@@ -862,7 +997,7 @@ export function Arrangement({
             <MousePointer2 size={16} strokeWidth={1.8} aria-hidden="true" />
             <span>
               <strong>Select a clip</strong> to split, duplicate, or delete it. Drag a clip to move it.
-              Drag the edges of a selected clip to trim it.
+              Drag the edges of a selected clip to trim it. Drag the ruler to set a loop range.
             </span>
             <span className="clip-hint-keys" aria-hidden="true">
               <kbd>Space</kbd> play <kbd>Delete</kbd> remove clip
