@@ -23,13 +23,22 @@ import {
   exportBufferChannels,
   renderMasteredMix,
   StudioEngine,
+  syncPluginDefinitions,
 } from './audio/engine';
+import {
+  DRUM_SAMPLE_RATE,
+  defaultDrumPattern,
+  renderDrumPattern,
+  sanitizeDrumPattern,
+} from './audio/drums';
 import { decodeAudioFile } from './audio/import';
 import { computePeaks } from './audio/peaks';
 import { downloadBlob, encodeWav } from './audio/wav';
 import { Arrangement, type SelectedClip } from './components/Arrangement';
 import { DeviceSelect } from './components/DeviceSelect';
+import { DrumEditor } from './components/DrumEditor';
 import { ExportModal } from './components/ExportModal';
+import { FxRack } from './components/FxRack';
 import { Knob } from './components/Knob';
 import { Library } from './components/Library';
 import { TransportBar, type InputStatus } from './components/TransportBar';
@@ -50,6 +59,8 @@ import {
   isFiniteNumber,
   makeId,
   mixDuration,
+  nextBeatName,
+  nextDrumTrackName,
   nextSongName,
   nextTakeName,
   nextTrackColor,
@@ -64,10 +75,13 @@ import {
 import {
   deleteAudio,
   deleteLegacySession,
+  deletePlugin,
   deleteSong,
   loadLibrary,
+  loadPlugins,
   loadSong,
   saveAudio,
+  savePlugin,
   saveSettings,
   saveSong,
   type LibrarySettings,
@@ -79,12 +93,16 @@ import type {
   AudioClip,
   AudioDeviceInfo,
   BeforeInstallPromptEvent,
+  DrumPattern,
   ExportOptions,
   LibrarySong,
   LoopRange,
   MasterMetrics,
   MasterSettings,
   PermissionState,
+  PluginDefinition,
+  PluginInstance,
+  PluginParamDef,
   PresetId,
   RecordedTake,
   TargetLufs,
@@ -128,21 +146,72 @@ function lufsPercent(value: number | null): number {
   return clamp(((value + 30) / 25) * 100, 0, 100);
 }
 
-function createEmptyTrack(name: string, colorIndex: number): Track {
+function createEmptyTrack(
+  name: string,
+  colorIndex: number,
+  kind: Track['kind'] = 'audio',
+): Track {
   return {
     id: makeId(),
     name,
+    kind,
     color: nextTrackColor(colorIndex),
     volume: 1,
     pan: 0,
     muted: false,
     soloed: false,
     clips: [],
+    inserts: [],
   };
+}
+
+/** Keep only well-formed insert records from saved data or imported files. */
+function sanitizeInserts(raw: unknown): PluginInstance[] {
+  if (!Array.isArray(raw)) return [];
+  const list: PluginInstance[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const record = entry as Record<string, unknown>;
+    if (
+      typeof record.id !== 'string' ||
+      !record.id ||
+      typeof record.pluginId !== 'string' ||
+      !record.pluginId ||
+      typeof record.processor !== 'string' ||
+      !record.processor
+    ) {
+      continue;
+    }
+    const params: Record<string, number> = {};
+    if (record.params && typeof record.params === 'object') {
+      for (const [key, value] of Object.entries(record.params as Record<string, unknown>)) {
+        if (typeof value === 'number' && Number.isFinite(value)) params[key] = value;
+      }
+    }
+    list.push({
+      id: record.id,
+      pluginId: record.pluginId,
+      processor: record.processor,
+      bypassed: Boolean(record.bypassed),
+      params,
+    });
+  }
+  return list;
+}
+
+/** Create a fresh insert with the processor's default parameter values. */
+function createInsertInstance(def: PluginDefinition, processor: string): PluginInstance {
+  const params: Record<string, number> = {};
+  for (const param of def.params[processor] ?? []) params[param.name] = param.defaultValue;
+  return { id: makeId(), pluginId: def.id, processor, bypassed: false, params };
 }
 
 function createDefaultTrack(existing: Track[]): Track {
   return createEmptyTrack(nextTrackName(existing), existing.length);
+}
+
+function createDrumTrack(existing: Track[]): Track {
+  return createEmptyTrack(nextDrumTrackName(existing), existing.length, 'drum');
 }
 
 function describeAddedClip(done: FinishedTake): string {
@@ -154,11 +223,13 @@ function stripTrack(track: Track): TrackMeta {
   return {
     id: track.id,
     name: track.name,
+    kind: track.kind,
     color: track.color,
     volume: track.volume,
     pan: track.pan,
     muted: track.muted,
     soloed: track.soloed,
+    inserts: track.inserts ?? [],
     clips: track.clips.map((clip) => ({
       id: clip.id,
       audioId: clip.audioId,
@@ -168,6 +239,7 @@ function stripTrack(track: Track): TrackMeta {
       duration: clip.duration,
       gainDb: clip.gainDb,
       sampleRate: clip.sampleRate,
+      ...(clip.drum ? { drum: clip.drum } : {}),
     })),
   };
 }
@@ -192,6 +264,7 @@ type SongDraftState = {
   tracks: Track[];
   armedTrackId: string | null;
   master: MasterSettings;
+  masterInserts: PluginInstance[];
   target: TargetLufs;
 };
 
@@ -215,6 +288,7 @@ function makeSongDraft(id: string, state: SongDraftState): Omit<StoredSong, 'upd
     tracks: state.tracks.map(stripTrack),
     armedTrackId: state.armedTrackId,
     master: state.master,
+    masterInserts: state.masterInserts,
     target: state.target,
   };
 }
@@ -226,6 +300,7 @@ function songSignature(draft: Omit<StoredSong, 'updatedAt'>): string {
     tracks: draft.tracks,
     armedTrackId: draft.armedTrackId,
     master: draft.master,
+    masterInserts: draft.masterInserts,
     target: draft.target,
   });
 }
@@ -276,6 +351,7 @@ function restoreTracksFromSession(
           duration,
           gainDb: isFiniteNumber(rawClip.gainDb) ? clamp(rawClip.gainDb, -12, 12) : 0,
           sampleRate,
+          drum: sanitizeDrumPattern(rawClip.drum),
           data: audio.data,
           peaks: computePeaks(audio.data),
         });
@@ -286,6 +362,7 @@ function restoreTracksFromSession(
           typeof rawTrack.name === 'string' && rawTrack.name.trim()
             ? rawTrack.name.slice(0, 28)
             : `Track ${String(index + 1).padStart(2, '0')}`,
+        kind: rawTrack.kind === 'drum' ? 'drum' : 'audio',
         color:
           typeof rawTrack.color === 'string' && rawTrack.color
             ? rawTrack.color
@@ -295,6 +372,7 @@ function restoreTracksFromSession(
         muted: Boolean(rawTrack.muted),
         soloed: Boolean(rawTrack.soloed),
         clips,
+        inserts: sanitizeInserts(rawTrack.inserts),
       });
     });
   } else if (session.version === 1 && Array.isArray(session.tracks)) {
@@ -331,6 +409,7 @@ function restoreTracksFromSession(
           {
             id: makeId(),
             name,
+            kind: 'audio',
             color:
               typeof meta.color === 'string' && meta.color ? meta.color : nextTrackColor(index),
             volume: isFiniteNumber(meta.volume) ? clamp(meta.volume, 0, 1.5) : 1,
@@ -338,6 +417,7 @@ function restoreTracksFromSession(
             muted: Boolean(meta.muted),
             soloed: Boolean(meta.soloed),
             clips: [clip],
+            inserts: [],
           },
         ];
       }),
@@ -359,6 +439,10 @@ export default function App() {
   const [title, setTitle] = useState('Untitled session');
   const [tracks, setTracks] = useState<Track[]>([]);
   const [master, setMaster] = useState<MasterSettings>(defaultMaster);
+  const [masterInserts, setMasterInserts] = useState<PluginInstance[]>([]);
+  const [plugins, setPlugins] = useState<PluginDefinition[]>([]);
+  const [fxTarget, setFxTarget] = useState('master');
+  const [importingPlugin, setImportingPlugin] = useState(false);
   const [target, setTarget] = useState<TargetLufs>(-14);
 
   const [selectedInputId, setSelectedInputId] = useState('');
@@ -374,6 +458,9 @@ export default function App() {
 
   const [armedTrackId, setArmedTrackId] = useState<string | null>(null);
   const [selectedClip, setSelectedClip] = useState<SelectedClip>(null);
+  const [drumEditor, setDrumEditor] = useState<{ trackId: string; clipId: string | null } | null>(
+    null,
+  );
   const [loopRange, setLoopRange] = useState<LoopRange | null>(null);
   const [loopEnabled, setLoopEnabled] = useState(false);
 
@@ -409,6 +496,7 @@ export default function App() {
   const armedTrackIdRef = useRef<string | null>(null);
   const selectedClipRef = useRef<SelectedClip>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const pluginInputRef = useRef<HTMLInputElement>(null);
   const keyboardActionsRef = useRef<{ togglePlay: () => void; deleteSelected: () => void }>({
     togglePlay: () => undefined,
     deleteSelected: () => undefined,
@@ -418,8 +506,15 @@ export default function App() {
   const songIdRef = useRef<string | null>(null);
   const busySwitchRef = useRef(false);
   const lastSavedSigRef = useRef<Map<string, string>>(new Map());
-  const docStateRef = useRef<SongDraftState>({ title, tracks, armedTrackId, master, target });
-  docStateRef.current = { title, tracks, armedTrackId, master, target };
+  const docStateRef = useRef<SongDraftState>({
+    title,
+    tracks,
+    armedTrackId,
+    master,
+    masterInserts,
+    target,
+  });
+  docStateRef.current = { title, tracks, armedTrackId, master, masterInserts, target };
 
   const applyTracks = useCallback((updater: (previous: Track[]) => Track[]) => {
     setTracks((previous) => {
@@ -577,12 +672,14 @@ export default function App() {
       }
       const nextTitle = validTitle(doc.title);
       const nextMaster = sanitizeMaster(doc.master);
+      const nextInserts = sanitizeInserts(doc.masterInserts);
       const nextTarget = sanitizeTarget(doc.target);
       const restoredState: SongDraftState = {
         title: nextTitle,
         tracks: restoredTracks,
         armedTrackId: restoredArmed,
         master: nextMaster,
+        masterInserts: nextInserts,
         target: nextTarget,
       };
 
@@ -591,12 +688,15 @@ export default function App() {
       setTracks(restoredTracks);
       setTitle(nextTitle);
       setMaster(nextMaster);
+      setMasterInserts(nextInserts);
+      setFxTarget(restoredTracks[0]?.id ?? 'master');
       setTarget(nextTarget);
       engine.setMasterSettings(nextMaster);
       setArmedTrackId(restoredArmed);
       armedTrackIdRef.current = restoredArmed;
       selectedClipRef.current = null;
       setSelectedClip(null);
+      setDrumEditor(null);
       setLoopRange(null);
       setLoopEnabled(false);
       audioSavedIdsRef.current = new Set(audioRecords.keys());
@@ -625,18 +725,22 @@ export default function App() {
       tracks: [first],
       armedTrackId: first.id,
       master: nextMaster,
+      masterInserts: [],
       target: -14,
     };
     tracksRef.current = [first];
     setTracks([first]);
     setTitle('Untitled session');
     setMaster(nextMaster);
+    setMasterInserts([]);
+    setFxTarget(first.id);
     setTarget(-14);
     engine.setMasterSettings(nextMaster);
     setArmedTrackId(first.id);
     armedTrackIdRef.current = first.id;
     selectedClipRef.current = null;
     setSelectedClip(null);
+    setDrumEditor(null);
     setLoopRange(null);
     setLoopEnabled(false);
     audioSavedIdsRef.current = new Set();
@@ -656,8 +760,10 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const snapshot = await loadLibrary();
+      const [snapshot, storedPlugins] = await Promise.all([loadLibrary(), loadPlugins()]);
       if (cancelled) return;
+      setPlugins(storedPlugins);
+      syncPluginDefinitions(storedPlugins);
 
       let songs: LibrarySong[] = [];
       let settings = snapshot.settings;
@@ -691,6 +797,7 @@ export default function App() {
           tracks: legacyTracks,
           armedTrackId: legacyArmed,
           master: sanitizeMaster(legacyDoc.master),
+          masterInserts: sanitizeInserts(legacyDoc.masterInserts),
           target: sanitizeTarget(legacyDoc.target),
         });
         const doc: StoredSong = { ...draft, updatedAt: Date.now() };
@@ -758,6 +865,7 @@ export default function App() {
         setTracks([first]);
         setArmedTrackId(first.id);
         armedTrackIdRef.current = first.id;
+        setFxTarget(first.id);
       }
 
       setSaveState('saved');
@@ -832,6 +940,16 @@ export default function App() {
   }, [engine, master]);
 
   useEffect(() => {
+    syncPluginDefinitions(plugins);
+  }, [plugins]);
+
+  useEffect(() => {
+    void engine.setMasterInserts(masterInserts).catch((error) => {
+      console.warn('Could not apply the master inserts.', error);
+    });
+  }, [engine, masterInserts]);
+
+  useEffect(() => {
     engine.setInputGain(inputGainDb);
   }, [engine, inputGainDb]);
 
@@ -869,7 +987,7 @@ export default function App() {
     }, 450);
 
     return () => window.clearTimeout(timer);
-  }, [hydrated, songId, title, tracks, armedTrackId, master, target, persistSong]);
+  }, [hydrated, songId, title, tracks, armedTrackId, master, masterInserts, target, persistSong]);
 
   // Remember the audio routing and the open song between visits.
   useEffect(() => {
@@ -935,7 +1053,7 @@ export default function App() {
     setMetrics((previous) => (previous.analyzing ? previous : { ...previous, analyzing: true }));
 
     const timer = window.setTimeout(() => {
-      analyzeMix(tracks, master, 48000)
+      analyzeMix(tracks, master, 48000, masterInserts)
         .then((result) => {
           if (cancelled || seq !== analysisSeqRef.current) return;
           setMetrics({
@@ -956,7 +1074,7 @@ export default function App() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [hydrated, tracks, master]);
+  }, [hydrated, tracks, master, masterInserts]);
 
   const finishRecording = useCallback(async (): Promise<FinishedTake | null> => {
     try {
@@ -1152,6 +1270,14 @@ export default function App() {
     () => tracks.find((track) => track.id === armedTrackId) ?? null,
     [tracks, armedTrackId],
   );
+  const drumEditorTrack = drumEditor
+    ? tracks.find((track) => track.id === drumEditor.trackId) ?? null
+    : null;
+  const drumEditorClip =
+    drumEditor?.clipId && drumEditorTrack
+      ? drumEditorTrack.clips.find((clip) => clip.id === drumEditor.clipId) ?? null
+      : null;
+  const closeDrumEditor = useCallback(() => setDrumEditor(null), []);
   const recordingEnd = recordStartOffset + recordingElapsed;
   const visibleDuration = useMemo(() => {
     const contentEnd = Math.max(duration, isRecording ? recordingEnd : 0);
@@ -1212,6 +1338,7 @@ export default function App() {
         tracks: [first],
         armedTrackId: first.id,
         master: defaultMaster(),
+        masterInserts: [],
         target: -14,
       });
       const doc: StoredSong = { ...draft, updatedAt: Date.now() };
@@ -1281,6 +1408,7 @@ export default function App() {
       setExportOpen(false);
       selectedClipRef.current = null;
       setSelectedClip(null);
+      setDrumEditor(null);
       if (songIdRef.current) {
         setSaveState('saving');
         await persistSong(songIdRef.current);
@@ -1393,6 +1521,152 @@ export default function App() {
     );
   };
 
+  const resolveFxTarget = (target: string): string =>
+    target === 'master' || tracksRef.current.some((track) => track.id === target) ? target : 'master';
+
+  const describeFxTarget = (target: string): string => {
+    if (target === 'master') return 'the master bus';
+    const index = tracksRef.current.findIndex((track) => track.id === target);
+    const track = index >= 0 ? tracksRef.current[index] : null;
+    return track ? `“${track.name.trim() || `Track ${index + 1}`}”` : 'the master bus';
+  };
+
+  const updateInsertList = (
+    target: string,
+    updater: (list: PluginInstance[]) => PluginInstance[],
+  ) => {
+    const resolved = resolveFxTarget(target);
+    if (resolved === 'master') {
+      setMasterInserts((previous) => updater(previous));
+      return;
+    }
+    applyTracks((previous) =>
+      previous.map((track) =>
+        track.id === resolved ? { ...track, inserts: updater(track.inserts ?? []) } : track,
+      ),
+    );
+  };
+
+  const handleImportPluginClick = () => {
+    if (importingPlugin || isRecording || autoBusy || exporting) return;
+    pluginInputRef.current?.click();
+  };
+
+  const handleImportPluginFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || importingPlugin || isRecording || autoBusy || exporting) return;
+    if (/\.(vst3?|dll|dylib|so|component|au|aaxplugin)$/i.test(file.name)) {
+      notify(
+        'Native VST/VST3 plug-ins cannot run in a browser. Import a Web Audio plug-in (.js) instead.',
+        'error',
+      );
+      return;
+    }
+    if (!/\.(js|mjs)$/i.test(file.name)) {
+      notify('Choose a Web Audio plug-in file (.js).', 'error');
+      return;
+    }
+    setImportingPlugin(true);
+    try {
+      const source = await file.text();
+      const processors = Array.from(
+        new Set(
+          Array.from(source.matchAll(/registerProcessor\s*\(\s*(['"`])([^'"`]+)\1/g), (match) => match[2]),
+        ),
+      );
+      if (processors.length === 0) {
+        throw new Error(
+          'No AudioWorklet processor was found. The file must call registerProcessor with a processor name.',
+        );
+      }
+      const baseName = file.name.replace(/\.[^.]+$/, '').trim().slice(0, 40) || processors[0];
+      const def: PluginDefinition = {
+        id: makeId(),
+        name: baseName,
+        fileName: file.name,
+        source,
+        processors,
+        params: {},
+        importedAt: Date.now(),
+      };
+      syncPluginDefinitions([...plugins, def]);
+      let params: Record<string, PluginParamDef[]>;
+      try {
+        params = await engine.probePlugin(def);
+      } catch (error) {
+        syncPluginDefinitions(plugins);
+        throw error;
+      }
+      const saved: PluginDefinition = { ...def, params };
+      try {
+        await savePlugin(saved);
+      } catch (error) {
+        console.warn('Could not save the plug-in.', error);
+        notify('The plug-in loaded, but it could not be saved for later visits.', 'default');
+      }
+      const nextPlugins = [...plugins, saved];
+      setPlugins(nextPlugins);
+      syncPluginDefinitions(nextPlugins);
+      const target = resolveFxTarget(fxTarget);
+      updateInsertList(target, (list) => [
+        ...list,
+        createInsertInstance(saved, saved.processors[0]),
+      ]);
+      notify(`Plug-in “${saved.name}” imported and added to ${describeFxTarget(target)}.`, 'success');
+    } catch (error) {
+      notify(errorText(error, 'Could not import that plug-in.'), 'error');
+    } finally {
+      setImportingPlugin(false);
+    }
+  };
+
+  const handleAddInsert = (target: string, pluginId: string, processor: string) => {
+    if (isRecording || autoBusy || exporting) return;
+    const def = plugins.find((item) => item.id === pluginId);
+    if (!def || !def.processors.includes(processor)) return;
+    const resolved = resolveFxTarget(target);
+    updateInsertList(resolved, (list) => [...list, createInsertInstance(def, processor)]);
+    notify(`“${def.name}” added to ${describeFxTarget(resolved)}.`, 'success');
+  };
+
+  const handleRemoveInsert = (target: string, instanceId: string) => {
+    if (isRecording || autoBusy || exporting) return;
+    updateInsertList(target, (list) => list.filter((item) => item.id !== instanceId));
+  };
+
+  const handleUpdateInsert = (
+    target: string,
+    instanceId: string,
+    patch: { bypassed?: boolean; params?: Record<string, number> },
+  ) => {
+    updateInsertList(target, (list) =>
+      list.map((item) => {
+        if (item.id !== instanceId) return item;
+        if (patch.params) return { ...item, params: { ...item.params, ...patch.params } };
+        return { ...item, ...patch };
+      }),
+    );
+  };
+
+  const handleDeletePlugin = (pluginId: string) => {
+    if (isRecording || autoBusy || exporting) return;
+    const def = plugins.find((item) => item.id === pluginId);
+    const nextPlugins = plugins.filter((item) => item.id !== pluginId);
+    setPlugins(nextPlugins);
+    syncPluginDefinitions(nextPlugins);
+    void deletePlugin(pluginId).catch((error) => console.warn('Could not delete the plug-in.', error));
+    setMasterInserts((previous) => previous.filter((item) => item.pluginId !== pluginId));
+    applyTracks((previous) =>
+      previous.map((track) => {
+        const inserts = track.inserts ?? [];
+        const nextInserts = inserts.filter((item) => item.pluginId !== pluginId);
+        return nextInserts.length === inserts.length ? track : { ...track, inserts: nextInserts };
+      }),
+    );
+    if (def) notify(`Plug-in “${def.name}” removed.`);
+  };
+
   const handleAddTrack = () => {
     if (isRecording || transportBusy || autoBusy || exporting) return;
     const previous = tracksRef.current;
@@ -1402,6 +1676,98 @@ export default function App() {
     setTracks(next);
     setArmedTrackId(track.id);
     armedTrackIdRef.current = track.id;
+    setFxTarget(track.id);
+  };
+
+  const handleAddDrumTrack = () => {
+    if (isRecording || transportBusy || autoBusy || exporting) return;
+    const previous = tracksRef.current;
+    const track = createDrumTrack(previous);
+    const next = [...previous, track];
+    tracksRef.current = next;
+    setTracks(next);
+    setArmedTrackId(track.id);
+    armedTrackIdRef.current = track.id;
+    setDrumEditor({ trackId: track.id, clipId: null });
+    setFxTarget(track.id);
+  };
+
+  const handleOpenDrumEditor = (trackId: string, clipId: string | null) => {
+    if (isRecording || autoBusy || exporting) return;
+    const track = tracksRef.current.find((item) => item.id === trackId);
+    if (!track || track.kind !== 'drum') return;
+    const clip = clipId ? track.clips.find((item) => item.id === clipId) : null;
+    if (clipId && (!clip || !clip.drum)) return;
+    setArmedTrackId(track.id);
+    armedTrackIdRef.current = track.id;
+    setDrumEditor({ trackId: track.id, clipId: clip ? clip.id : null });
+  };
+
+  const handleApplyDrum = (pattern: DrumPattern) => {
+    if (!drumEditor) return;
+    const previous = tracksRef.current;
+    const track = previous.find((item) => item.id === drumEditor.trackId);
+    if (!track) {
+      setDrumEditor(null);
+      return;
+    }
+    const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
+    setArmedTrackId(track.id);
+    armedTrackIdRef.current = track.id;
+
+    if (drumEditor.clipId) {
+      const existing = track.clips.find((item) => item.id === drumEditor.clipId);
+      if (!existing) {
+        setDrumEditor(null);
+        return;
+      }
+      const updated: AudioClip = {
+        ...existing,
+        audioId: makeId(),
+        offset: 0,
+        duration: rendered.duration,
+        drum: pattern,
+        data: rendered.data,
+        peaks: rendered.peaks,
+      };
+      const nextTracks = previous.map((item) =>
+        item.id === track.id
+          ? { ...item, clips: item.clips.map((clip) => (clip.id === updated.id ? updated : clip)) }
+          : item,
+      );
+      tracksRef.current = nextTracks;
+      setTracks(nextTracks);
+      const selection = { trackId: track.id, clipId: updated.id };
+      selectedClipRef.current = selection;
+      setSelectedClip(selection);
+      setDrumEditor(null);
+      notify(`“${updated.name.trim() || 'Beat'}” updated.`, 'success');
+      return;
+    }
+
+    const clip: AudioClip = {
+      id: makeId(),
+      audioId: makeId(),
+      name: nextBeatName(previous),
+      start: placeClipStart(track, Math.max(0, engine.getPosition()), rendered.duration),
+      offset: 0,
+      duration: rendered.duration,
+      gainDb: 0,
+      sampleRate: DRUM_SAMPLE_RATE,
+      drum: pattern,
+      data: rendered.data,
+      peaks: rendered.peaks,
+    };
+    const nextTracks = previous.map((item) =>
+      item.id === track.id ? { ...item, clips: [...item.clips, clip] } : item,
+    );
+    tracksRef.current = nextTracks;
+    setTracks(nextTracks);
+    const selection = { trackId: track.id, clipId: clip.id };
+    selectedClipRef.current = selection;
+    setSelectedClip(selection);
+    setDrumEditor(null);
+    notify(`“${clip.name}” added to ${track.name.trim() || 'the drum track'}.`, 'success');
   };
 
   const handleArmTrack = (trackId: string) => {
@@ -1411,8 +1777,58 @@ export default function App() {
     armedTrackIdRef.current = trackId;
   };
 
+  const handleDuplicateTrack = (trackId: string) => {
+    if (isRecording || autoBusy || exporting) return;
+    const previous = tracksRef.current;
+    const index = previous.findIndex((track) => track.id === trackId);
+    if (index < 0) return;
+    const source = previous[index];
+    const baseName = source.name.trim() || `Track ${String(index + 1).padStart(2, '0')}`;
+    const copy: Track = {
+      ...source,
+      id: makeId(),
+      name: `${baseName} copy`.slice(0, 28),
+      clips: source.clips.map((clip) => ({ ...clip, id: makeId() })),
+      inserts: (source.inserts ?? []).map((item) => ({
+        ...item,
+        id: makeId(),
+        params: { ...item.params },
+      })),
+    };
+    const next = [...previous];
+    next.splice(index + 1, 0, copy);
+    const previousArmed = armedTrackIdRef.current;
+    tracksRef.current = next;
+    setTracks(next);
+    setArmedTrackId(copy.id);
+    armedTrackIdRef.current = copy.id;
+    notify(`Track “${baseName}” duplicated.`, 'default', {
+      label: 'Undo',
+      run: () => {
+        const current = tracksRef.current;
+        if (!current.some((track) => track.id === copy.id)) return;
+        const restored = current.filter((track) => track.id !== copy.id);
+        tracksRef.current = restored;
+        setTracks(restored);
+        if (armedTrackIdRef.current === copy.id) {
+          const nextArmed =
+            previousArmed && restored.some((track) => track.id === previousArmed)
+              ? previousArmed
+              : restored[Math.min(index, restored.length - 1)]?.id ?? null;
+          armedTrackIdRef.current = nextArmed;
+          setArmedTrackId(nextArmed);
+        }
+        if (selectedClipRef.current?.trackId === copy.id) {
+          selectedClipRef.current = null;
+          setSelectedClip(null);
+        }
+      },
+    });
+  };
+
   const handleDeleteTrack = (trackId: string) => {
     if (isRecording || autoBusy || exporting) return;
+    if (drumEditor?.trackId === trackId) setDrumEditor(null);
     const previousTracks = tracksRef.current;
     const index = previousTracks.findIndex((track) => track.id === trackId);
     if (index < 0) return;
@@ -1431,6 +1847,7 @@ export default function App() {
     setTracks(nextTracks);
     setArmedTrackId(nextArmed);
     armedTrackIdRef.current = nextArmed;
+    if (fxTarget === trackId) setFxTarget(nextArmed ?? 'master');
     if (previousSelection?.trackId === trackId) {
       selectedClipRef.current = null;
       setSelectedClip(null);
@@ -1531,7 +1948,9 @@ export default function App() {
     const previous = tracksRef.current;
     const fromTrack = previous.find((track) => track.id === fromTrackId);
     const clip = fromTrack?.clips.find((item) => item.id === clipId);
-    if (!fromTrack || !clip || !previous.some((track) => track.id === toTrackId)) return;
+    const toTrack = previous.find((track) => track.id === toTrackId);
+    if (!fromTrack || !clip || !toTrack) return;
+    if (clip.drum && toTrack.kind !== 'drum') return;
     const next = previous.map((track) => {
       if (track.id === fromTrackId) return { ...track, clips: track.clips.filter((item) => item.id !== clipId) };
       if (track.id === toTrackId) return { ...track, clips: [...track.clips, clip] };
@@ -1546,6 +1965,7 @@ export default function App() {
 
   const handleDeleteClip = (trackId: string, clipId: string) => {
     if (isRecording || autoBusy || exporting) return;
+    if (drumEditor?.clipId === clipId) setDrumEditor(null);
     const previousTracks = tracksRef.current;
     const track = previousTracks.find((item) => item.id === trackId);
     const index = track?.clips.findIndex((clip) => clip.id === clipId) ?? -1;
@@ -1723,7 +2143,7 @@ export default function App() {
     }
     setAutoBusy(true);
     try {
-      const result = await autoMaster(tracks, master, target, 48000);
+      const result = await autoMaster(tracks, master, target, 48000, masterInserts);
       setMaster(result.settings);
       setMetrics({
         lufs: result.lufs,
@@ -1773,11 +2193,11 @@ export default function App() {
       let buffer: AudioBuffer;
       let matchedSettings: MasterSettings | null = null;
       if (options.matchTarget && !master.bypass) {
-        const result = await autoMaster(tracks, master, target, options.sampleRate);
+        const result = await autoMaster(tracks, master, target, options.sampleRate, masterInserts);
         buffer = result.buffer;
         matchedSettings = result.settings;
       } else {
-        buffer = await renderMasteredMix(tracks, master, options.sampleRate);
+        buffer = await renderMasteredMix(tracks, master, options.sampleRate, masterInserts);
       }
       const wav = encodeWav(exportBufferChannels(buffer), options.sampleRate, options.bitDepth);
       downloadBlob(wav, filename);
@@ -2190,6 +2610,7 @@ export default function App() {
         ) : null}
 
         <div className="workspace">
+          <div className="studio-main">
           <Arrangement
             engine={engine}
             tracks={tracks}
@@ -2208,6 +2629,8 @@ export default function App() {
             onLoopRangeChange={handleLoopRangeChange}
             onLoopEnabledChange={handleLoopEnabledChange}
             onAddTrack={handleAddTrack}
+            onAddDrumTrack={handleAddDrumTrack}
+            onOpenDrumEditor={handleOpenDrumEditor}
             onImportClick={handleImportClick}
             onSeek={(seconds) => {
               void handleSeek(seconds);
@@ -2216,6 +2639,7 @@ export default function App() {
             onArmTrack={handleArmTrack}
             onUpdateTrack={updateTrack}
             onDeleteTrack={handleDeleteTrack}
+            onDuplicateTrack={handleDuplicateTrack}
             onMoveClip={handleMoveClip}
             onTrimClip={handleTrimClip}
             onUpdateClip={handleUpdateClip}
@@ -2224,6 +2648,22 @@ export default function App() {
             onDuplicateClip={handleDuplicateClip}
             onSplitClip={handleSplitClip}
           />
+
+          <FxRack
+            tracks={tracks}
+            target={fxTarget}
+            masterInserts={masterInserts}
+            plugins={plugins}
+            importing={importingPlugin}
+            disabled={isRecording || autoBusy || exporting}
+            onTargetChange={setFxTarget}
+            onAddInsert={handleAddInsert}
+            onRemoveInsert={handleRemoveInsert}
+            onUpdateInsert={handleUpdateInsert}
+            onDeletePlugin={handleDeletePlugin}
+            onImportClick={handleImportPluginClick}
+          />
+          </div>
 
           <aside className="master-panel" aria-label="Mastering chain">
             <div className="master-head">
@@ -2459,6 +2899,18 @@ export default function App() {
           }}
         />
 
+        <input
+          ref={pluginInputRef}
+          type="file"
+          className="sr-only"
+          tabIndex={-1}
+          accept=".js,.mjs,text/javascript,application/javascript"
+          aria-hidden="true"
+          onChange={(event) => {
+            void handleImportPluginFile(event);
+          }}
+        />
+
         <footer className="app-foot">
           <span>
             <LockKeyhole size={13} strokeWidth={1.9} aria-hidden="true" />
@@ -2469,6 +2921,18 @@ export default function App() {
       </main>
         </>
       )}
+
+      {drumEditor && drumEditorTrack ? (
+        <DrumEditor
+          key={`${drumEditor.trackId}:${drumEditor.clipId ?? 'new'}`}
+          engine={engine}
+          trackName={drumEditorTrack.name.trim() || 'Drum track'}
+          initialPattern={drumEditorClip?.drum ?? defaultDrumPattern()}
+          mode={drumEditorClip ? 'edit' : 'create'}
+          onClose={closeDrumEditor}
+          onApply={handleApplyDrum}
+        />
+      ) : null}
 
       {exportOpen ? (
         <ExportModal

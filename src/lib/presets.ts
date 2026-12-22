@@ -60,7 +60,7 @@ export const PRESET_MAP: Record<PresetId, PresetDefinition> = PRESETS.reduce(
   {} as Record<PresetId, PresetDefinition>,
 );
 
-export const TRACK_COLORS = ['#F25C33', '#2F6B5F', '#D59B2A', '#6B5CA5', '#C25C7C', '#3E6D93'];
+export const TRACK_COLORS = ['#F26B45', '#3FA08A', '#E0A93B', '#8B7BD8', '#DE6D93', '#5B96C9'];
 
 export function defaultMaster(): MasterSettings {
   return {
@@ -97,6 +97,28 @@ export function nextTrackName(tracks: Track[]): string {
     if (match) highest = Math.max(highest, Number(match[1]));
   }
   return `Track ${String(highest + 1).padStart(2, '0')}`;
+}
+
+/** Next free "Drums 01" style name. */
+export function nextDrumTrackName(tracks: Track[]): string {
+  let highest = 0;
+  for (const track of tracks) {
+    const match = /^Drums?\s+(\d+)/i.exec(track.name);
+    if (match) highest = Math.max(highest, Number(match[1]));
+  }
+  return `Drums ${String(highest + 1).padStart(2, '0')}`;
+}
+
+/** Next free "Beat 01" style name across all clips on all tracks. */
+export function nextBeatName(tracks: Track[]): string {
+  let highest = 0;
+  for (const track of tracks) {
+    for (const clip of track.clips) {
+      const match = /^Beat\s+(\d+)/i.exec(clip.name);
+      if (match) highest = Math.max(highest, Number(match[1]));
+    }
+  }
+  return `Beat ${String(highest + 1).padStart(2, '0')}`;
 }
 
 /** Next free "Take 01" style name across all clips on all tracks. */

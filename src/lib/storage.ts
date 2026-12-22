@@ -1,9 +1,16 @@
-import type { MasterSettings, TargetLufs, TrackMeta } from '../types';
+import type {
+  MasterSettings,
+  PluginDefinition,
+  PluginInstance,
+  TargetLufs,
+  TrackMeta,
+} from '../types';
 
 const DB_NAME = 'halftone-studio';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const SESSION_STORE = 'session';
 const AUDIO_STORE = 'audio';
+const PLUGIN_STORE = 'plugins';
 const LEGACY_SESSION_KEY = 'current';
 const SETTINGS_KEY = 'settings';
 const SONG_PREFIX = 'song:';
@@ -17,6 +24,7 @@ export type StoredSong = {
   tracks: TrackMeta[];
   armedTrackId: string | null;
   master: MasterSettings;
+  masterInserts: PluginInstance[];
   target: TargetLufs;
   updatedAt: number;
 };
@@ -38,6 +46,7 @@ export type LoadedStoredSession = {
   tracks?: unknown;
   armedTrackId?: unknown;
   master?: unknown;
+  masterInserts?: unknown;
   target?: unknown;
   inputId?: unknown;
   outputId?: unknown;
@@ -87,6 +96,9 @@ function openDatabase(): Promise<IDBDatabase> {
         if (!audio.indexNames.contains(SONG_AUDIO_INDEX)) {
           audio.createIndex(SONG_AUDIO_INDEX, 'songId', { unique: false });
         }
+      }
+      if (!db.objectStoreNames.contains(PLUGIN_STORE)) {
+        db.createObjectStore(PLUGIN_STORE, { keyPath: 'id' });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -236,6 +248,41 @@ export async function deleteAudio(id: string): Promise<void> {
   const db = await openDatabase();
   const tx = db.transaction(AUDIO_STORE, 'readwrite');
   tx.objectStore(AUDIO_STORE).delete(id);
+  await transactionDone(tx);
+}
+
+/** Read every imported plug-in from IndexedDB. */
+export async function loadPlugins(): Promise<PluginDefinition[]> {
+  try {
+    const db = await openDatabase();
+    const tx = db.transaction(PLUGIN_STORE, 'readonly');
+    const items = (await requestToPromise(
+      tx.objectStore(PLUGIN_STORE).getAll(),
+    )) as PluginDefinition[];
+    return items.filter(
+      (item) =>
+        item &&
+        typeof item.id === 'string' &&
+        typeof item.source === 'string' &&
+        Array.isArray(item.processors),
+    );
+  } catch (error) {
+    console.warn('Could not load the imported plug-ins.', error);
+    return [];
+  }
+}
+
+export async function savePlugin(plugin: PluginDefinition): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(PLUGIN_STORE, 'readwrite');
+  tx.objectStore(PLUGIN_STORE).put(plugin);
+  await transactionDone(tx);
+}
+
+export async function deletePlugin(id: string): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(PLUGIN_STORE, 'readwrite');
+  tx.objectStore(PLUGIN_STORE).delete(id);
   await transactionDone(tx);
 }
 

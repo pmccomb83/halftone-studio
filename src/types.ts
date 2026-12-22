@@ -16,6 +16,45 @@ export type MasterSettings = {
   ceiling: number;
 };
 
+export type PluginParamDef = {
+  name: string;
+  label: string;
+  defaultValue: number;
+  minValue: number;
+  maxValue: number;
+};
+
+/** Imported Web Audio plug-in. Its source registers one or more AudioWorkletProcessor classes. */
+export type PluginDefinition = {
+  id: string;
+  name: string;
+  fileName: string;
+  source: string;
+  processors: string[];
+  params: Record<string, PluginParamDef[]>;
+  importedAt: number;
+};
+
+/** One insert effect in a track chain or the master chain. */
+export type PluginInstance = {
+  id: string;
+  pluginId: string;
+  processor: string;
+  bypassed: boolean;
+  params: Record<string, number>;
+};
+
+export type TrackKind = 'audio' | 'drum';
+
+export type DrumVoiceId = 'kick' | 'snare' | 'clap' | 'closedHat' | 'openHat';
+
+/** One bar of a 16-step drum pattern. */
+export type DrumPattern = {
+  bpm: number;
+  steps: number;
+  voices: Record<DrumVoiceId, boolean[]>;
+};
+
 /** A placed region of audio on a track. Clips can share one audio source. */
 export type AudioClip = {
   id: string;
@@ -29,6 +68,8 @@ export type AudioClip = {
   duration: number;
   gainDb: number;
   sampleRate: number;
+  /** Pattern for drum clips created in the drum machine. */
+  drum?: DrumPattern;
   data: Float32Array;
   peaks: number[];
 };
@@ -36,12 +77,14 @@ export type AudioClip = {
 export type Track = {
   id: string;
   name: string;
+  kind: TrackKind;
   color: string;
   volume: number;
   pan: number;
   muted: boolean;
   soloed: boolean;
   clips: AudioClip[];
+  inserts: PluginInstance[];
 };
 
 /** Timeline loop range in seconds. */

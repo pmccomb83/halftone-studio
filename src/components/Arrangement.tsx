@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import {
   Copy,
+  Drum,
   LoaderCircle,
   MousePointer2,
   Plus,
@@ -22,6 +23,7 @@ import {
   formatDuration,
   formatPan,
   formatSigned,
+  gainToDb,
   mixDuration,
   roundTo,
 } from '../lib/presets';
@@ -46,12 +48,15 @@ type ArrangementProps = {
   onLoopRangeChange: (range: LoopRange | null) => void;
   onLoopEnabledChange: (enabled: boolean) => void;
   onAddTrack: () => void;
+  onAddDrumTrack: () => void;
+  onOpenDrumEditor: (trackId: string, clipId: string | null) => void;
   onImportClick: () => void;
   onSeek: (seconds: number) => void;
   onSelectClip: (selection: SelectedClip) => void;
   onArmTrack: (trackId: string) => void;
   onUpdateTrack: (trackId: string, patch: Partial<Track>) => void;
   onDeleteTrack: (trackId: string) => void;
+  onDuplicateTrack: (trackId: string) => void;
   onMoveClip: (trackId: string, clipId: string, start: number) => void;
   onTrimClip: (
     trackId: string,
@@ -125,6 +130,8 @@ type TrackHeaderProps = {
   onArm: (trackId: string) => void;
   onUpdate: (trackId: string, patch: Partial<Track>) => void;
   onDelete: (trackId: string) => void;
+  onDuplicate: (trackId: string) => void;
+  onNewBeat: (trackId: string) => void;
 };
 
 function TrackHeader({
@@ -137,6 +144,8 @@ function TrackHeader({
   onArm,
   onUpdate,
   onDelete,
+  onDuplicate,
+  onNewBeat,
 }: TrackHeaderProps) {
   const audible = !track.muted && (!anySolo || track.soloed);
   const volumeFill = `${Math.min(100, (track.volume / 1.5) * 100)}%`;
@@ -144,7 +153,7 @@ function TrackHeader({
 
   return (
     <div
-      className={`track-header${audible ? '' : ' is-silent'}${armed ? ' is-armed' : ''}`}
+      className={`track-header${audible ? '' : ' is-silent'}${armed ? ' is-armed' : ''}${track.kind === 'drum' ? ' is-drum' : ''}`}
       style={{ '--track-color': track.color } as CSSProperties}
       data-track-id={track.id}
     >
@@ -160,13 +169,40 @@ function TrackHeader({
           onFocus={(event) => event.currentTarget.select()}
           onBlur={(event) => {
             if (!event.currentTarget.value.trim()) {
-              onUpdate(track.id, { name: `Track ${String(index + 1).padStart(2, '0')}` });
+              onUpdate(track.id, {
+                name:
+                  track.kind === 'drum'
+                    ? `Drums ${String(index + 1).padStart(2, '0')}`
+                    : `Track ${String(index + 1).padStart(2, '0')}`,
+              });
             }
           }}
           maxLength={28}
           spellCheck={false}
           aria-label={`Track name for track ${index + 1}`}
         />
+        {track.kind === 'drum' ? (
+          <button
+            type="button"
+            className="th-beat"
+            onClick={() => onNewBeat(track.id)}
+            disabled={disabled || isRecording}
+            aria-label={`New beat on ${track.name}`}
+            title="Open the drum machine and add a beat"
+          >
+            <Drum size={13} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="th-dup"
+          onClick={() => onDuplicate(track.id)}
+          disabled={disabled || isRecording}
+          aria-label={`Duplicate ${track.name}`}
+          title="Duplicate track"
+        >
+          <Copy size={13} strokeWidth={1.8} aria-hidden="true" />
+        </button>
         <button
           type="button"
           className="th-delete"
@@ -262,9 +298,20 @@ type ClipViewProps = {
   onSelect: () => void;
   onMove: (start: number) => void;
   onTrim: (patch: { start: number; offset: number; duration: number }) => void;
+  onOpenDrum?: () => void;
 };
 
-function ClipView({ clip, track, selected, visibleDuration, disabled, onSelect, onMove, onTrim }: ClipViewProps) {
+function ClipView({
+  clip,
+  track,
+  selected,
+  visibleDuration,
+  disabled,
+  onSelect,
+  onMove,
+  onTrim,
+  onOpenDrum,
+}: ClipViewProps) {
   const clipRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
   const sourceSeconds = clip.sampleRate > 0 ? clip.data.length / clip.sampleRate : 0;
@@ -415,7 +462,7 @@ function ClipView({ clip, track, selected, visibleDuration, disabled, onSelect, 
   return (
     <div
       ref={clipRef}
-      className={`clip${selected ? ' is-selected' : ''}${disabled ? ' is-locked' : ''}`}
+      className={`clip${selected ? ' is-selected' : ''}${disabled ? ' is-locked' : ''}${clip.drum ? ' clip-drum' : ''}`}
       style={
         {
           left,
@@ -435,10 +482,18 @@ function ClipView({ clip, track, selected, visibleDuration, disabled, onSelect, 
       onPointerMove={handlePointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={cancelDrag}
+      onDoubleClick={(event) => {
+        if (!clip.drum || disabled) return;
+        event.stopPropagation();
+        onOpenDrum?.();
+      }}
       onKeyDown={onKeyDown}
     >
       <div className="clip-top">
-        <span className="clip-name">{clip.name.trim() || 'Clip'}</span>
+        <span className="clip-name">
+          {clip.drum ? <Drum size={10} strokeWidth={2} aria-hidden="true" /> : null}
+          <span>{clip.name.trim() || 'Clip'}</span>
+        </span>
         {gainLabel ? <span className="clip-gain">{gainLabel}</span> : null}
       </div>
       <div className="clip-wave">
@@ -488,6 +543,7 @@ type ClipInspectorProps = {
   onDuplicateClip: ArrangementProps['onDuplicateClip'];
   onSplitClip: ArrangementProps['onSplitClip'];
   onDeleteClip: ArrangementProps['onDeleteClip'];
+  onOpenDrum?: () => void;
 };
 
 function ClipInspector({
@@ -500,6 +556,7 @@ function ClipInspector({
   onDuplicateClip,
   onSplitClip,
   onDeleteClip,
+  onOpenDrum,
 }: ClipInspectorProps) {
   const sourceSeconds = clip.sampleRate > 0 ? clip.data.length / clip.sampleRate : clip.duration;
   const maxLength = Math.max(MIN_CLIP, roundTo(sourceSeconds - clip.offset, 2));
@@ -538,11 +595,14 @@ function ClipInspector({
             onChange={(event) => onMoveClipToTrack(track.id, clip.id, event.target.value)}
             aria-label="Move clip to track"
           >
-            {tracks.map((item, index) => (
-              <option key={item.id} value={item.id}>
-                {String(index + 1).padStart(2, '0')} · {item.name.trim() || `Track ${index + 1}`}
-              </option>
-            ))}
+            {tracks
+              .map((item, index) => ({ item, index }))
+              .filter(({ item }) => !clip.drum || item.kind === 'drum')
+              .map(({ item, index }) => (
+                <option key={item.id} value={item.id}>
+                  {String(index + 1).padStart(2, '0')} · {item.name.trim() || `Track ${index + 1}`}
+                </option>
+              ))}
           </select>
         </label>
 
@@ -611,6 +671,18 @@ function ClipInspector({
             <Scissors size={14} strokeWidth={1.8} aria-hidden="true" />
             <span>Split at playhead</span>
           </button>
+          {clip.drum ? (
+            <button
+              type="button"
+              className="ci-btn"
+              onClick={onOpenDrum}
+              disabled={disabled}
+              title="Open this beat in the drum machine"
+            >
+              <Drum size={14} strokeWidth={1.8} aria-hidden="true" />
+              <span>Edit beat</span>
+            </button>
+          ) : null}
           <button
             type="button"
             className="ci-btn"
@@ -631,6 +703,158 @@ function ClipInspector({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Track levels                                                               */
+/* -------------------------------------------------------------------------- */
+
+function VerticalMeter({ getLevel, ariaLabel }: { getLevel: () => number; ariaLabel: string }) {
+  const fillRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let frame = 0;
+    let smoothed = 0;
+    const tick = () => {
+      const linear = Math.max(0, getLevel());
+      const db = linear > 0 ? 20 * Math.log10(linear) : -60;
+      const normalized = clamp((db + 54) / 54, 0, 1);
+      smoothed += (normalized - smoothed) * (normalized > smoothed ? 0.55 : 0.08);
+      if (fillRef.current) {
+        fillRef.current.style.transform = `scaleY(${Math.max(0.012, smoothed).toFixed(4)})`;
+      }
+      frame = window.requestAnimationFrame(tick);
+    };
+    tick();
+    return () => window.cancelAnimationFrame(frame);
+  }, [getLevel]);
+
+  return (
+    <div className="v-meter" role="meter" aria-label={ariaLabel} aria-valuemin={-54} aria-valuemax={0}>
+      <div className="v-meter-fill" ref={fillRef} />
+    </div>
+  );
+}
+
+type TrackLevelStripProps = {
+  engine: StudioEngine;
+  track: Track;
+  index: number;
+  armed: boolean;
+  audible: boolean;
+  disabled: boolean;
+  onUpdate: (trackId: string, patch: Partial<Track>) => void;
+};
+
+function TrackLevelStrip({ engine, track, index, armed, audible, disabled, onUpdate }: TrackLevelStripProps) {
+  const getLevel = useCallback(() => engine.getTrackLevel(track.id), [engine, track.id]);
+  const volumeFill = `${Math.min(100, (track.volume / 1.5) * 100)}%`;
+  const dbLabel = track.volume <= 0.0005 ? '−∞ dB' : formatSigned(gainToDb(track.volume), 1, ' dB');
+  const name = track.name.trim() || `Track ${String(index + 1).padStart(2, '0')}`;
+
+  return (
+    <div
+      className={`level-strip${audible ? '' : ' is-silent'}${armed ? ' is-armed' : ''}`}
+      style={{ '--track-color': track.color } as CSSProperties}
+      data-track-id={track.id}
+    >
+      <div className="ls-head">
+        {track.kind === 'drum' ? (
+          <Drum size={11} strokeWidth={2} className="ls-kind" aria-hidden="true" />
+        ) : (
+          <span className="ls-swatch" aria-hidden="true" />
+        )}
+        <span className="ls-index" aria-hidden="true">
+          {String(index + 1).padStart(2, '0')}
+        </span>
+        <span className="ls-name" title={name}>
+          {name}
+        </span>
+      </div>
+      <div className="ls-stage">
+        <div className="ls-fader-slot">
+          <input
+            type="range"
+            className="ls-fader"
+            min={0}
+            max={1.5}
+            step={0.01}
+            value={track.volume}
+            onChange={(event) => onUpdate(track.id, { volume: Number(event.target.value) })}
+            style={{ '--fill': volumeFill } as CSSProperties}
+            disabled={disabled}
+            aria-label={`Level for ${name}`}
+            title={`${name} · ${dbLabel}`}
+          />
+        </div>
+        <VerticalMeter getLevel={getLevel} ariaLabel={`${name} output level`} />
+      </div>
+      <span className="ls-readout">{dbLabel}</span>
+      <div className="ls-actions">
+        <button
+          type="button"
+          className={`ms-btn mute-btn${track.muted ? ' is-active' : ''}`}
+          onClick={() => onUpdate(track.id, { muted: !track.muted })}
+          aria-pressed={track.muted}
+          aria-label={`Mute ${name}`}
+          title="Mute"
+        >
+          M
+        </button>
+        <button
+          type="button"
+          className={`ms-btn solo-btn${track.soloed ? ' is-active' : ''}`}
+          onClick={() => onUpdate(track.id, { soloed: !track.soloed })}
+          aria-pressed={track.soloed}
+          aria-label={`Solo ${name}`}
+          title="Solo"
+        >
+          S
+        </button>
+      </div>
+    </div>
+  );
+}
+
+type TrackLevelsProps = {
+  engine: StudioEngine;
+  tracks: Track[];
+  armedTrackId: string | null;
+  anySolo: boolean;
+  disabled: boolean;
+  onUpdateTrack: (trackId: string, patch: Partial<Track>) => void;
+};
+
+function TrackLevels({ engine, tracks, armedTrackId, anySolo, disabled, onUpdateTrack }: TrackLevelsProps) {
+  return (
+    <div className="track-levels" aria-label="Track levels">
+      <div className="levels-head">
+        <span className="eyebrow">
+          <span className="accent-dot" aria-hidden="true" />
+          Track levels
+        </span>
+        <span className="levels-note">Faders and output meters for each track</span>
+      </div>
+      {tracks.length === 0 ? (
+        <span className="levels-empty">Add a track to see its level.</span>
+      ) : (
+        <div className="levels-strip">
+          {tracks.map((track, index) => (
+            <TrackLevelStrip
+              key={track.id}
+              engine={engine}
+              track={track}
+              index={index}
+              armed={track.id === armedTrackId}
+              audible={!track.muted && (!anySolo || track.soloed)}
+              disabled={disabled}
+              onUpdate={onUpdateTrack}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -657,12 +881,15 @@ export function Arrangement({
   onLoopRangeChange,
   onLoopEnabledChange,
   onAddTrack,
+  onAddDrumTrack,
+  onOpenDrumEditor,
   onImportClick,
   onSeek,
   onSelectClip,
   onArmTrack,
   onUpdateTrack,
   onDeleteTrack,
+  onDuplicateTrack,
   onMoveClip,
   onTrimClip,
   onUpdateClip,
@@ -836,6 +1063,16 @@ export function Arrangement({
           </button>
           <button
             type="button"
+            className="arr-btn arr-btn-drum"
+            onClick={onAddDrumTrack}
+            disabled={disabled || isRecording}
+            title="Add a drum track and open the drum machine"
+          >
+            <Drum size={15} strokeWidth={1.9} aria-hidden="true" />
+            <span>Add drum track</span>
+          </button>
+          <button
+            type="button"
             className="arr-btn arr-btn-solid"
             onClick={onAddTrack}
             disabled={disabled || isRecording}
@@ -867,6 +1104,8 @@ export function Arrangement({
                 onArm={onArmTrack}
                 onUpdate={onUpdateTrack}
                 onDelete={onDeleteTrack}
+                onDuplicate={onDuplicateTrack}
+                onNewBeat={(trackId) => onOpenDrumEditor(trackId, null)}
               />
             ))}
           </div>
@@ -932,14 +1171,19 @@ export function Arrangement({
                         onSelect={() => onSelectClip({ trackId: track.id, clipId: clip.id })}
                         onMove={(start) => onMoveClip(track.id, clip.id, start)}
                         onTrim={(patch) => onTrimClip(track.id, clip.id, patch)}
+                        onOpenDrum={
+                          clip.drum ? () => onOpenDrumEditor(track.id, clip.id) : undefined
+                        }
                       />
                     ))}
 
                     {track.clips.length === 0 && !recordingHere ? (
                       <span className="lane-empty">
-                        {track.id === armedTrackId
-                          ? 'Armed — press Record, or import audio to add a clip.'
-                          : 'Empty track — arm it to record, or import audio.'}
+                        {track.kind === 'drum'
+                          ? 'Drum track — click the drum button in the track header to create a beat.'
+                          : track.id === armedTrackId
+                            ? 'Armed — press Record, or import audio to add a clip.'
+                            : 'Empty track — arm it to record, or import audio.'}
                       </span>
                     ) : null}
 
@@ -979,6 +1223,15 @@ export function Arrangement({
         </div>
       </div>
 
+      <TrackLevels
+        engine={engine}
+        tracks={tracks}
+        armedTrackId={armedTrackId}
+        anySolo={anySolo}
+        disabled={disabled}
+        onUpdateTrack={onUpdateTrack}
+      />
+
       <div className="clip-strip">
         {selected && selectedTrack && selectedClip ? (
           <ClipInspector
@@ -991,6 +1244,7 @@ export function Arrangement({
             onDuplicateClip={onDuplicateClip}
             onSplitClip={onSplitClip}
             onDeleteClip={onDeleteClip}
+            onOpenDrum={selected.drum ? () => onOpenDrumEditor(selectedTrack.id, selected.id) : undefined}
           />
         ) : (
           <div className="clip-hint">
