@@ -1,0 +1,2485 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ChangeEvent, CSSProperties } from 'react';
+import {
+  AudioLines,
+  Check,
+  ChevronLeft,
+  CloudCheck,
+  Download,
+  Info,
+  LoaderCircle,
+  LockKeyhole,
+  Mic,
+  RefreshCw,
+  Smartphone,
+  Sparkles,
+  TriangleAlert,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import {
+  analyzeMix,
+  autoMaster,
+  exportBufferChannels,
+  renderMasteredMix,
+  StudioEngine,
+} from './audio/engine';
+import { decodeAudioFile } from './audio/import';
+import { computePeaks } from './audio/peaks';
+import { downloadBlob, encodeWav } from './audio/wav';
+import { Arrangement, type SelectedClip } from './components/Arrangement';
+import { DeviceSelect } from './components/DeviceSelect';
+import { ExportModal } from './components/ExportModal';
+import { Knob } from './components/Knob';
+import { Library } from './components/Library';
+import { TransportBar, type InputStatus } from './components/TransportBar';
+import { Meter } from './components/Meter';
+import { mapDevices } from './lib/devices';
+import {
+  PRESETS,
+  TARGETS,
+  clamp,
+  countClips,
+  defaultMaster,
+  formatClock,
+  formatDuration,
+  formatLufs,
+  formatPeak,
+  formatSigned,
+  getPreset,
+  isFiniteNumber,
+  makeId,
+  mixDuration,
+  nextSongName,
+  nextTakeName,
+  nextTrackColor,
+  nextTrackName,
+  roundTo,
+  sanitizeMaster,
+  sanitizeTarget,
+  slugify,
+  sortSongs,
+  summarizeSong,
+} from './lib/presets';
+import {
+  deleteAudio,
+  deleteLegacySession,
+  deleteSong,
+  loadLibrary,
+  loadSong,
+  saveAudio,
+  saveSettings,
+  saveSong,
+  type LibrarySettings,
+  type LoadedStoredSession,
+  type StoredAudio,
+  type StoredSong,
+} from './lib/storage';
+import type {
+  AudioClip,
+  AudioDeviceInfo,
+  BeforeInstallPromptEvent,
+  ExportOptions,
+  LibrarySong,
+  MasterMetrics,
+  MasterSettings,
+  PermissionState,
+  PresetId,
+  RecordedTake,
+  TargetLufs,
+  ToastAction,
+  ToastMessage,
+  ToastTone,
+  Track,
+  TrackMeta,
+} from './types';
+
+const MAX_TITLE = 56;
+const ZERO_METRICS: MasterMetrics = { lufs: null, peak: null, before: null, analyzing: false };
+
+type SaveState = 'loading' | 'saving' | 'saved' | 'error';
+
+type FinishedTake = {
+  trackId: string;
+  clip: AudioClip;
+  trackName: string;
+  startedAt: number;
+};
+
+type LegacyTrackShape = {
+  id?: unknown;
+  name?: unknown;
+  offset?: unknown;
+  volume?: unknown;
+  pan?: unknown;
+  muted?: unknown;
+  soloed?: unknown;
+  color?: unknown;
+  sampleRate?: unknown;
+};
+
+function errorText(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function lufsPercent(value: number | null): number {
+  if (value === null || !Number.isFinite(value)) return 0;
+  return clamp(((value + 30) / 25) * 100, 0, 100);
+}
+
+function createEmptyTrack(name: string, colorIndex: number): Track {
+  return {
+    id: makeId(),
+    name,
+    color: nextTrackColor(colorIndex),
+    volume: 1,
+    pan: 0,
+    muted: false,
+    soloed: false,
+    clips: [],
+  };
+}
+
+function createDefaultTrack(existing: Track[]): Track {
+  return createEmptyTrack(nextTrackName(existing), existing.length);
+}
+
+function describeAddedClip(done: FinishedTake): string {
+  const start = done.startedAt > 0.05 ? `, starting at ${formatClock(done.startedAt, true)}` : '';
+  return `“${done.clip.name}” added to ${done.trackName.trim() || 'the armed track'}${start}.`;
+}
+
+function stripTrack(track: Track): TrackMeta {
+  return {
+    id: track.id,
+    name: track.name,
+    color: track.color,
+    volume: track.volume,
+    pan: track.pan,
+    muted: track.muted,
+    soloed: track.soloed,
+    clips: track.clips.map((clip) => ({
+      id: clip.id,
+      audioId: clip.audioId,
+      name: clip.name,
+      start: clip.start,
+      offset: clip.offset,
+      duration: clip.duration,
+      gainDb: clip.gainDb,
+      sampleRate: clip.sampleRate,
+    })),
+  };
+}
+
+function overlapsClip(track: Track, start: number, duration: number): boolean {
+  return track.clips.some(
+    (clip) => start < clip.start + clip.duration - 0.01 && start + duration > clip.start + 0.01,
+  );
+}
+
+/** Keep a new clip at the preferred spot, or append it if that spot is taken. */
+function placeClipStart(track: Track, preferred: number, duration: number): number {
+  const safePreferred = Math.max(0, roundTo(preferred, 3));
+  if (!overlapsClip(track, safePreferred, duration)) return safePreferred;
+  const lastEnd = track.clips.reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0);
+  return Math.max(0, roundTo(lastEnd, 3));
+}
+
+/** Content of the open song while it is being edited. */
+type SongDraftState = {
+  title: string;
+  tracks: Track[];
+  armedTrackId: string | null;
+  master: MasterSettings;
+  target: TargetLufs;
+};
+
+function validTitle(value: unknown): string {
+  return typeof value === 'string' && value.trim()
+    ? value.trim().slice(0, MAX_TITLE)
+    : 'Untitled session';
+}
+
+function pickArmedTrack(tracks: Track[], rawArmed: unknown): string | null {
+  const armed = typeof rawArmed === 'string' ? rawArmed : null;
+  if (armed && tracks.some((track) => track.id === armed)) return armed;
+  return tracks[0]?.id ?? null;
+}
+
+function makeSongDraft(id: string, state: SongDraftState): Omit<StoredSong, 'updatedAt'> {
+  return {
+    version: 3,
+    id,
+    title: validTitle(state.title),
+    tracks: state.tracks.map(stripTrack),
+    armedTrackId: state.armedTrackId,
+    master: state.master,
+    target: state.target,
+  };
+}
+
+/** Compare only the saved content, so unchanged songs keep their edit time. */
+function songSignature(draft: Omit<StoredSong, 'updatedAt'>): string {
+  return JSON.stringify({
+    title: draft.title,
+    tracks: draft.tracks,
+    armedTrackId: draft.armedTrackId,
+    master: draft.master,
+    target: draft.target,
+  });
+}
+
+/** Rebuild live tracks from a saved song or a single-session save from an older version. */
+function restoreTracksFromSession(
+  session: LoadedStoredSession,
+  audioRecords: Map<string, StoredAudio>,
+): Track[] {
+  const restoredTracks: Track[] = [];
+  if ((session.version === 2 || session.version === 3) && Array.isArray(session.tracks)) {
+    const rawTracks = session.tracks as Array<Record<string, unknown>>;
+    rawTracks.forEach((rawTrack, index) => {
+      if (!rawTrack || typeof rawTrack !== 'object') return;
+      const rawClips = Array.isArray(rawTrack.clips)
+        ? (rawTrack.clips as Array<Record<string, unknown>>)
+        : [];
+      const clips: AudioClip[] = [];
+      for (const rawClip of rawClips) {
+        if (!rawClip || typeof rawClip.id !== 'string' || typeof rawClip.audioId !== 'string') {
+          continue;
+        }
+        const audio = audioRecords.get(rawClip.audioId);
+        if (!audio || !(audio.data instanceof Float32Array) || audio.data.length === 0) continue;
+        const sampleRate =
+          isFiniteNumber(audio.sampleRate) && audio.sampleRate > 0
+            ? audio.sampleRate
+            : isFiniteNumber(rawClip.sampleRate) && rawClip.sampleRate > 0
+              ? rawClip.sampleRate
+              : 48000;
+        const sourceSeconds = audio.data.length / sampleRate;
+        const offset = isFiniteNumber(rawClip.offset)
+          ? clamp(rawClip.offset, 0, Math.max(0, sourceSeconds - 0.05))
+          : 0;
+        const maxDuration = Math.max(0.05, sourceSeconds - offset);
+        const duration = isFiniteNumber(rawClip.duration)
+          ? clamp(rawClip.duration, 0.05, maxDuration)
+          : maxDuration;
+        clips.push({
+          id: rawClip.id,
+          audioId: rawClip.audioId,
+          name:
+            typeof rawClip.name === 'string' && rawClip.name.trim()
+              ? rawClip.name.trim().slice(0, 40)
+              : `Clip ${clips.length + 1}`,
+          start: isFiniteNumber(rawClip.start) ? Math.max(0, rawClip.start) : 0,
+          offset,
+          duration,
+          gainDb: isFiniteNumber(rawClip.gainDb) ? clamp(rawClip.gainDb, -12, 12) : 0,
+          sampleRate,
+          data: audio.data,
+          peaks: computePeaks(audio.data),
+        });
+      }
+      restoredTracks.push({
+        id: typeof rawTrack.id === 'string' && rawTrack.id ? rawTrack.id : makeId(),
+        name:
+          typeof rawTrack.name === 'string' && rawTrack.name.trim()
+            ? rawTrack.name.slice(0, 28)
+            : `Track ${String(index + 1).padStart(2, '0')}`,
+        color:
+          typeof rawTrack.color === 'string' && rawTrack.color
+            ? rawTrack.color
+            : nextTrackColor(index),
+        volume: isFiniteNumber(rawTrack.volume) ? clamp(rawTrack.volume, 0, 1.5) : 1,
+        pan: isFiniteNumber(rawTrack.pan) ? clamp(rawTrack.pan, -1, 1) : 0,
+        muted: Boolean(rawTrack.muted),
+        soloed: Boolean(rawTrack.soloed),
+        clips,
+      });
+    });
+  } else if (session.version === 1 && Array.isArray(session.tracks)) {
+    const legacyTracks = session.tracks as LegacyTrackShape[];
+    restoredTracks.push(
+      ...legacyTracks.flatMap<Track>((meta, index) => {
+        const metaId = typeof meta.id === 'string' ? meta.id : '';
+        const audio = metaId ? audioRecords.get(metaId) : undefined;
+        if (!audio || !(audio.data instanceof Float32Array) || audio.data.length === 0) return [];
+        const sampleRate =
+          isFiniteNumber(audio.sampleRate) && audio.sampleRate > 0
+            ? audio.sampleRate
+            : isFiniteNumber(meta.sampleRate) && meta.sampleRate > 0
+              ? meta.sampleRate
+              : 48000;
+        const data = audio.data;
+        const name =
+          typeof meta.name === 'string' && meta.name.trim()
+            ? meta.name.trim().slice(0, 28)
+            : `Take ${String(index + 1).padStart(2, '0')}`;
+        const clip: AudioClip = {
+          id: `${metaId}-clip`,
+          audioId: metaId,
+          name,
+          start: isFiniteNumber(meta.offset) ? Math.max(0, meta.offset) : 0,
+          offset: 0,
+          duration: data.length / sampleRate,
+          gainDb: 0,
+          sampleRate,
+          data,
+          peaks: computePeaks(data),
+        };
+        return [
+          {
+            id: makeId(),
+            name,
+            color:
+              typeof meta.color === 'string' && meta.color ? meta.color : nextTrackColor(index),
+            volume: isFiniteNumber(meta.volume) ? clamp(meta.volume, 0, 1.5) : 1,
+            pan: isFiniteNumber(meta.pan) ? clamp(meta.pan, -1, 1) : 0,
+            muted: Boolean(meta.muted),
+            soloed: Boolean(meta.soloed),
+            clips: [clip],
+          },
+        ];
+      }),
+    );
+  }
+  return restoredTracks;
+}
+
+export default function App() {
+  const engineRef = useRef<StudioEngine | null>(null);
+  if (!engineRef.current) engineRef.current = new StudioEngine();
+  const engine = engineRef.current;
+
+  const [hydrated, setHydrated] = useState(false);
+  const [view, setView] = useState<'library' | 'studio'>('library');
+  const [songId, setSongId] = useState<string | null>(null);
+  const [library, setLibrary] = useState<LibrarySong[]>([]);
+  const [openingSongId, setOpeningSongId] = useState<string | null>(null);
+  const [title, setTitle] = useState('Untitled session');
+  const [tracks, setTracks] = useState<Track[]>([]);
+  const [master, setMaster] = useState<MasterSettings>(defaultMaster);
+  const [target, setTarget] = useState<TargetLufs>(-14);
+
+  const [selectedInputId, setSelectedInputId] = useState('');
+  const [selectedOutputId, setSelectedOutputId] = useState('default');
+  const [inputDevices, setInputDevices] = useState<AudioDeviceInfo[]>([]);
+  const [outputDevices, setOutputDevices] = useState<AudioDeviceInfo[]>([]);
+  const [permission, setPermission] = useState<PermissionState>('unknown');
+  const [inputOpen, setInputOpen] = useState(false);
+  const [inputBusy, setInputBusy] = useState(false);
+  const [inputGainDb, setInputGainDb] = useState(0);
+  const [monitorOn, setMonitorOn] = useState(false);
+  const [outputSinkSupported] = useState(() => engine.sinkSupported());
+
+  const [armedTrackId, setArmedTrackId] = useState<string | null>(null);
+  const [selectedClip, setSelectedClip] = useState<SelectedClip>(null);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [transportBusy, setTransportBusy] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [position, setPosition] = useState(0);
+  const [recordStartOffset, setRecordStartOffset] = useState(0);
+  const [recordingElapsed, setRecordingElapsed] = useState(0);
+  const [importing, setImporting] = useState(false);
+
+  const [metrics, setMetrics] = useState<MasterMetrics>(ZERO_METRICS);
+  const [autoBusy, setAutoBusy] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [offlineReady, setOfflineReady] = useState(false);
+  const [saveState, setSaveState] = useState<SaveState>('loading');
+
+  const inputBusyRef = useRef(false);
+  const initialInputIdRef = useRef('');
+  const initialOutputIdRef = useRef('default');
+  const audioSavedIdsRef = useRef<Set<string>>(new Set());
+  const audioQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const analysisSeqRef = useRef(0);
+  const toastCounterRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
+  const monitorHintShownRef = useRef(false);
+  const tracksRef = useRef<Track[]>([]);
+  const armedTrackIdRef = useRef<string | null>(null);
+  const selectedClipRef = useRef<SelectedClip>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const keyboardActionsRef = useRef<{ togglePlay: () => void; deleteSelected: () => void }>({
+    togglePlay: () => undefined,
+    deleteSelected: () => undefined,
+  });
+  const isRecordingRef = useRef(false);
+  const inputEndedHandlerRef = useRef<() => Promise<void>>(async () => undefined);
+  const songIdRef = useRef<string | null>(null);
+  const busySwitchRef = useRef(false);
+  const lastSavedSigRef = useRef<Map<string, string>>(new Map());
+  const docStateRef = useRef<SongDraftState>({ title, tracks, armedTrackId, master, target });
+  docStateRef.current = { title, tracks, armedTrackId, master, target };
+
+  const applyTracks = useCallback((updater: (previous: Track[]) => Track[]) => {
+    setTracks((previous) => {
+      const next = updater(previous);
+      tracksRef.current = next;
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    tracksRef.current = tracks;
+  }, [tracks]);
+
+  useEffect(() => {
+    armedTrackIdRef.current = armedTrackId;
+  }, [armedTrackId]);
+
+  useEffect(() => {
+    selectedClipRef.current = selectedClip;
+  }, [selectedClip]);
+
+  useEffect(() => {
+    isRecordingRef.current = isRecording;
+  }, [isRecording]);
+
+  const notify = useCallback((message: string, tone: ToastTone = 'default', action?: ToastAction) => {
+    const id = toastCounterRef.current + 1;
+    toastCounterRef.current = id;
+    setToast({ id, message, tone, action });
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(
+      () => {
+        setToast((current) => (current && current.id === id ? null : current));
+      },
+      action ? 7000 : tone === 'error' ? 5600 : 3800,
+    );
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    },
+    [],
+  );
+
+  const getInputLevel = useCallback(() => engine.getInputLevel(), [engine]);
+  const getOutputLevel = useCallback(() => engine.getOutputLevel(), [engine]);
+
+  const refreshDevices = useCallback(
+    async (announce = false) => {
+      if (!navigator.mediaDevices?.enumerateDevices) {
+        setPermission('unavailable');
+        if (announce) notify('This browser does not list audio devices.', 'error');
+        return;
+      }
+      try {
+        const list = await navigator.mediaDevices.enumerateDevices();
+        const inputs = mapDevices(list, 'audioinput');
+        const outputs = mapDevices(list, 'audiooutput');
+        setInputDevices(inputs);
+        setOutputDevices(outputs);
+        setSelectedInputId((previous) => {
+          if (previous && (previous === 'default' || inputs.some((device) => device.deviceId === previous))) {
+            return previous;
+          }
+          return inputs.length > 0 ? 'default' : '';
+        });
+        setSelectedOutputId((previous) => {
+          if (previous && (previous === 'default' || outputs.some((device) => device.deviceId === previous))) {
+            return previous;
+          }
+          return 'default';
+        });
+        if (announce) notify('Device list refreshed.');
+      } catch (error) {
+        console.warn('Could not enumerate audio devices.', error);
+        if (announce) notify('Could not read the audio devices. Try again.', 'error');
+      }
+    },
+    [notify],
+  );
+
+  const inputOptions = useMemo<AudioDeviceInfo[]>(() => {
+    if (inputDevices.length === 0 || inputDevices.some((device) => device.deviceId === 'default')) {
+      return inputDevices;
+    }
+    return [
+      { deviceId: 'default', label: 'System default input', kind: 'audioinput', unnamed: false },
+      ...inputDevices,
+    ];
+  }, [inputDevices]);
+
+  const outputOptions = useMemo<AudioDeviceInfo[]>(() => {
+    if (outputDevices.some((device) => device.deviceId === 'default')) return outputDevices;
+    return [
+      { deviceId: 'default', label: 'System default output', kind: 'audiooutput', unnamed: false },
+      ...outputDevices,
+    ];
+  }, [outputDevices]);
+
+  const openInput = useCallback(
+    async (deviceId: string, options: { silent?: boolean } = {}) => {
+      if (inputBusyRef.current) return null;
+      inputBusyRef.current = true;
+      setInputBusy(true);
+      try {
+        const result = await engine.enableInput(deviceId);
+        setInputOpen(true);
+        setMonitorOn(false);
+        setPermission('granted');
+        await refreshDevices(false);
+        return result;
+      } catch (error) {
+        const message = errorText(error, 'Could not open the microphone.');
+        setInputOpen(false);
+        setMonitorOn(false);
+        if (/blocked/i.test(message)) setPermission('denied');
+        if (!options.silent) notify(message, 'error');
+        return null;
+      } finally {
+        inputBusyRef.current = false;
+        setInputBusy(false);
+      }
+    },
+    [engine, notify, refreshDevices],
+  );
+
+  // Write one song to IndexedDB. Unchanged content is skipped.
+  const persistSong = useCallback(async (id: string): Promise<void> => {
+    const draft = makeSongDraft(id, docStateRef.current);
+    const signature = songSignature(draft);
+    if (lastSavedSigRef.current.get(id) === signature) return;
+    const doc: StoredSong = { ...draft, updatedAt: Date.now() };
+    await saveSong(doc);
+    lastSavedSigRef.current.set(id, signature);
+    const summary = summarizeSong(doc);
+    if (summary) {
+      setLibrary((previous) =>
+        sortSongs([summary, ...previous.filter((song) => song.id !== summary.id)]),
+      );
+    }
+  }, []);
+
+  // Load a song document into the Studio and make it the open song.
+  const applyLoadedSong = useCallback(
+    (id: string, doc: LoadedStoredSession, audioRecords: Map<string, StoredAudio>) => {
+      let restoredTracks = restoreTracksFromSession(doc, audioRecords);
+      let restoredArmed = pickArmedTrack(restoredTracks, doc.armedTrackId);
+      if (restoredTracks.length === 0) {
+        const first = createDefaultTrack([]);
+        restoredTracks = [first];
+        restoredArmed = first.id;
+      } else if (!restoredArmed) {
+        restoredArmed = restoredTracks[0].id;
+      }
+      const nextTitle = validTitle(doc.title);
+      const nextMaster = sanitizeMaster(doc.master);
+      const nextTarget = sanitizeTarget(doc.target);
+      const restoredState: SongDraftState = {
+        title: nextTitle,
+        tracks: restoredTracks,
+        armedTrackId: restoredArmed,
+        master: nextMaster,
+        target: nextTarget,
+      };
+
+      engine.stopPlayback();
+      tracksRef.current = restoredTracks;
+      setTracks(restoredTracks);
+      setTitle(nextTitle);
+      setMaster(nextMaster);
+      setTarget(nextTarget);
+      engine.setMasterSettings(nextMaster);
+      setArmedTrackId(restoredArmed);
+      armedTrackIdRef.current = restoredArmed;
+      selectedClipRef.current = null;
+      setSelectedClip(null);
+      audioSavedIdsRef.current = new Set(audioRecords.keys());
+      lastSavedSigRef.current.set(id, songSignature(makeSongDraft(id, restoredState)));
+      docStateRef.current = restoredState;
+      songIdRef.current = id;
+      setSongId(id);
+      setPosition(0);
+      setRecordStartOffset(0);
+      setRecordingElapsed(0);
+      setIsPlaying(false);
+      setIsRecording(false);
+      isRecordingRef.current = false;
+      setMetrics(ZERO_METRICS);
+    },
+    [engine],
+  );
+
+  // Clear the Studio when the open song is deleted. Nothing is saved until a new song is made.
+  const resetStudioDraft = useCallback(() => {
+    engine.stopPlayback();
+    const first = createDefaultTrack([]);
+    const nextMaster = defaultMaster();
+    docStateRef.current = {
+      title: 'Untitled session',
+      tracks: [first],
+      armedTrackId: first.id,
+      master: nextMaster,
+      target: -14,
+    };
+    tracksRef.current = [first];
+    setTracks([first]);
+    setTitle('Untitled session');
+    setMaster(nextMaster);
+    setTarget(-14);
+    engine.setMasterSettings(nextMaster);
+    setArmedTrackId(first.id);
+    armedTrackIdRef.current = first.id;
+    selectedClipRef.current = null;
+    setSelectedClip(null);
+    audioSavedIdsRef.current = new Set();
+    songIdRef.current = null;
+    setSongId(null);
+    setPosition(0);
+    setRecordStartOffset(0);
+    setRecordingElapsed(0);
+    setIsPlaying(false);
+    setIsRecording(false);
+    isRecordingRef.current = false;
+    setMetrics(ZERO_METRICS);
+    setSaveState('saved');
+  }, [engine]);
+
+  // Restore the song library and the last opened song from IndexedDB.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const snapshot = await loadLibrary();
+      if (cancelled) return;
+
+      let songs: LibrarySong[] = [];
+      let settings = snapshot.settings;
+      let loadedSong: {
+        id: string;
+        doc: LoadedStoredSession;
+        audio: Map<string, StoredAudio>;
+      } | null = null;
+      let migratedLegacy = false;
+
+      for (const raw of snapshot.songs) {
+        const summary = summarizeSong(raw);
+        if (summary) songs.push(summary);
+      }
+      songs = sortSongs(songs);
+
+      const legacy = snapshot.legacy;
+      if (!settings && legacy && legacy.session) {
+        // Move the single-session save from older versions into the library as the first song.
+        const legacyDoc = legacy.session;
+        let legacyTracks = restoreTracksFromSession(legacyDoc, legacy.audio);
+        let legacyArmed = pickArmedTrack(legacyTracks, null);
+        if (legacyTracks.length === 0) {
+          const first = createDefaultTrack([]);
+          legacyTracks = [first];
+          legacyArmed = first.id;
+        }
+        const id = makeId();
+        const draft = makeSongDraft(id, {
+          title: validTitle(legacyDoc.title),
+          tracks: legacyTracks,
+          armedTrackId: legacyArmed,
+          master: sanitizeMaster(legacyDoc.master),
+          target: sanitizeTarget(legacyDoc.target),
+        });
+        const doc: StoredSong = { ...draft, updatedAt: Date.now() };
+        try {
+          await saveSong(doc);
+          for (const [audioId, record] of legacy.audio) {
+            await saveAudio(audioId, id, record.data, record.sampleRate);
+          }
+          await deleteLegacySession();
+          const legacySettings: LibrarySettings = {
+            activeSongId: id,
+            inputId: typeof legacyDoc.inputId === 'string' ? legacyDoc.inputId : '',
+            outputId:
+              typeof legacyDoc.outputId === 'string' && legacyDoc.outputId
+                ? legacyDoc.outputId
+                : 'default',
+            inputGainDb: isFiniteNumber(legacyDoc.inputGainDb)
+              ? clamp(legacyDoc.inputGainDb, -12, 12)
+              : 0,
+          };
+          settings = legacySettings;
+          await saveSettings(legacySettings);
+          const summary = summarizeSong(doc);
+          if (summary) songs = sortSongs([summary, ...songs]);
+          loadedSong = { id, doc, audio: legacy.audio };
+          migratedLegacy = true;
+        } catch (error) {
+          console.warn('Could not move the saved session into the library.', error);
+        }
+      }
+
+      if (!migratedLegacy && settings) {
+        const activeId = typeof settings.activeSongId === 'string' ? settings.activeSongId : null;
+        if (activeId && songs.some((song) => song.id === activeId)) {
+          const loaded = await loadSong(activeId);
+          if (cancelled) return;
+          if (loaded.session && (loaded.session.version === 3 || loaded.session.version === 2)) {
+            loadedSong = { id: activeId, doc: loaded.session, audio: loaded.audio };
+          }
+        }
+      }
+
+      if (cancelled) return;
+
+      const savedInputId = typeof settings?.inputId === 'string' ? settings.inputId : '';
+      const savedOutputId =
+        typeof settings?.outputId === 'string' && settings.outputId ? settings.outputId : 'default';
+      const savedGain = isFiniteNumber(settings?.inputGainDb)
+        ? clamp(settings.inputGainDb, -12, 12)
+        : 0;
+      setSelectedInputId(savedInputId);
+      setSelectedOutputId(savedOutputId);
+      setInputGainDb(savedGain);
+      initialInputIdRef.current = savedInputId;
+      initialOutputIdRef.current = savedOutputId;
+      engine.setInputGain(savedGain);
+      setLibrary(songs);
+
+      if (loadedSong) {
+        applyLoadedSong(loadedSong.id, loadedSong.doc, loadedSong.audio);
+      } else {
+        // No open song yet: keep a blank draft in memory until a song is opened or created.
+        const first = createDefaultTrack([]);
+        tracksRef.current = [first];
+        setTracks([first]);
+        setArmedTrackId(first.id);
+        armedTrackIdRef.current = first.id;
+      }
+
+      setSaveState('saved');
+      setHydrated(true);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [engine, applyLoadedSong]);
+
+  // After restore: list devices and open the input automatically if access was granted before.
+  useEffect(() => {
+    if (!hydrated) return;
+    let cancelled = false;
+
+    void (async () => {
+      await refreshDevices(false);
+
+      // Re-apply a saved output route. A fresh AudioContext starts on the
+      // system default, so the picker and the real route would drift apart.
+      const savedOutputId = initialOutputIdRef.current;
+      if (outputSinkSupported && savedOutputId && savedOutputId !== 'default') {
+        try {
+          await engine.setOutputDevice(savedOutputId);
+        } catch {
+          if (!cancelled) {
+            setSelectedOutputId('default');
+            notify('The saved output is not available now. Using the default output.', 'default');
+          }
+        }
+      }
+
+      let nextPermission: PermissionState = 'prompt';
+      if (!navigator.mediaDevices?.getUserMedia) {
+        nextPermission = 'unavailable';
+      } else if (navigator.permissions?.query) {
+        try {
+          const status = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+          nextPermission = status.state === 'granted' ? 'granted' : status.state === 'denied' ? 'denied' : 'prompt';
+        } catch {
+          nextPermission = 'prompt';
+        }
+      }
+      if (cancelled) return;
+      setPermission(nextPermission);
+      if (nextPermission === 'granted') {
+        const opened = await openInput(initialInputIdRef.current, { silent: true });
+        if (cancelled && opened) engine.closeInput();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, refreshDevices, openInput, engine, outputSinkSupported, notify]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const mediaDevices = navigator.mediaDevices;
+    if (!mediaDevices?.addEventListener) return;
+    const onChange = () => {
+      void refreshDevices(false);
+    };
+    mediaDevices.addEventListener('devicechange', onChange);
+    return () => mediaDevices.removeEventListener('devicechange', onChange);
+  }, [hydrated, refreshDevices]);
+
+  // Keep the audio graph in step with React state.
+  useEffect(() => {
+    engine.setMasterSettings(master);
+  }, [engine, master]);
+
+  useEffect(() => {
+    engine.setInputGain(inputGainDb);
+  }, [engine, inputGainDb]);
+
+  useEffect(() => {
+    engine.syncMix(tracks);
+  }, [engine, tracks]);
+
+  useEffect(
+    () => () => {
+      engine.dispose();
+    },
+    [engine],
+  );
+
+  // Save the open song (debounced) whenever its content changes.
+  useEffect(() => {
+    if (!hydrated) return;
+    if (!songId) {
+      setSaveState('saved');
+      return;
+    }
+    setSaveState('saving');
+    const id = songId;
+    const timer = window.setTimeout(() => {
+      persistSong(id)
+        .then(() => setSaveState('saved'))
+        .catch((error) => {
+          console.warn('Could not save the song.', error);
+          setSaveState('error');
+        });
+    }, 450);
+
+    return () => window.clearTimeout(timer);
+  }, [hydrated, songId, title, tracks, armedTrackId, master, target, persistSong]);
+
+  // Remember the audio routing and the open song between visits.
+  useEffect(() => {
+    if (!hydrated) return;
+    const timer = window.setTimeout(() => {
+      saveSettings({
+        activeSongId: songIdRef.current,
+        inputId: selectedInputId,
+        outputId: selectedOutputId,
+        inputGainDb,
+      }).catch((error) => console.warn('Could not save the settings.', error));
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [hydrated, songId, selectedInputId, selectedOutputId, inputGainDb]);
+
+  // Save or delete clip audio in IndexedDB, one operation at a time. Clips that
+  // share an audioId (duplicate, split) share one stored record.
+  useEffect(() => {
+    if (!hydrated || !songId) return;
+    const ownerId = songId;
+    const needed = new Map<string, { data: Float32Array; sampleRate: number }>();
+    for (const track of tracks) {
+      for (const clip of track.clips) {
+        if (!needed.has(clip.audioId)) {
+          needed.set(clip.audioId, { data: clip.data, sampleRate: clip.sampleRate });
+        }
+      }
+    }
+    const saved = audioSavedIdsRef.current;
+    const toSave = Array.from(needed.entries()).filter(([id]) => !saved.has(id));
+    const toDelete = Array.from(saved).filter((id) => !needed.has(id));
+    if (toSave.length === 0 && toDelete.length === 0) return;
+
+    for (const [id] of toSave) saved.add(id);
+    for (const id of toDelete) saved.delete(id);
+
+    audioQueueRef.current = audioQueueRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        for (const [id, audio] of toSave) await saveAudio(id, ownerId, audio.data, audio.sampleRate);
+        for (const id of toDelete) await deleteAudio(id);
+      })
+      .catch((error) => {
+        console.warn('Could not store clip audio.', error);
+        for (const [id] of toSave) {
+          if (needed.has(id)) saved.delete(id);
+        }
+        setSaveState('error');
+      });
+  }, [tracks, hydrated, songId]);
+
+  // Measure loudness and peak after the mix or the master settles.
+  useEffect(() => {
+    if (!hydrated) return;
+    if (countClips(tracks) === 0) {
+      analysisSeqRef.current += 1;
+      setMetrics(ZERO_METRICS);
+      return;
+    }
+    let cancelled = false;
+    const seq = analysisSeqRef.current + 1;
+    analysisSeqRef.current = seq;
+    setMetrics((previous) => (previous.analyzing ? previous : { ...previous, analyzing: true }));
+
+    const timer = window.setTimeout(() => {
+      analyzeMix(tracks, master, 48000)
+        .then((result) => {
+          if (cancelled || seq !== analysisSeqRef.current) return;
+          setMetrics({
+            lufs: Number.isFinite(result.lufs) ? result.lufs : null,
+            peak: Number.isFinite(result.peak) ? result.peak : null,
+            before: Number.isFinite(result.before) ? result.before : null,
+            analyzing: false,
+          });
+        })
+        .catch((error) => {
+          console.warn('Could not measure the mix.', error);
+          if (cancelled || seq !== analysisSeqRef.current) return;
+          setMetrics((previous) => ({ ...previous, analyzing: false }));
+        });
+    }, 420);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [hydrated, tracks, master]);
+
+  const finishRecording = useCallback(async (): Promise<FinishedTake | null> => {
+    try {
+      const take: RecordedTake = await engine.stopRecording();
+      const existing = tracksRef.current;
+      let targetTrack = armedTrackIdRef.current
+        ? existing.find((track) => track.id === armedTrackIdRef.current)
+        : undefined;
+      let baseTracks = existing;
+      if (!targetTrack) {
+        targetTrack = createDefaultTrack(existing);
+        baseTracks = [...existing, targetTrack];
+      }
+      const clip: AudioClip = {
+        id: makeId(),
+        audioId: makeId(),
+        name: nextTakeName(existing),
+        start: roundTo(take.offset, 3),
+        offset: 0,
+        duration: roundTo(take.duration, 3),
+        gainDb: 0,
+        sampleRate: take.sampleRate,
+        data: take.data,
+        peaks: computePeaks(take.data),
+      };
+      const updatedTrack: Track = { ...targetTrack, clips: [...targetTrack.clips, clip] };
+      const nextTracks = baseTracks.map((track) =>
+        track.id === updatedTrack.id ? updatedTrack : track,
+      );
+      tracksRef.current = nextTracks;
+      setTracks(nextTracks);
+      setArmedTrackId(updatedTrack.id);
+      armedTrackIdRef.current = updatedTrack.id;
+      selectedClipRef.current = { trackId: updatedTrack.id, clipId: clip.id };
+      setSelectedClip(selectedClipRef.current);
+      if (!engine.isPlaying()) {
+        const endPosition = roundTo(take.offset + clip.duration, 3);
+        engine.setPosition(endPosition);
+        setPosition(endPosition);
+      }
+      setIsRecording(false);
+      isRecordingRef.current = false;
+      setRecordingElapsed(0);
+      return {
+        trackId: updatedTrack.id,
+        clip,
+        trackName: updatedTrack.name,
+        startedAt: roundTo(take.offset, 3),
+      };
+    } catch (error) {
+      setIsRecording(false);
+      isRecordingRef.current = false;
+      setRecordingElapsed(0);
+      notify(errorText(error, 'Could not save the take.'), 'error');
+      return null;
+    }
+  }, [engine, notify]);
+
+  const startRecordingFlow = useCallback(async () => {
+    setTransportBusy(true);
+    let startedPlayback = false;
+    try {
+      if (!engine.isInputOpen()) {
+        const opened = await openInput(selectedInputId, { silent: false });
+        if (!opened) return;
+      }
+
+      const existing = tracksRef.current;
+      let targetTrack = armedTrackIdRef.current
+        ? existing.find((track) => track.id === armedTrackIdRef.current)
+        : undefined;
+      if (!targetTrack) {
+        targetTrack = createDefaultTrack(existing);
+        const nextTracks = [...existing, targetTrack];
+        tracksRef.current = nextTracks;
+        setTracks(nextTracks);
+        setArmedTrackId(targetTrack.id);
+        armedTrackIdRef.current = targetTrack.id;
+      }
+
+      const startPos = Math.max(0, engine.getPosition());
+      const total = mixDuration(existing);
+      if (!engine.isPlaying() && total > startPos + 0.01) {
+        const actual = await engine.play(existing, startPos);
+        setPosition(actual);
+        setIsPlaying(true);
+        startedPlayback = true;
+      }
+
+      const info = await engine.startRecording(startPos);
+      setRecordStartOffset(info.offset);
+      setRecordingElapsed(0);
+      setIsRecording(true);
+      isRecordingRef.current = true;
+      setPosition(info.offset);
+    } catch (error) {
+      if (startedPlayback) {
+        const pausedAt = engine.pause();
+        setPosition(pausedAt);
+        setIsPlaying(false);
+      }
+      notify(errorText(error, 'Could not start recording.'), 'error');
+    } finally {
+      setTransportBusy(false);
+    }
+  }, [engine, notify, openInput, selectedInputId]);
+
+  useEffect(() => {
+    engine.callbacks.onPlaybackEnd = () => {
+      setIsPlaying(false);
+      setPosition(engine.getPosition());
+    };
+    engine.callbacks.onInputEnded = () => {
+      void inputEndedHandlerRef.current();
+    };
+    return () => {
+      engine.callbacks.onPlaybackEnd = undefined;
+      engine.callbacks.onInputEnded = undefined;
+    };
+  }, [engine]);
+
+  useEffect(() => {
+    inputEndedHandlerRef.current = async () => {
+      setInputOpen(false);
+      setMonitorOn(false);
+      if (isRecordingRef.current) {
+        setTransportBusy(true);
+        const done = await finishRecording();
+        engine.stopPlayback();
+        engine.closeInput();
+        setIsPlaying(false);
+        setPosition(0);
+        setTransportBusy(false);
+        if (done) notify(`Input disconnected. “${done.clip.name}” was saved up to that point.`, 'default');
+        else notify('Input disconnected before the take could be saved.', 'error');
+      } else {
+        engine.closeInput();
+        notify('Input disconnected. Reconnect it or choose another microphone.', 'error');
+      }
+      void refreshDevices(false);
+    };
+  });
+
+  const handleInputChange = async (deviceId: string) => {
+    if (isRecording || inputBusyRef.current) return;
+    const previous = selectedInputId;
+    setSelectedInputId(deviceId);
+    if (!inputOpen) return;
+    const opened = await openInput(deviceId, { silent: false });
+    if (!opened && previous && previous !== deviceId) {
+      const restored = await openInput(previous, { silent: true });
+      setSelectedInputId(restored ? previous : deviceId);
+    }
+  };
+
+  const handleOutputChange = async (deviceId: string) => {
+    const previous = selectedOutputId;
+    setSelectedOutputId(deviceId);
+    if (!outputSinkSupported) return;
+    try {
+      await engine.setOutputDevice(deviceId);
+      const label = outputOptions.find((device) => device.deviceId === deviceId)?.label ?? 'default output';
+      notify(`Output routed to ${label}.`);
+    } catch (error) {
+      setSelectedOutputId(previous);
+      notify(errorText(error, 'Could not switch the output device.'), 'error');
+    }
+  };
+
+  const handleMonitorToggle = async () => {
+    if (!inputOpen) {
+      notify('Enable your input first, then turn on monitoring.', 'default');
+      return;
+    }
+    const next = !monitorOn;
+    try {
+      await engine.setMonitor(next);
+      setMonitorOn(next);
+      if (next && !monitorHintShownRef.current) {
+        monitorHintShownRef.current = true;
+        notify('Monitoring is on. Wear headphones to avoid feedback.');
+      }
+    } catch (error) {
+      notify(errorText(error, 'Could not change monitoring.'), 'error');
+    }
+  };
+
+  const duration = useMemo(() => mixDuration(tracks), [tracks]);
+  const clipCount = useMemo(() => countClips(tracks), [tracks]);
+  const hasAudio = clipCount > 0;
+  const armedTrack = useMemo(
+    () => tracks.find((track) => track.id === armedTrackId) ?? null,
+    [tracks, armedTrackId],
+  );
+  const recordingEnd = recordStartOffset + recordingElapsed;
+  const visibleDuration = useMemo(() => {
+    const contentEnd = Math.max(duration, isRecording ? recordingEnd : 0);
+    return Math.max(20, Math.ceil((contentEnd + 4) / 5) * 5);
+  }, [duration, isRecording, recordingEnd]);
+
+  useEffect(() => {
+    if (!isRecording) return;
+    const update = () => setRecordingElapsed(engine.getRecordingElapsed());
+    update();
+    const timer = window.setInterval(update, 100);
+    return () => window.clearInterval(timer);
+  }, [engine, isRecording]);
+
+  const handleRecordToggle = async () => {
+    if (transportBusy || autoBusy || exporting) return;
+    if (isRecording) {
+      setTransportBusy(true);
+      const done = await finishRecording();
+      setTransportBusy(false);
+      if (done) notify(describeAddedClip(done), 'success');
+      return;
+    }
+    await startRecordingFlow();
+  };
+
+  const handleStop = async () => {
+    if (transportBusy) return;
+    if (isRecording) {
+      setTransportBusy(true);
+      const done = await finishRecording();
+      engine.stopPlayback();
+      setIsPlaying(false);
+      setPosition(0);
+      setTransportBusy(false);
+      if (done) notify(describeAddedClip(done), 'success');
+      return;
+    }
+    engine.stopPlayback();
+    setIsPlaying(false);
+    setPosition(0);
+  };
+
+  const handleNewSong = async () => {
+    if (busySwitchRef.current) return;
+    if (isRecordingRef.current) {
+      notify('Stop recording before you start a new song.', 'default');
+      return;
+    }
+    busySwitchRef.current = true;
+    setOpeningSongId('new');
+    try {
+      if (songIdRef.current) await persistSong(songIdRef.current);
+      const id = makeId();
+      const first = createDefaultTrack([]);
+      const draft = makeSongDraft(id, {
+        title: nextSongName(library),
+        tracks: [first],
+        armedTrackId: first.id,
+        master: defaultMaster(),
+        target: -14,
+      });
+      const doc: StoredSong = { ...draft, updatedAt: Date.now() };
+      await saveSong(doc);
+      const summary = summarizeSong(doc);
+      if (summary) {
+        setLibrary((previous) =>
+          sortSongs([summary, ...previous.filter((song) => song.id !== summary.id)]),
+        );
+      }
+      applyLoadedSong(id, doc, new Map());
+      setSaveState('saved');
+      setView('studio');
+    } catch (error) {
+      notify(errorText(error, 'Could not create a new song.'), 'error');
+    } finally {
+      busySwitchRef.current = false;
+      setOpeningSongId(null);
+    }
+  };
+
+  const handleOpenSong = async (targetId: string) => {
+    if (busySwitchRef.current || isRecordingRef.current) return;
+    if (songIdRef.current === targetId) {
+      setView('studio');
+      return;
+    }
+    busySwitchRef.current = true;
+    setOpeningSongId(targetId);
+    engine.stopPlayback();
+    setIsPlaying(false);
+    try {
+      if (songIdRef.current) await persistSong(songIdRef.current);
+      const loaded = await loadSong(targetId);
+      if (!loaded.session || (loaded.session.version !== 3 && loaded.session.version !== 2)) {
+        lastSavedSigRef.current.delete(targetId);
+        setLibrary((previous) => previous.filter((song) => song.id !== targetId));
+        notify('That song could not be found on this device.', 'error');
+        return;
+      }
+      applyLoadedSong(targetId, loaded.session, loaded.audio);
+      setSaveState('saved');
+      setView('studio');
+    } catch (error) {
+      notify(errorText(error, 'Could not open that song.'), 'error');
+    } finally {
+      busySwitchRef.current = false;
+      setOpeningSongId(null);
+    }
+  };
+
+  const handleGoLibrary = async () => {
+    if (busySwitchRef.current) return;
+    busySwitchRef.current = true;
+    try {
+      if (isRecordingRef.current) {
+        setTransportBusy(true);
+        const done = await finishRecording();
+        setTransportBusy(false);
+        if (done) notify(describeAddedClip(done), 'success');
+      }
+      if (engine.isPlaying()) {
+        engine.stopPlayback();
+        setIsPlaying(false);
+        setPosition(0);
+      }
+      setExportOpen(false);
+      selectedClipRef.current = null;
+      setSelectedClip(null);
+      if (songIdRef.current) {
+        setSaveState('saving');
+        await persistSong(songIdRef.current);
+        setSaveState('saved');
+      }
+      setView('library');
+    } catch (error) {
+      setSaveState('error');
+      notify(errorText(error, 'Could not save the song before you left the Studio.'), 'error');
+    } finally {
+      busySwitchRef.current = false;
+    }
+  };
+
+  const handleDeleteSong = async (id: string) => {
+    if (busySwitchRef.current) return;
+    busySwitchRef.current = true;
+    try {
+      // Wait for queued audio writes so none can land after the song is removed.
+      await audioQueueRef.current.catch(() => undefined);
+      await deleteSong(id);
+      lastSavedSigRef.current.delete(id);
+      setLibrary((previous) => previous.filter((song) => song.id !== id));
+      if (songIdRef.current === id) resetStudioDraft();
+      notify('Song deleted.');
+    } catch (error) {
+      notify(errorText(error, 'Could not delete the song.'), 'error');
+    } finally {
+      busySwitchRef.current = false;
+    }
+  };
+
+  const handlePlayPause = async () => {
+    if (transportBusy || autoBusy || exporting || clipCount === 0) return;
+    if (isPlaying) {
+      const pausedAt = engine.pause();
+      setPosition(pausedAt);
+      setIsPlaying(false);
+      return;
+    }
+    try {
+      const total = mixDuration(tracks);
+      let from = engine.getPosition();
+      if (from < 0 || from >= total - 0.02) from = 0;
+      const actual = await engine.play(tracks, from);
+      setPosition(actual);
+      setIsPlaying(true);
+    } catch (error) {
+      notify(errorText(error, 'Playback could not start.'), 'error');
+    }
+  };
+
+  const handleSeek = async (targetTime: number) => {
+    if (isRecording || transportBusy) return;
+    const target = clamp(targetTime, 0, Math.max(0, visibleDuration - 0.02));
+    if (isPlaying) {
+      const total = mixDuration(tracks);
+      if (total <= 0.02 || target >= total - 0.02) {
+        engine.stopPlayback();
+        engine.setPosition(target);
+        setIsPlaying(false);
+        setPosition(target);
+        return;
+      }
+      try {
+        const actual = await engine.play(tracks, target);
+        setPosition(actual);
+      } catch (error) {
+        notify(errorText(error, 'Playback could not restart from there.'), 'error');
+      }
+      return;
+    }
+    engine.setPosition(target);
+    setPosition(target);
+  };
+
+  const updateTrack = (id: string, patch: Partial<Track>) => {
+    const safePatch = { ...patch };
+    if (safePatch.volume !== undefined) safePatch.volume = clamp(safePatch.volume, 0, 1.5);
+    if (safePatch.pan !== undefined) safePatch.pan = clamp(safePatch.pan, -1, 1);
+    applyTracks((previous) =>
+      previous.map((track) => (track.id === id ? { ...track, ...safePatch } : track)),
+    );
+  };
+
+  const handleAddTrack = () => {
+    if (isRecording || transportBusy || autoBusy || exporting) return;
+    const previous = tracksRef.current;
+    const track = createDefaultTrack(previous);
+    const next = [...previous, track];
+    tracksRef.current = next;
+    setTracks(next);
+    setArmedTrackId(track.id);
+    armedTrackIdRef.current = track.id;
+  };
+
+  const handleArmTrack = (trackId: string) => {
+    if (isRecording) return;
+    if (!tracksRef.current.some((track) => track.id === trackId)) return;
+    setArmedTrackId(trackId);
+    armedTrackIdRef.current = trackId;
+  };
+
+  const handleDeleteTrack = (trackId: string) => {
+    if (isRecording || autoBusy || exporting) return;
+    const previousTracks = tracksRef.current;
+    const index = previousTracks.findIndex((track) => track.id === trackId);
+    if (index < 0) return;
+    const removed = previousTracks[index];
+    const previousArmed = armedTrackIdRef.current;
+    const previousSelection = selectedClipRef.current;
+
+    let nextTracks = previousTracks.filter((track) => track.id !== trackId);
+    if (nextTracks.length === 0) nextTracks = [createDefaultTrack([])];
+    let nextArmed = previousArmed === trackId ? null : previousArmed;
+    if (!nextArmed || !nextTracks.some((track) => track.id === nextArmed)) {
+      nextArmed = nextTracks[Math.min(index, nextTracks.length - 1)]?.id ?? null;
+    }
+
+    tracksRef.current = nextTracks;
+    setTracks(nextTracks);
+    setArmedTrackId(nextArmed);
+    armedTrackIdRef.current = nextArmed;
+    if (previousSelection?.trackId === trackId) {
+      selectedClipRef.current = null;
+      setSelectedClip(null);
+    }
+
+    notify(`Track “${removed.name.trim() || 'Track'}” deleted.`, 'default', {
+      label: 'Undo',
+      run: () => {
+        const current = tracksRef.current;
+        if (current.some((track) => track.id === removed.id)) return;
+        let restored = [...current];
+        if (previousTracks.length === 1) {
+          const replacement = nextTracks[0];
+          const liveReplacement = replacement
+            ? restored.find((track) => track.id === replacement.id)
+            : undefined;
+          if (liveReplacement && liveReplacement.clips.length === 0) {
+            restored = restored.filter((track) => track.id !== replacement.id);
+          }
+        }
+        restored.splice(Math.min(index, restored.length), 0, removed);
+        tracksRef.current = restored;
+        setTracks(restored);
+        const currentArmed = armedTrackIdRef.current;
+        if (!currentArmed || !restored.some((track) => track.id === currentArmed)) {
+          armedTrackIdRef.current = removed.id;
+          setArmedTrackId(removed.id);
+        }
+        if (
+          previousSelection &&
+          restored.some((track) => track.clips.some((clip) => clip.id === previousSelection.clipId))
+        ) {
+          selectedClipRef.current = previousSelection;
+          setSelectedClip(previousSelection);
+        }
+      },
+    });
+  };
+
+  const replaceClip = (trackId: string, clipId: string, updater: (clip: AudioClip) => AudioClip) => {
+    applyTracks((previous) =>
+      previous.map((track) => {
+        if (track.id !== trackId) return track;
+        return {
+          ...track,
+          clips: track.clips.map((clip) => (clip.id === clipId ? updater(clip) : clip)),
+        };
+      }),
+    );
+  };
+
+  const handleUpdateClip = (
+    trackId: string,
+    clipId: string,
+    patch: Partial<Pick<AudioClip, 'name' | 'start' | 'duration' | 'gainDb'>>,
+  ) => {
+    if (isRecording || autoBusy || exporting) return;
+    replaceClip(trackId, clipId, (clip) => {
+      const sourceSeconds = clip.sampleRate > 0 ? clip.data.length / clip.sampleRate : clip.duration;
+      const next = { ...clip };
+      if (patch.name !== undefined) next.name = patch.name.slice(0, 40);
+      if (patch.gainDb !== undefined) next.gainDb = clamp(roundTo(patch.gainDb, 1), -12, 12);
+      if (patch.start !== undefined) next.start = Math.max(0, roundTo(patch.start, 3));
+      if (patch.duration !== undefined) {
+        const available = Math.max(0.05, sourceSeconds - next.offset);
+        next.duration = clamp(roundTo(patch.duration, 3), 0.05, available);
+      }
+      return next;
+    });
+  };
+
+  const handleMoveClip = (trackId: string, clipId: string, start: number) => {
+    if (isRecording || autoBusy || exporting) return;
+    handleUpdateClip(trackId, clipId, { start });
+  };
+
+  const handleTrimClip = (
+    trackId: string,
+    clipId: string,
+    patch: { start: number; offset: number; duration: number },
+  ) => {
+    if (isRecording || autoBusy || exporting) return;
+    replaceClip(trackId, clipId, (clip) => {
+      const sourceSeconds = clip.sampleRate > 0 ? clip.data.length / clip.sampleRate : clip.duration;
+      const offset = clamp(roundTo(patch.offset, 3), 0, Math.max(0, sourceSeconds - 0.05));
+      const duration = clamp(roundTo(patch.duration, 3), 0.05, Math.max(0.05, sourceSeconds - offset));
+      return {
+        ...clip,
+        start: Math.max(0, roundTo(patch.start, 3)),
+        offset,
+        duration,
+      };
+    });
+  };
+
+  const handleMoveClipToTrack = (fromTrackId: string, clipId: string, toTrackId: string) => {
+    if (isRecording || autoBusy || exporting || fromTrackId === toTrackId) return;
+    const previous = tracksRef.current;
+    const fromTrack = previous.find((track) => track.id === fromTrackId);
+    const clip = fromTrack?.clips.find((item) => item.id === clipId);
+    if (!fromTrack || !clip || !previous.some((track) => track.id === toTrackId)) return;
+    const next = previous.map((track) => {
+      if (track.id === fromTrackId) return { ...track, clips: track.clips.filter((item) => item.id !== clipId) };
+      if (track.id === toTrackId) return { ...track, clips: [...track.clips, clip] };
+      return track;
+    });
+    tracksRef.current = next;
+    setTracks(next);
+    const selection = { trackId: toTrackId, clipId };
+    selectedClipRef.current = selection;
+    setSelectedClip(selection);
+  };
+
+  const handleDeleteClip = (trackId: string, clipId: string) => {
+    if (isRecording || autoBusy || exporting) return;
+    const previousTracks = tracksRef.current;
+    const track = previousTracks.find((item) => item.id === trackId);
+    const index = track?.clips.findIndex((clip) => clip.id === clipId) ?? -1;
+    if (!track || index < 0) return;
+    const removed = track.clips[index];
+    const nextTracks = previousTracks.map((item) =>
+      item.id === trackId ? { ...item, clips: item.clips.filter((clip) => clip.id !== clipId) } : item,
+    );
+    tracksRef.current = nextTracks;
+    setTracks(nextTracks);
+    if (selectedClipRef.current?.clipId === clipId) {
+      selectedClipRef.current = null;
+      setSelectedClip(null);
+    }
+    notify(`Clip “${removed.name.trim() || 'Clip'}” deleted.`, 'default', {
+      label: 'Undo',
+      run: () => {
+        const current = tracksRef.current;
+        const targetTrack = current.find((item) => item.id === trackId);
+        if (!targetTrack || targetTrack.clips.some((clip) => clip.id === clipId)) return;
+        const restoredClips = [...targetTrack.clips];
+        restoredClips.splice(Math.min(index, restoredClips.length), 0, removed);
+        const restoredTracks = current.map((item) =>
+          item.id === trackId ? { ...item, clips: restoredClips } : item,
+        );
+        tracksRef.current = restoredTracks;
+        setTracks(restoredTracks);
+        const selection = { trackId, clipId };
+        selectedClipRef.current = selection;
+        setSelectedClip(selection);
+      },
+    });
+  };
+
+  const handleDuplicateClip = (trackId: string, clipId: string) => {
+    if (isRecording || autoBusy || exporting) return;
+    const previous = tracksRef.current;
+    const track = previous.find((item) => item.id === trackId);
+    const clip = track?.clips.find((item) => item.id === clipId);
+    if (!track || !clip) return;
+    const copy: AudioClip = {
+      ...clip,
+      id: makeId(),
+      start: placeClipStart(track, clip.start + clip.duration, clip.duration),
+    };
+    const nextTracks = previous.map((item) =>
+      item.id === trackId ? { ...item, clips: [...item.clips, copy] } : item,
+    );
+    tracksRef.current = nextTracks;
+    setTracks(nextTracks);
+    const selection = { trackId, clipId: copy.id };
+    selectedClipRef.current = selection;
+    setSelectedClip(selection);
+    notify(`“${copy.name.trim() || 'Clip'}” duplicated.`);
+  };
+
+  const handleSplitClip = (trackId: string, clipId: string) => {
+    if (isRecording || autoBusy || exporting) return;
+    const previous = tracksRef.current;
+    const track = previous.find((item) => item.id === trackId);
+    const clip = track?.clips.find((item) => item.id === clipId);
+    if (!track || !clip) return;
+    const playhead = roundTo(Math.max(0, engine.getPosition()), 3);
+    const rel = playhead - clip.start;
+    if (rel < 0.05 || rel > clip.duration - 0.05) {
+      notify('Move the playhead inside the clip to split it.', 'default');
+      return;
+    }
+    const leftClip: AudioClip = { ...clip, duration: roundTo(rel, 3) };
+    const rightClip: AudioClip = {
+      ...clip,
+      id: makeId(),
+      name: clip.name,
+      start: roundTo(clip.start + rel, 3),
+      offset: roundTo(clip.offset + rel, 3),
+      duration: roundTo(clip.duration - rel, 3),
+    };
+    const nextClips = [...track.clips];
+    nextClips.splice(nextClips.findIndex((item) => item.id === clipId), 1, leftClip, rightClip);
+    const nextTracks = previous.map((item) =>
+      item.id === trackId ? { ...item, clips: nextClips } : item,
+    );
+    tracksRef.current = nextTracks;
+    setTracks(nextTracks);
+    const selection = { trackId, clipId: rightClip.id };
+    selectedClipRef.current = selection;
+    setSelectedClip(selection);
+    notify(`Clip split at ${formatClock(playhead, true)}.`, 'success');
+  };
+
+  const handleImportClick = () => {
+    if (isRecording || autoBusy || exporting || importing) return;
+    importInputRef.current?.click();
+  };
+
+  const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || importing || isRecording || autoBusy || exporting) return;
+    setImporting(true);
+    try {
+      const decoded = await decodeAudioFile(file);
+      if (decoded.duration < 0.1) throw new Error('That audio file is too short to use as a clip.');
+      const existing = tracksRef.current;
+      let targetTrack = armedTrackIdRef.current
+        ? existing.find((track) => track.id === armedTrackIdRef.current)
+        : undefined;
+      let baseTracks = existing;
+      if (!targetTrack) {
+        targetTrack = createDefaultTrack(existing);
+        baseTracks = [...existing, targetTrack];
+      }
+      const baseName =
+        file.name.replace(/\.[^.]+$/, '').trim().slice(0, 40) || nextTakeName(baseTracks);
+      const playhead = Math.max(0, engine.getPosition());
+      const start = placeClipStart(targetTrack, playhead, decoded.duration);
+      const clip: AudioClip = {
+        id: makeId(),
+        audioId: makeId(),
+        name: baseName,
+        start,
+        offset: 0,
+        duration: roundTo(decoded.duration, 3),
+        gainDb: 0,
+        sampleRate: decoded.sampleRate,
+        data: decoded.data,
+        peaks: computePeaks(decoded.data),
+      };
+      const updatedTrack: Track = { ...targetTrack, clips: [...targetTrack.clips, clip] };
+      const nextTracks = baseTracks.map((track) =>
+        track.id === updatedTrack.id ? updatedTrack : track,
+      );
+      tracksRef.current = nextTracks;
+      setTracks(nextTracks);
+      setArmedTrackId(updatedTrack.id);
+      armedTrackIdRef.current = updatedTrack.id;
+      const selection = { trackId: updatedTrack.id, clipId: clip.id };
+      selectedClipRef.current = selection;
+      setSelectedClip(selection);
+      notify(`“${clip.name}” imported to ${updatedTrack.name.trim() || 'the armed track'}.`, 'success');
+    } catch (error) {
+      notify(errorText(error, 'Could not import that audio file.'), 'error');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const updateMaster = (patch: Partial<MasterSettings>) => {
+    setMaster((previous) => ({ ...previous, ...patch, preset: patch.preset ?? 'custom' }));
+  };
+
+  const applyPreset = (id: PresetId) => {
+    const preset = getPreset(id);
+    setMaster((previous) => ({ ...previous, ...preset.values, preset: id, bypass: false }));
+    setTarget(preset.target);
+  };
+
+  const handleTargetChange = (value: TargetLufs) => {
+    setTarget(value);
+    setMaster((previous) => {
+      if (previous.preset === 'custom') return previous;
+      return getPreset(previous.preset).target === value ? previous : { ...previous, preset: 'custom' };
+    });
+  };
+
+  const toggleBypass = () => {
+    setMaster((previous) => ({ ...previous, bypass: !previous.bypass }));
+  };
+
+  const handleAutoMaster = async () => {
+    if (autoBusy || isRecording) return;
+    if (clipCount === 0) {
+      notify('Record or import audio first, then let auto master finish it.', 'default');
+      return;
+    }
+    setAutoBusy(true);
+    try {
+      const result = await autoMaster(tracks, master, target, 48000);
+      setMaster(result.settings);
+      setMetrics({
+        lufs: result.lufs,
+        peak: result.peak,
+        before: result.before,
+        analyzing: false,
+      });
+      if (result.onTarget) {
+        notify(`Master matched −${Math.abs(target)} LUFS at ${formatPeak(result.peak)} dB peak.`, 'success');
+      } else {
+        notify(
+          `Closest match: ${formatLufs(result.lufs)} LUFS. The target needs more gain than the ceiling and gain range allow.`,
+          'default',
+        );
+      }
+    } catch (error) {
+      notify(errorText(error, 'Auto master could not finish this mix.'), 'error');
+    } finally {
+      setAutoBusy(false);
+    }
+  };
+
+  const filename = useMemo(
+    () => `${slugify(title) || 'halftone-session'}-master.wav`,
+    [title],
+  );
+
+  const openExport = () => {
+    if (isRecording) {
+      notify('Stop recording before exporting your master.', 'default');
+      return;
+    }
+    if (clipCount === 0) {
+      notify('Record or import audio first, then export your master.', 'default');
+      return;
+    }
+    if (autoBusy || exporting) return;
+    setExportOpen(true);
+  };
+
+  const closeExport = useCallback(() => setExportOpen(false), []);
+
+  const handleExport = async (options: ExportOptions) => {
+    if (exporting || clipCount === 0) return;
+    setExporting(true);
+    try {
+      let buffer: AudioBuffer;
+      let matchedSettings: MasterSettings | null = null;
+      if (options.matchTarget && !master.bypass) {
+        const result = await autoMaster(tracks, master, target, options.sampleRate);
+        buffer = result.buffer;
+        matchedSettings = result.settings;
+      } else {
+        buffer = await renderMasteredMix(tracks, master, options.sampleRate);
+      }
+      const wav = encodeWav(exportBufferChannels(buffer), options.sampleRate, options.bitDepth);
+      downloadBlob(wav, filename);
+      if (matchedSettings) setMaster(matchedSettings);
+      setExportOpen(false);
+      notify(`Exported ${filename}. Check your downloads.`, 'success');
+    } catch (error) {
+      notify(errorText(error, 'Export failed. Please try again.'), 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  // PWA install prompt and offline-ready state.
+  useEffect(() => {
+    const onBeforeInstall = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setInstallPrompt(null);
+      notify('Halftone is installed. It works offline too.', 'success');
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, [notify]);
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    let cancelled = false;
+    navigator.serviceWorker.ready
+      .then(() => {
+        if (!cancelled) setOfflineReady(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleInstall = async () => {
+    if (!installPrompt) return;
+    const prompt = installPrompt;
+    setInstallPrompt(null);
+    try {
+      await prompt.prompt();
+      const choice = await prompt.userChoice;
+      if (choice.outcome === 'accepted') notify('Installing Halftone…', 'success');
+    } catch {
+      notify('The install prompt could not open. Use your browser menu to install the app.', 'default');
+    }
+  };
+
+  keyboardActionsRef.current = {
+    togglePlay: () => {
+      void handlePlayPause();
+    },
+    deleteSelected: () => {
+      const selection = selectedClipRef.current;
+      if (selection) handleDeleteClip(selection.trackId, selection.clipId);
+    },
+  };
+
+  useEffect(() => {
+    if (view !== 'studio') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (document.querySelector('.modal-backdrop')) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName ?? '';
+      const typing =
+        tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target?.isContentEditable);
+      if (typing) return;
+
+      if (event.code === 'Space') {
+        event.preventDefault();
+        keyboardActionsRef.current.togglePlay();
+        return;
+      }
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedClipRef.current) {
+        event.preventDefault();
+        keyboardActionsRef.current.deleteSelected();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [view]);
+
+  const loudnessDelta = metrics.lufs !== null ? metrics.lufs - target : null;
+  const targetStatus = metrics.analyzing
+    ? 'Measuring…'
+    : clipCount === 0
+      ? 'Waiting for audio'
+      : metrics.lufs === null
+        ? 'No audio in mix'
+        : master.bypass
+          ? 'Bypassed'
+          : loudnessDelta !== null && Math.abs(loudnessDelta) <= 0.4
+            ? 'On target'
+            : `${formatSigned(loudnessDelta ?? 0, 1, '')} vs target`;
+
+  let inputStatusLabel = 'Mic off';
+  let inputStatusTone: 'good' | 'warn' | 'bad' | 'idle' = 'idle';
+  if (inputBusy) {
+    inputStatusLabel = 'Connecting…';
+    inputStatusTone = 'warn';
+  } else if (inputOpen) {
+    inputStatusLabel = 'Live';
+    inputStatusTone = 'good';
+  } else if (permission === 'denied') {
+    inputStatusLabel = 'Blocked';
+    inputStatusTone = 'bad';
+  } else if (permission === 'unavailable') {
+    inputStatusLabel = 'Unsupported';
+    inputStatusTone = 'bad';
+  }
+  const inputStatus: InputStatus = inputBusy
+    ? 'busy'
+    : inputOpen
+      ? 'live'
+      : permission === 'denied'
+        ? 'blocked'
+        : permission === 'unavailable'
+          ? 'unavailable'
+          : 'off';
+
+  const inputRate = engine.getInputSampleRate();
+  const inputDetail = inputOpen && inputRate > 0 ? `${(inputRate / 1000).toFixed(1).replace(/\.0$/, '')} kHz live` : undefined;
+  const outputDetail = outputSinkSupported ? 'Selectable output' : 'Chosen in system settings';
+
+  const saveText =
+    saveState === 'loading'
+      ? 'Loading session'
+      : saveState === 'saving'
+        ? 'Saving…'
+        : saveState === 'error'
+          ? 'Save failed'
+          : 'Saved locally';
+
+  const masterOnTarget = loudnessDelta !== null && Math.abs(loudnessDelta) <= 0.4 && !master.bypass;
+  const flowMoving = !master.bypass && (isPlaying || isRecording || monitorOn);
+
+  return (
+    <div className="app">
+      <div className="grain" aria-hidden="true" />
+      <h1 className="sr-only">Halftone Studio — record and master music</h1>
+
+      {view === 'library' ? (
+        <Library
+          songs={library}
+          loading={!hydrated}
+          openingId={openingSongId}
+          onOpenSong={(id) => {
+            void handleOpenSong(id);
+          }}
+          onNewSong={() => {
+            void handleNewSong();
+          }}
+          onDeleteSong={(id) => {
+            void handleDeleteSong(id);
+          }}
+        />
+      ) : (
+        <>
+      <header className="topbar shell">
+        <div className="brand">
+          <img src="/icon.svg" alt="" width={42} height={42} className="brand-mark" />
+          <span className="brand-text">
+            <span className="brand-name">halftone</span>
+            <span className="brand-tag">studio</span>
+          </span>
+        </div>
+
+        <button
+          type="button"
+          className="library-link"
+          onClick={() => {
+            void handleGoLibrary();
+          }}
+          aria-label="Back to song library"
+          title="Back to song library"
+        >
+          <ChevronLeft size={15} strokeWidth={2.1} aria-hidden="true" />
+          <span>Library</span>
+        </button>
+
+        <div className="project">
+          <input
+            className="project-title"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            onBlur={() => {
+              if (!title.trim()) setTitle('Untitled session');
+            }}
+            onFocus={(event) => event.currentTarget.select()}
+            maxLength={MAX_TITLE}
+            spellCheck={false}
+            aria-label="Session title"
+          />
+          <div
+            className="project-meta"
+            aria-label={`${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}, ${clipCount} ${clipCount === 1 ? 'clip' : 'clips'}, ${formatDuration(duration)} long`}
+          >
+            <span>{tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}</span>
+            <span className="dot-sep" aria-hidden="true" />
+            <span>{clipCount} {clipCount === 1 ? 'clip' : 'clips'}</span>
+            <span className="dot-sep" aria-hidden="true" />
+            <span>{formatDuration(duration)}</span>
+          </div>
+        </div>
+
+        <div className="topbar-actions">
+          <div className={`save-state save-${saveState}`} role="status" aria-live="polite">
+            {saveState === 'saved' ? (
+              <CloudCheck size={15} strokeWidth={1.9} aria-hidden="true" />
+            ) : saveState === 'error' ? (
+              <TriangleAlert size={14} strokeWidth={1.9} aria-hidden="true" />
+            ) : (
+              <LoaderCircle size={14} className="spin" aria-hidden="true" />
+            )}
+            <span>{saveText}</span>
+          </div>
+
+          {offlineReady ? (
+            <span className="offline-pill" title="The app is cached and ready to use offline.">
+              <WifiOff size={13} strokeWidth={1.9} aria-hidden="true" />
+              Offline ready
+            </span>
+          ) : null}
+
+          {installPrompt ? (
+            <button type="button" className="install-btn" onClick={handleInstall} aria-label="Install app" title="Install app">
+              <Smartphone size={16} strokeWidth={1.8} aria-hidden="true" />
+              <span className="install-label">Install app</span>
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            className="export-cta"
+            onClick={openExport}
+            aria-label="Export master"
+            disabled={!hasAudio || autoBusy || exporting || isRecording}
+            title={!hasAudio ? 'Record or import audio first' : isRecording ? 'Stop recording first' : 'Export your mastered mix'}
+          >
+            <Download size={17} strokeWidth={2} aria-hidden="true" />
+            <span className="export-label-full">Export master</span>
+            <span className="export-label-short" aria-hidden="true">
+              Export
+            </span>
+          </button>
+        </div>
+      </header>
+
+      <main className="shell studio-shell">
+        <TransportBar
+          engine={engine}
+          isPlaying={isPlaying}
+          isRecording={isRecording}
+          transportBusy={transportBusy}
+          disabled={autoBusy || exporting}
+          hasAudio={hasAudio}
+          armedTrackName={armedTrack?.name.trim() ?? ''}
+          totalDuration={duration}
+          inputGainDb={inputGainDb}
+          monitorOn={monitorOn}
+          inputOpen={inputOpen}
+          inputStatus={inputStatus}
+          setupOpen={setupOpen}
+          onToggleSetup={() => setSetupOpen((open) => !open)}
+          onPlayPause={() => {
+            void handlePlayPause();
+          }}
+          onStop={() => {
+            void handleStop();
+          }}
+          onRecordToggle={() => {
+            void handleRecordToggle();
+          }}
+          onInputGainChange={setInputGainDb}
+          onMonitorToggle={() => {
+            void handleMonitorToggle();
+          }}
+        />
+
+        {setupOpen ? (
+        <section className="io-row io-setup" id="audio-setup" aria-label="Audio routing">
+          <article className="io-card">
+            <div className="io-head">
+              <span className="eyebrow">
+                <span className="io-step">01</span> Input
+              </span>
+              <span className={`io-status tone-${inputStatusTone}`}>
+                <span className="status-dot" aria-hidden="true" />
+                {inputStatusLabel}
+              </span>
+            </div>
+            <div className="io-main">
+              <DeviceSelect
+                kind="audioinput"
+                devices={inputOptions}
+                value={selectedInputId}
+                onChange={(deviceId) => {
+                  void handleInputChange(deviceId);
+                }}
+                disabled={isRecording || inputBusy}
+                placeholder={inputBusy ? 'Connecting microphone…' : 'Choose a microphone'}
+                detail={inputDetail}
+                ariaLabel="Input device"
+              />
+            </div>
+            <div className="io-foot">
+              <Meter getLevel={getInputLevel} ariaLabel="Input level" />
+              {!inputOpen ? (
+                <button
+                  type="button"
+                  className="io-enable"
+                  onClick={() => {
+                    void openInput(selectedInputId);
+                  }}
+                  disabled={inputBusy || permission === 'unavailable'}
+                >
+                  {inputBusy ? (
+                    <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                  ) : (
+                    <Mic size={14} strokeWidth={1.9} aria-hidden="true" />
+                  )}
+                  <span>
+                    {inputBusy ? 'Connecting…' : permission === 'denied' ? 'Try again' : 'Enable input'}
+                  </span>
+                </button>
+              ) : (
+                <span className="io-foot-note">Ready to record</span>
+              )}
+            </div>
+          </article>
+
+          <button
+            type="button"
+            className={`flow-node${master.bypass ? ' is-bypassed' : ''}${flowMoving ? ' is-moving' : ''}`}
+            onClick={toggleBypass}
+            aria-pressed={!master.bypass}
+            aria-label={`Master chain ${master.bypass ? 'bypassed' : 'engaged'}. Click to ${master.bypass ? 'engage' : 'bypass'}.`}
+            title={`${master.bypass ? 'Master chain bypassed' : 'Master chain engaged'} — click to toggle`}
+          >
+            <span className="flow-icon" aria-hidden="true">
+              <AudioLines size={19} strokeWidth={1.9} />
+            </span>
+            <span className="flow-copy">
+              <span className="eyebrow on-dark">Master chain</span>
+              <strong>{master.bypass ? 'Bypassed' : 'Engaged'}</strong>
+            </span>
+            <span className="flow-meter" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+              <i />
+            </span>
+          </button>
+
+          <article className="io-card">
+            <div className="io-head">
+              <span className="eyebrow">
+                <span className="io-step">02</span> Output
+              </span>
+              <div className="io-head-right">
+                <span className={`io-status tone-${outputSinkSupported ? 'good' : 'idle'}`}>
+                  <span className="status-dot" aria-hidden="true" />
+                  {outputSinkSupported ? 'Routable' : 'System routed'}
+                </span>
+                <button
+                  type="button"
+                  className="refresh-btn"
+                  onClick={() => {
+                    void refreshDevices(true);
+                  }}
+                  aria-label="Refresh audio devices"
+                  title="Refresh audio devices"
+                >
+                  <RefreshCw size={14} strokeWidth={1.9} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+            <div className="io-main">
+              <DeviceSelect
+                kind="audiooutput"
+                devices={outputOptions}
+                value={selectedOutputId}
+                onChange={(deviceId) => {
+                  void handleOutputChange(deviceId);
+                }}
+                disabled={!outputSinkSupported || exporting}
+                placeholder="System default output"
+                detail={outputDetail}
+                ariaLabel="Output device"
+              />
+            </div>
+            <div className="io-foot">
+              <Meter getLevel={getOutputLevel} ariaLabel="Master output level" />
+              <span className="io-foot-note">
+                {outputSinkSupported ? 'Speakers · headphones · Bluetooth' : 'Pick output in your system settings'}
+              </span>
+            </div>
+          </article>
+        </section>
+        ) : null}
+
+        <div className="workspace">
+          <Arrangement
+            engine={engine}
+            tracks={tracks}
+            visibleDuration={visibleDuration}
+            armedTrackId={armedTrackId}
+            selectedClip={selectedClip}
+            isRecording={isRecording}
+            transportBusy={transportBusy}
+            position={position}
+            recordStartOffset={recordStartOffset}
+            recordingElapsed={recordingElapsed}
+            importing={importing}
+            disabled={autoBusy || exporting}
+            onAddTrack={handleAddTrack}
+            onImportClick={handleImportClick}
+            onSeek={(seconds) => {
+              void handleSeek(seconds);
+            }}
+            onSelectClip={setSelectedClip}
+            onArmTrack={handleArmTrack}
+            onUpdateTrack={updateTrack}
+            onDeleteTrack={handleDeleteTrack}
+            onMoveClip={handleMoveClip}
+            onTrimClip={handleTrimClip}
+            onUpdateClip={handleUpdateClip}
+            onMoveClipToTrack={handleMoveClipToTrack}
+            onDeleteClip={handleDeleteClip}
+            onDuplicateClip={handleDuplicateClip}
+            onSplitClip={handleSplitClip}
+          />
+
+          <aside className="master-panel" aria-label="Mastering chain">
+            <div className="master-head">
+              <div>
+                <span className="eyebrow on-dark">
+                  <span className="accent-dot" aria-hidden="true" />
+                  Master bus
+                </span>
+                <h2 className="master-title">Master</h2>
+              </div>
+              <button
+                type="button"
+                className={`master-power${master.bypass ? ' is-bypassed' : ''}`}
+                onClick={toggleBypass}
+                aria-pressed={!master.bypass}
+                title="Toggle the whole master chain"
+              >
+                <span className="power-dot" aria-hidden="true" />
+                {master.bypass ? 'Bypassed' : 'On'}
+              </button>
+            </div>
+
+            <div className="master-out">
+              <span className="panel-label">Output</span>
+              <Meter getLevel={getOutputLevel} ariaLabel="Master output level" />
+            </div>
+
+            <div className="preset-block">
+              <div className="preset-head">
+                <span className="panel-label">Preset</span>
+                <span className="preset-current">
+                  {master.preset === 'custom' ? 'Custom settings' : getPreset(master.preset).description}
+                </span>
+              </div>
+              <div className="preset-row" role="group" aria-label="Mastering presets">
+                {PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`preset-chip${master.preset === preset.id ? ' is-active' : ''}`}
+                    onClick={() => applyPreset(preset.id)}
+                    aria-pressed={master.preset === preset.id}
+                    title={preset.description}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="knob-grid">
+              <Knob
+                label="Low"
+                hint="100 Hz"
+                value={master.low}
+                min={-6}
+                max={6}
+                step={0.5}
+                defaultValue={0}
+                formatValue={(value) => formatSigned(value, 1, ' dB')}
+                onChange={(value) => updateMaster({ low: value })}
+                ariaLabel="Low shelf gain"
+              />
+              <Knob
+                label="Mid"
+                hint="1 kHz"
+                value={master.mid}
+                min={-6}
+                max={6}
+                step={0.5}
+                defaultValue={0}
+                formatValue={(value) => formatSigned(value, 1, ' dB')}
+                onChange={(value) => updateMaster({ mid: value })}
+                ariaLabel="Mid-range gain"
+              />
+              <Knob
+                label="High"
+                hint="9 kHz"
+                value={master.high}
+                min={-6}
+                max={6}
+                step={0.5}
+                defaultValue={0}
+                formatValue={(value) => formatSigned(value, 1, ' dB')}
+                onChange={(value) => updateMaster({ high: value })}
+                ariaLabel="High shelf gain"
+              />
+              <Knob
+                label="Warmth"
+                hint="Saturation"
+                value={master.warmth}
+                min={0}
+                max={100}
+                step={1}
+                defaultValue={0}
+                formatValue={(value) => `${Math.round(value)}%`}
+                onChange={(value) => updateMaster({ warmth: value })}
+                ariaLabel="Warmth saturation"
+              />
+              <Knob
+                label="Glue"
+                hint="Compressor"
+                value={master.glue}
+                min={0}
+                max={100}
+                step={1}
+                defaultValue={0}
+                formatValue={(value) => `${Math.round(value)}%`}
+                onChange={(value) => updateMaster({ glue: value })}
+                ariaLabel="Glue compression"
+              />
+              <Knob
+                label="Output"
+                hint="Gain"
+                value={master.level}
+                min={-12}
+                max={12}
+                step={0.5}
+                defaultValue={0}
+                formatValue={(value) => formatSigned(value, 1, ' dB')}
+                onChange={(value) => updateMaster({ level: value })}
+                ariaLabel="Master output gain"
+              />
+            </div>
+
+            <div className={`readout${metrics.analyzing ? ' is-analyzing' : ''}`}>
+              <div className="readout-top">
+                <div className="loudness-block">
+                  <span className="panel-label">Integrated loudness</span>
+                  <div className="loudness-value">
+                    <strong>{!hasAudio || metrics.lufs === null ? '—' : formatLufs(metrics.lufs)}</strong>
+                    <span>LUFS</span>
+                  </div>
+                </div>
+                <div className="readout-stats">
+                  <div>
+                    <span className="stat-label">Peak</span>
+                    <span className="stat-value">
+                      {metrics.peak === null ? '—' : `${formatPeak(metrics.peak)} dB`}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="stat-label">Before master</span>
+                    <span className="stat-value">
+                      {metrics.before === null ? '—' : `${formatLufs(metrics.before)} LUFS`}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="loudness-scale" aria-hidden="true">
+                <div className="scale-rail">
+                  <div className="scale-fill" style={{ width: `${lufsPercent(metrics.lufs)}%` }} />
+                  <div className="scale-target" style={{ left: `${lufsPercent(target)}%` }}>
+                    <span />
+                  </div>
+                </div>
+                <div className="scale-legend">
+                  <span>−30</span>
+                  <span className={`scale-status${masterOnTarget ? ' is-on-target' : ''}`}>{targetStatus}</span>
+                  <span>−5</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="target-block">
+              <div className="target-head">
+                <span className="panel-label">Loudness target</span>
+                <span className="target-note">{TARGETS.find((item) => item.value === target)?.hint}</span>
+              </div>
+              <div className="target-row" role="group" aria-label="Loudness target">
+                {TARGETS.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    className={`target-option${target === item.value ? ' is-active' : ''}`}
+                    onClick={() => handleTargetChange(item.value)}
+                    aria-pressed={target === item.value}
+                    title={`${item.hint} — ${item.value} LUFS`}
+                  >
+                    <strong>−{Math.abs(item.value)}</strong>
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+              </div>
+
+              <label className="ceiling-row">
+                <span className="panel-label">Ceiling</span>
+                <input
+                  type="range"
+                  className="dark-range ceiling-range"
+                  min={-3}
+                  max={-0.1}
+                  step={0.1}
+                  value={master.ceiling}
+                  onChange={(event) => updateMaster({ ceiling: Number(event.target.value) })}
+                  aria-label="Peak ceiling"
+                  style={{ '--fill': `${((master.ceiling + 3) / 2.9) * 100}%` } as CSSProperties}
+                />
+                <span className="ceiling-value">{formatSigned(master.ceiling, 1, ' dB')}</span>
+              </label>
+            </div>
+
+            <button
+              type="button"
+              className="auto-btn"
+              onClick={() => {
+                void handleAutoMaster();
+              }}
+              disabled={autoBusy || !hasAudio || exporting || isRecording}
+              title={!hasAudio ? 'Record or import audio first' : isRecording ? 'Stop recording first' : 'Match the loudness target and keep peaks under the ceiling'}
+            >
+              {autoBusy ? (
+                <LoaderCircle size={18} className="spin" aria-hidden="true" />
+              ) : (
+                <Sparkles size={18} strokeWidth={1.9} aria-hidden="true" />
+              )}
+              <span>{autoBusy ? 'Polishing your master…' : 'Auto master'}</span>
+              <span className="auto-target">to −{Math.abs(target)} LUFS</span>
+            </button>
+          </aside>
+        </div>
+
+        <input
+          ref={importInputRef}
+          type="file"
+          className="sr-only"
+          tabIndex={-1}
+          accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac"
+          aria-hidden="true"
+          onChange={(event) => {
+            void handleImportFile(event);
+          }}
+        />
+
+        <footer className="app-foot">
+          <span>
+            <LockKeyhole size={13} strokeWidth={1.9} aria-hidden="true" />
+            Private by design — takes stay on this device.
+          </span>
+          <span className="app-foot-note">Halftone Studio · built for headphones and honest takes</span>
+        </footer>
+      </main>
+        </>
+      )}
+
+      {exportOpen ? (
+        <ExportModal
+          title={title.trim() || 'Untitled session'}
+          filename={filename}
+          clipCount={clipCount}
+          duration={duration}
+          target={target}
+          metrics={metrics}
+          bypassed={master.bypass}
+          exporting={exporting}
+          onClose={closeExport}
+          onExport={(options) => {
+            void handleExport(options);
+          }}
+        />
+      ) : null}
+
+      {toast ? (
+        <div className={`toast toast-${toast.tone}`} role="status" aria-live="polite">
+          <span className="toast-icon" aria-hidden="true">
+            {toast.tone === 'success' ? (
+              <Check size={15} strokeWidth={2.2} />
+            ) : toast.tone === 'error' ? (
+              <TriangleAlert size={15} strokeWidth={2} />
+            ) : (
+              <Info size={15} strokeWidth={2} />
+            )}
+          </span>
+          <span className="toast-text">{toast.message}</span>
+          {toast.action ? (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                const run = toast.action?.run;
+                setToast(null);
+                if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+                run?.();
+              }}
+            >
+              {toast.action.label}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="toast-close"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss message"
+          >
+            <X size={14} strokeWidth={2} />
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

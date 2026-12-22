@@ -1,0 +1,248 @@
+import type { MasterSettings, TargetLufs, TrackMeta } from '../types';
+
+const DB_NAME = 'halftone-studio';
+const DB_VERSION = 2;
+const SESSION_STORE = 'session';
+const AUDIO_STORE = 'audio';
+const LEGACY_SESSION_KEY = 'current';
+const SETTINGS_KEY = 'settings';
+const SONG_PREFIX = 'song:';
+const SONG_AUDIO_INDEX = 'songId';
+
+/** One song in the library. Past session versions are migrated when the app loads. */
+export type StoredSong = {
+  version: 3;
+  id: string;
+  title: string;
+  tracks: TrackMeta[];
+  armedTrackId: string | null;
+  master: MasterSettings;
+  target: TargetLufs;
+  updatedAt: number;
+};
+
+/** App-level settings for the library and the audio routing. */
+export type LibrarySettings = {
+  activeSongId: string | null;
+  inputId: string;
+  outputId: string;
+  inputGainDb: number;
+};
+
+/** Loose shape for reading saved data. Validate fields before use. */
+export type LoadedStoredSession = {
+  version?: unknown;
+  id?: unknown;
+  activeSongId?: unknown;
+  title?: unknown;
+  tracks?: unknown;
+  armedTrackId?: unknown;
+  master?: unknown;
+  target?: unknown;
+  inputId?: unknown;
+  outputId?: unknown;
+  inputGainDb?: unknown;
+  updatedAt?: unknown;
+};
+
+export type StoredAudio = {
+  id: string;
+  /** The song that owns this audio. Missing on records from the single-session versions. */
+  songId?: string;
+  data: Float32Array;
+  sampleRate: number;
+};
+
+export type LoadedSession = {
+  session: LoadedStoredSession | null;
+  audio: Map<string, StoredAudio>;
+};
+
+export type LibrarySnapshot = {
+  songs: LoadedStoredSession[];
+  settings: LoadedStoredSession | null;
+  /** A single-session save from an older version, waiting to become a song. */
+  legacy: LoadedSession | null;
+};
+
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+function openDatabase(): Promise<IDBDatabase> {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB is not available.'));
+      return;
+    }
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      const tx = request.transaction;
+      if (!db.objectStoreNames.contains(SESSION_STORE)) db.createObjectStore(SESSION_STORE);
+      if (!db.objectStoreNames.contains(AUDIO_STORE)) {
+        const audio = db.createObjectStore(AUDIO_STORE, { keyPath: 'id' });
+        audio.createIndex(SONG_AUDIO_INDEX, 'songId', { unique: false });
+      } else if (tx) {
+        const audio = tx.objectStore(AUDIO_STORE);
+        if (!audio.indexNames.contains(SONG_AUDIO_INDEX)) {
+          audio.createIndex(SONG_AUDIO_INDEX, 'songId', { unique: false });
+        }
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => {
+      dbPromise = null;
+      reject(request.error ?? new Error('Could not open local storage.'));
+    };
+    request.onblocked = () => {
+      dbPromise = null;
+      reject(new Error('Local storage is blocked by another tab.'));
+    };
+  });
+  return dbPromise;
+}
+
+function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('Local storage request failed.'));
+  });
+}
+
+function transactionDone(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Local storage transaction failed.'));
+    tx.onabort = () => reject(tx.error ?? new Error('Local storage transaction was aborted.'));
+  });
+}
+
+/** Read every song document, the app settings and any unsorted audio from older versions. */
+export async function loadLibrary(): Promise<LibrarySnapshot> {
+  const empty: LibrarySnapshot = { songs: [], settings: null, legacy: null };
+  try {
+    const db = await openDatabase();
+    const tx = db.transaction([SESSION_STORE, AUDIO_STORE], 'readonly');
+    const sessionStore = tx.objectStore(SESSION_STORE);
+    const [keys, values, rawAudio] = await Promise.all([
+      requestToPromise(sessionStore.getAllKeys()),
+      requestToPromise(sessionStore.getAll()) as Promise<unknown[]>,
+      requestToPromise(tx.objectStore(AUDIO_STORE).getAll()) as Promise<StoredAudio[]>,
+    ]);
+
+    const songs: LoadedStoredSession[] = [];
+    let settings: LoadedStoredSession | null = null;
+    let legacySession: LoadedStoredSession | null = null;
+
+    keys.forEach((key, index) => {
+      const value = values[index];
+      if (typeof key !== 'string' || !value || typeof value !== 'object') return;
+      if (key.startsWith(SONG_PREFIX)) {
+        songs.push(value as LoadedStoredSession);
+      } else if (key === SETTINGS_KEY) {
+        settings = value as LoadedStoredSession;
+      } else if (key === LEGACY_SESSION_KEY) {
+        legacySession = value as LoadedStoredSession;
+      }
+    });
+
+    // Audio with no song id comes from the single-session versions of the app.
+    const legacyAudio = new Map<string, StoredAudio>();
+    for (const item of rawAudio) {
+      if (!item || typeof item.id !== 'string' || !(item.data instanceof Float32Array)) continue;
+      if (typeof item.songId === 'string' && item.songId) continue;
+      legacyAudio.set(item.id, item);
+    }
+
+    return {
+      songs,
+      settings,
+      legacy: legacySession ? { session: legacySession, audio: legacyAudio } : null,
+    };
+  } catch (error) {
+    console.warn('Could not load the song library.', error);
+    return empty;
+  }
+}
+
+export async function loadSong(songId: string): Promise<LoadedSession> {
+  try {
+    const db = await openDatabase();
+    const tx = db.transaction([SESSION_STORE, AUDIO_STORE], 'readonly');
+    const [doc, rawAudio] = await Promise.all([
+      requestToPromise(tx.objectStore(SESSION_STORE).get(SONG_PREFIX + songId)) as Promise<
+        LoadedStoredSession | undefined
+      >,
+      requestToPromise(
+        tx.objectStore(AUDIO_STORE).index(SONG_AUDIO_INDEX).getAll(IDBKeyRange.only(songId)),
+      ) as Promise<StoredAudio[]>,
+    ]);
+    const audio = new Map<string, StoredAudio>();
+    for (const item of rawAudio) {
+      if (!item || typeof item.id !== 'string' || !(item.data instanceof Float32Array)) continue;
+      audio.set(item.id, item);
+    }
+    return { session: doc ?? null, audio };
+  } catch (error) {
+    console.warn('Could not load the song.', error);
+    return { session: null, audio: new Map() };
+  }
+}
+
+export async function saveSong(song: StoredSong): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(SESSION_STORE, 'readwrite');
+  tx.objectStore(SESSION_STORE).put(song, SONG_PREFIX + song.id);
+  await transactionDone(tx);
+}
+
+export async function deleteSong(songId: string): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction([SESSION_STORE, AUDIO_STORE], 'readwrite');
+  tx.objectStore(SESSION_STORE).delete(SONG_PREFIX + songId);
+  const audioStore = tx.objectStore(AUDIO_STORE);
+  const keysRequest = audioStore.index(SONG_AUDIO_INDEX).getAllKeys(IDBKeyRange.only(songId));
+  await new Promise<void>((resolve, reject) => {
+    keysRequest.onsuccess = () => {
+      for (const key of keysRequest.result) audioStore.delete(key);
+      resolve();
+    };
+    keysRequest.onerror = () => reject(keysRequest.error ?? new Error('Could not read the song audio.'));
+  });
+  await transactionDone(tx);
+}
+
+export async function saveSettings(settings: LibrarySettings): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(SESSION_STORE, 'readwrite');
+  tx.objectStore(SESSION_STORE).put(settings, SETTINGS_KEY);
+  await transactionDone(tx);
+}
+
+export async function saveAudio(
+  id: string,
+  songId: string,
+  data: Float32Array,
+  sampleRate: number,
+): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(AUDIO_STORE, 'readwrite');
+  const record: StoredAudio = { id, songId, data, sampleRate };
+  tx.objectStore(AUDIO_STORE).put(record);
+  await transactionDone(tx);
+}
+
+export async function deleteAudio(id: string): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(AUDIO_STORE, 'readwrite');
+  tx.objectStore(AUDIO_STORE).delete(id);
+  await transactionDone(tx);
+}
+
+/** Remove the single-session record after it has been moved into the library. */
+export async function deleteLegacySession(): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(SESSION_STORE, 'readwrite');
+  tx.objectStore(SESSION_STORE).delete(LEGACY_SESSION_KEY);
+  await transactionDone(tx);
+}

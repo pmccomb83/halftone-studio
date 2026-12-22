@@ -1,0 +1,1019 @@
+import type { AudioClip, MasterSettings, RecordedTake, Track } from '../types';
+import {
+  bufferChannels,
+  integratedLoudnessOfBuffer,
+  peakDbOfBuffer,
+} from './loudness';
+import { clamp, dbToGain, mixDuration, roundTo } from '../lib/presets';
+
+type SinkAudioContext = AudioContext & {
+  setSinkId?: (sinkId: string) => Promise<void>;
+};
+
+type MasterChain = {
+  input: GainNode;
+  lowShelf: BiquadFilterNode;
+  midPeak: BiquadFilterNode;
+  highShelf: BiquadFilterNode;
+  compressor: DynamicsCompressorNode;
+  dry: GainNode;
+  wet: GainNode;
+  shaper: WaveShaperNode;
+  makeup: GainNode;
+  level: GainNode;
+  limiter: DynamicsCompressorNode;
+  warmth: number;
+};
+
+type LiveTrackNode = {
+  sources: AudioBufferSourceNode[];
+  gain: GainNode;
+  panner: StereoPannerNode;
+};
+
+type EngineCallbacks = {
+  onPlaybackEnd?: () => void;
+  onInputEnded?: () => void;
+};
+
+const DEFAULT_MASTER: MasterSettings = {
+  bypass: false,
+  preset: 'streaming',
+  low: 0,
+  mid: 0,
+  high: 0.5,
+  warmth: 16,
+  glue: 24,
+  level: 0.5,
+  ceiling: -1,
+};
+
+function saturationCurve(warmth: number): Float32Array<ArrayBuffer> {
+  const points = 4097;
+  const curve = new Float32Array(points);
+  const drive = 1 + (warmth / 100) * 7;
+  for (let i = 0; i < points; i += 1) {
+    const x = (i * 2) / (points - 1) - 1;
+    // tanh(drive * x) / drive keeps small signals at unity while rounding peaks.
+    curve[i] = Math.tanh(drive * x) / drive;
+  }
+  return curve;
+}
+
+function setParam(param: AudioParam, value: number, ctx: BaseAudioContext, smooth: boolean): void {
+  if (smooth) {
+    param.setTargetAtTime(value, ctx.currentTime, 0.02);
+  } else {
+    param.value = value;
+  }
+}
+
+function applyMasterChain(chain: MasterChain, settings: MasterSettings, ctx: BaseAudioContext, smooth: boolean): void {
+  const bypassed = settings.bypass;
+
+  setParam(chain.lowShelf.gain, bypassed ? 0 : settings.low, ctx, smooth);
+  setParam(chain.midPeak.gain, bypassed ? 0 : settings.mid, ctx, smooth);
+  setParam(chain.highShelf.gain, bypassed ? 0 : settings.high, ctx, smooth);
+
+  const glue = clamp(settings.glue, 0, 100);
+  if (bypassed || glue <= 0.01) {
+    setParam(chain.compressor.threshold, 0, ctx, smooth);
+    setParam(chain.compressor.ratio, 1, ctx, smooth);
+    setParam(chain.compressor.knee, 0, ctx, smooth);
+    setParam(chain.compressor.attack, 0.003, ctx, smooth);
+    setParam(chain.compressor.release, 0.25, ctx, smooth);
+    setParam(chain.makeup.gain, 1, ctx, smooth);
+  } else {
+    setParam(chain.compressor.threshold, -6 - glue * 0.3, ctx, smooth);
+    setParam(chain.compressor.ratio, 1 + glue * 0.075, ctx, smooth);
+    setParam(chain.compressor.knee, 8, ctx, smooth);
+    setParam(chain.compressor.attack, 0.008, ctx, smooth);
+    setParam(chain.compressor.release, 0.17, ctx, smooth);
+    setParam(chain.makeup.gain, dbToGain(glue * 0.09), ctx, smooth);
+  }
+
+  const warmth = bypassed ? 0 : clamp(settings.warmth, 0, 100);
+  if (Math.abs(chain.warmth - warmth) > 0.001) {
+    chain.shaper.curve = saturationCurve(warmth);
+    chain.warmth = warmth;
+  }
+  const wetAmount = 0.72 * Math.pow(warmth / 100, 1.1);
+  setParam(chain.wet.gain, wetAmount, ctx, smooth);
+  setParam(chain.dry.gain, 1 - wetAmount, ctx, smooth);
+
+  setParam(chain.level.gain, bypassed ? 1 : dbToGain(settings.level), ctx, smooth);
+
+  const ceiling = clamp(settings.ceiling, -3, -0.1);
+  if (bypassed) {
+    setParam(chain.limiter.threshold, 0, ctx, smooth);
+    setParam(chain.limiter.ratio, 1, ctx, smooth);
+    setParam(chain.limiter.knee, 0, ctx, smooth);
+    setParam(chain.limiter.attack, 0.003, ctx, smooth);
+    setParam(chain.limiter.release, 0.25, ctx, smooth);
+  } else {
+    setParam(chain.limiter.threshold, ceiling, ctx, smooth);
+    setParam(chain.limiter.ratio, 20, ctx, smooth);
+    setParam(chain.limiter.knee, 0, ctx, smooth);
+    setParam(chain.limiter.attack, 0.002, ctx, smooth);
+    setParam(chain.limiter.release, 0.08, ctx, smooth);
+  }
+}
+
+function buildMasterChain(
+  ctx: BaseAudioContext,
+  destination: AudioNode,
+  settings: MasterSettings,
+  smooth: boolean,
+): MasterChain {
+  const input = ctx.createGain();
+  const lowShelf = ctx.createBiquadFilter();
+  lowShelf.type = 'lowshelf';
+  lowShelf.frequency.value = 100;
+
+  const midPeak = ctx.createBiquadFilter();
+  midPeak.type = 'peaking';
+  midPeak.frequency.value = 1000;
+  midPeak.Q.value = 0.8;
+
+  const highShelf = ctx.createBiquadFilter();
+  highShelf.type = 'highshelf';
+  highShelf.frequency.value = 9000;
+
+  const compressor = ctx.createDynamicsCompressor();
+  const dry = ctx.createGain();
+  const wet = ctx.createGain();
+  const shaper = ctx.createWaveShaper();
+  shaper.oversample = '4x';
+  const makeup = ctx.createGain();
+  const level = ctx.createGain();
+  const limiter = ctx.createDynamicsCompressor();
+
+  input.connect(lowShelf).connect(midPeak).connect(highShelf).connect(compressor);
+  compressor.connect(dry).connect(makeup);
+  compressor.connect(shaper).connect(wet).connect(makeup);
+  makeup.connect(level).connect(limiter).connect(destination);
+
+  const chain: MasterChain = {
+    input,
+    lowShelf,
+    midPeak,
+    highShelf,
+    compressor,
+    dry,
+    wet,
+    shaper,
+    makeup,
+    level,
+    limiter,
+    warmth: -1,
+  };
+  applyMasterChain(chain, settings, ctx, smooth);
+  return chain;
+}
+
+function clipBuffer(
+  ctx: BaseAudioContext,
+  clip: AudioClip,
+  cache: Map<string, AudioBuffer>,
+): AudioBuffer | null {
+  const cached = cache.get(clip.audioId);
+  if (cached) return cached;
+  if (clip.data.length === 0) return null;
+  const buffer = ctx.createBuffer(1, clip.data.length, clip.sampleRate);
+  buffer.getChannelData(0).set(clip.data);
+  cache.set(clip.audioId, buffer);
+  return buffer;
+}
+
+function effectiveGain(track: Track, anySolo: boolean): number {
+  if (track.muted || (anySolo && !track.soloed)) return 0;
+  return clamp(track.volume, 0, 2);
+}
+
+function clipGain(clip: AudioClip): number {
+  return dbToGain(clamp(clip.gainDb, -24, 24));
+}
+
+/** Changes that need playback to be rescheduled. Volume, pan, mute and solo stay live. */
+function arrangementSignature(tracks: Track[]): string {
+  return tracks
+    .map(
+      (track) =>
+        `${track.id}:${track.clips
+          .map(
+            (clip) =>
+              `${clip.id}@${clip.audioId}:${clip.start}:${clip.offset}:${clip.duration}:${clip.gainDb}`,
+          )
+          .join(',')}`,
+    )
+    .join('|');
+}
+
+function edgeFades(data: Float32Array, sampleRate: number): void {
+  const fadeIn = Math.min(Math.floor(sampleRate * 0.002), Math.floor(data.length / 4));
+  const fadeOut = Math.min(Math.floor(sampleRate * 0.01), Math.floor(data.length / 4));
+  for (let i = 0; i < fadeIn; i += 1) data[i] *= i / fadeIn;
+  for (let i = 0; i < fadeOut; i += 1) data[data.length - 1 - i] *= i / fadeOut;
+}
+
+function fadeOutBuffer(buffer: AudioBuffer, seconds = 0.006): void {
+  const frames = Math.min(Math.floor(buffer.sampleRate * seconds), buffer.length);
+  if (frames <= 1) return;
+  for (let c = 0; c < buffer.numberOfChannels; c += 1) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < frames; i += 1) {
+      data[data.length - 1 - i] *= i / frames;
+    }
+  }
+}
+
+export type RenderOptions = {
+  flat?: boolean;
+  applyCeiling?: boolean;
+};
+
+/**
+ * Offline render of the arrangement. Used for metering, auto-mastering and
+ * final WAV export so all three hear exactly the same mix.
+ */
+export async function renderMix(
+  tracks: Track[],
+  master: MasterSettings,
+  sampleRate: number,
+  options: RenderOptions = {},
+): Promise<AudioBuffer> {
+  const duration = mixDuration(tracks);
+  if (tracks.length === 0 || duration <= 0) {
+    throw new Error('Record or import audio before rendering.');
+  }
+
+  const flat = Boolean(options.flat);
+  const tailSeconds = flat ? 0.02 : 0.22;
+  const renderLength = Math.max(1, Math.ceil((duration + tailSeconds) * sampleRate));
+  const ctx = new OfflineAudioContext(2, renderLength, sampleRate);
+
+  let destination: AudioNode = ctx.destination;
+  if (!flat) {
+    const chain = buildMasterChain(ctx, ctx.destination, master, false);
+    destination = chain.input;
+  }
+
+  const anySolo = tracks.some((track) => track.soloed);
+  const bufferCache = new Map<string, AudioBuffer>();
+  for (const track of tracks) {
+    const gainValue = effectiveGain(track, anySolo);
+    if (gainValue <= 0 || track.clips.length === 0) continue;
+    const trackGain = ctx.createGain();
+    trackGain.gain.value = gainValue;
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = clamp(track.pan, -1, 1);
+    trackGain.connect(panner).connect(destination);
+
+    for (const clip of track.clips) {
+      if (clip.duration <= 0) continue;
+      const buffer = clipBuffer(ctx, clip, bufferCache);
+      if (!buffer) continue;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      const gain = ctx.createGain();
+      gain.gain.value = clipGain(clip);
+      source.connect(gain).connect(trackGain);
+      source.start(Math.max(0, clip.start), Math.max(0, clip.offset), Math.max(0.001, clip.duration));
+    }
+  }
+
+  const rendered = await ctx.startRendering();
+  const targetLength = Math.min(rendered.length, Math.ceil(duration * sampleRate));
+  const output = new AudioBuffer({
+    length: targetLength,
+    numberOfChannels: 2,
+    sampleRate,
+  });
+  for (let c = 0; c < 2; c += 1) {
+    output.getChannelData(c).set(rendered.getChannelData(c).subarray(0, targetLength));
+  }
+  fadeOutBuffer(output, 0.006);
+
+  if (!flat && options.applyCeiling && !master.bypass) {
+    const peak = peakDbOfBuffer(output);
+    if (Number.isFinite(peak) && peak > master.ceiling) {
+      const trim = dbToGain(master.ceiling - peak - 0.01);
+      for (let c = 0; c < 2; c += 1) {
+        const data = output.getChannelData(c);
+        for (let i = 0; i < data.length; i += 1) data[i] *= trim;
+      }
+    }
+  }
+
+  return output;
+}
+
+export async function analyzeMix(
+  tracks: Track[],
+  master: MasterSettings,
+  sampleRate = 48000,
+): Promise<{ lufs: number; peak: number; before: number }> {
+  const [flatBuffer, masteredBuffer] = await Promise.all([
+    renderMix(tracks, master, sampleRate, { flat: true }),
+    renderMix(tracks, master, sampleRate, { applyCeiling: true }),
+  ]);
+  return {
+    lufs: integratedLoudnessOfBuffer(masteredBuffer),
+    peak: peakDbOfBuffer(masteredBuffer),
+    before: integratedLoudnessOfBuffer(flatBuffer),
+  };
+}
+
+export type AutoMasterResult = {
+  settings: MasterSettings;
+  buffer: AudioBuffer;
+  lufs: number;
+  peak: number;
+  before: number;
+  onTarget: boolean;
+};
+
+/**
+ * Iteratively trims the output gain until the K-weighted integrated loudness
+ * lands on the requested target, while the ceiling guard keeps peaks in check.
+ */
+export async function autoMaster(
+  tracks: Track[],
+  settings: MasterSettings,
+  target: number,
+  sampleRate = 48000,
+): Promise<AutoMasterResult> {
+  const duration = mixDuration(tracks);
+  if (tracks.length === 0 || duration <= 0) {
+    throw new Error('Record or import audio first, then let the master do its work.');
+  }
+
+  const flatBuffer = await renderMix(tracks, settings, sampleRate, { flat: true });
+  const before = integratedLoudnessOfBuffer(flatBuffer);
+  const flatPeak = peakDbOfBuffer(flatBuffer);
+  if (!Number.isFinite(before) || flatPeak < -70) {
+    throw new Error('This mix is silent. Add audio with sound and try again.');
+  }
+
+  const base: MasterSettings = { ...settings, bypass: false };
+  let level = roundTo(clamp(settings.level, -12, 12), 1);
+  let buffer = await renderMix(tracks, { ...base, level }, sampleRate, { applyCeiling: true });
+  let lufs = integratedLoudnessOfBuffer(buffer);
+  let peak = peakDbOfBuffer(buffer);
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    if (!Number.isFinite(lufs)) break;
+    const delta = target - lufs;
+    if (Math.abs(delta) <= 0.08) break;
+    const next = roundTo(clamp(level + delta, -12, 12), 1);
+    if (Math.abs(next - level) < 0.05) break;
+    level = next;
+    buffer = await renderMix(tracks, { ...base, level }, sampleRate, { applyCeiling: true });
+    lufs = integratedLoudnessOfBuffer(buffer);
+    peak = peakDbOfBuffer(buffer);
+  }
+
+  return {
+    settings: { ...base, level },
+    buffer,
+    lufs,
+    peak,
+    before,
+    onTarget: Number.isFinite(lufs) && Math.abs(lufs - target) <= 0.3,
+  };
+}
+
+export async function renderMasteredMix(
+  tracks: Track[],
+  master: MasterSettings,
+  sampleRate: number,
+): Promise<AudioBuffer> {
+  return renderMix(tracks, master, sampleRate, { applyCeiling: true });
+}
+
+export function exportBufferChannels(buffer: AudioBuffer): Float32Array[] {
+  return bufferChannels(buffer);
+}
+
+export class StudioEngine {
+  private ctx: SinkAudioContext | null = null;
+  private masterChain: MasterChain | null = null;
+  private masterSettings: MasterSettings = { ...DEFAULT_MASTER };
+
+  private inputStream: MediaStream | null = null;
+  private inputSource: MediaStreamAudioSourceNode | null = null;
+  private inputGain: GainNode | null = null;
+  private inputAnalyser: AnalyserNode | null = null;
+  private monitorGain: GainNode | null = null;
+  private inputSilencer: GainNode | null = null;
+
+  private outputAnalyser: AnalyserNode | null = null;
+  private outputSilencer: GainNode | null = null;
+
+  private captureNode: AudioWorkletNode | null = null;
+  private captureSilencer: GainNode | null = null;
+  private workletLoaded = false;
+  private recording = false;
+  private recordChunks: Float32Array[] = [];
+  private livePeaks: number[] = [];
+  private recordOffset = 0;
+  private recordStartCtxTime = 0;
+  private recordDoneResolvers: Array<() => void> = [];
+
+  private inputGainDb = 0;
+  private monitoring = false;
+  private currentInputDeviceId = '';
+  private inputSampleRate = 0;
+
+  private trackNodes = new Map<string, LiveTrackNode>();
+  private mixDuration = 0;
+  private playing = false;
+  private currentPosition = 0;
+  private startAtCtxTime = 0;
+  private startFrom = 0;
+  private playToken = 0;
+  private endTimer: number | null = null;
+  private playingSignature = '';
+
+  private inputMeterBuf: Float32Array<ArrayBuffer> | null = null;
+  private outputMeterBuf: Float32Array<ArrayBuffer> | null = null;
+
+  callbacks: EngineCallbacks = {};
+
+  isRecording(): boolean {
+    return this.recording;
+  }
+
+  isPlaying(): boolean {
+    return this.playing;
+  }
+
+  isInputOpen(): boolean {
+    return Boolean(this.inputStream);
+  }
+
+  isMonitoring(): boolean {
+    return this.monitoring;
+  }
+
+  sinkSupported(): boolean {
+    return typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
+  }
+
+  getInputSampleRate(): number {
+    return this.inputSampleRate;
+  }
+
+  setMasterSettings(settings: MasterSettings): void {
+    this.masterSettings = settings;
+    if (this.ctx && this.masterChain) {
+      applyMasterChain(this.masterChain, settings, this.ctx, true);
+    }
+  }
+
+  setInputGain(db: number): void {
+    this.inputGainDb = db;
+    if (this.ctx && this.inputGain) {
+      this.inputGain.gain.setTargetAtTime(dbToGain(db), this.ctx.currentTime, 0.015);
+    }
+  }
+
+  getInputGainDb(): number {
+    return this.inputGainDb;
+  }
+
+  private async ensureContext(): Promise<SinkAudioContext> {
+    if (!this.ctx) {
+      const Ctor: typeof AudioContext | undefined =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) throw new Error('Web Audio is not supported in this browser.');
+      const ctx = new Ctor({ latencyHint: 'interactive' }) as SinkAudioContext;
+      this.ctx = ctx;
+      this.masterChain = buildMasterChain(ctx, ctx.destination, this.masterSettings, false);
+      this.outputAnalyser = ctx.createAnalyser();
+      this.outputAnalyser.fftSize = 2048;
+      this.outputAnalyser.smoothingTimeConstant = 0.4;
+      this.masterChain.limiter.connect(this.outputAnalyser);
+      this.outputSilencer = ctx.createGain();
+      this.outputSilencer.gain.value = 0;
+      this.outputAnalyser.connect(this.outputSilencer).connect(ctx.destination);
+      this.outputMeterBuf = new Float32Array(this.outputAnalyser.fftSize);
+    }
+    if (this.ctx.state === 'suspended') {
+      // Do not await: some browsers keep the promise pending until the next
+      // user gesture. Audio scheduled now starts as soon as the context runs.
+      void this.ctx.resume().catch(() => undefined);
+    }
+    return this.ctx;
+  }
+
+  /** Resume the audio context (safe to call from a click handler). */
+  async resume(): Promise<void> {
+    const ctx = await this.ensureContext();
+    try {
+      await ctx.resume();
+    } catch {
+      // The browser can keep the context suspended until a later gesture.
+    }
+  }
+
+  async setOutputDevice(deviceId: string): Promise<void> {
+    const ctx = await this.ensureContext();
+    if (!ctx.setSinkId) {
+      throw new Error('This browser cannot switch outputs on its own. Use your system sound settings to pick a speaker or headphones.');
+    }
+    try {
+      await ctx.setSinkId(deviceId === 'default' ? '' : deviceId);
+    } catch (error) {
+      throw new Error(this.describeOutputError(error));
+    }
+  }
+
+  private describeOutputError(error: unknown): string {
+    const name = (error as DOMException | undefined)?.name;
+    if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+      return 'That output is not available now. Refresh the device list and choose another one.';
+    }
+    if (name === 'NotAllowedError') {
+      return 'The browser blocked this output. Allow audio output access or pick another device.';
+    }
+    return 'Could not switch the output device. Refresh the list and try again.';
+  }
+
+  async enableInput(deviceId: string): Promise<{ deviceId: string; sampleRate: number }> {
+    if (this.recording) {
+      throw new Error('Finish the current take before changing the input.');
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('Microphone access is not supported in this browser.');
+    }
+    const ctx = await this.ensureContext();
+
+    this.releaseInput();
+    const audioConstraints: MediaTrackConstraints = {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      channelCount: { ideal: 1 },
+    };
+    if (deviceId && deviceId !== 'default') audioConstraints.deviceId = { exact: deviceId };
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints, video: false });
+    } catch (error) {
+      throw new Error(this.describeInputError(error));
+    }
+
+    const track = stream.getAudioTracks()[0];
+    if (!track) {
+      stream.getTracks().forEach((item) => item.stop());
+      throw new Error('No microphone track was found.');
+    }
+
+    this.inputStream = stream;
+    const settings = track.getSettings();
+    this.currentInputDeviceId = settings.deviceId || deviceId || '';
+    this.inputSampleRate = ctx.sampleRate;
+
+    this.inputSource = ctx.createMediaStreamSource(stream);
+    this.inputGain = ctx.createGain();
+    this.inputGain.gain.value = dbToGain(this.inputGainDb);
+
+    this.inputAnalyser = ctx.createAnalyser();
+    this.inputAnalyser.fftSize = 1024;
+    this.inputAnalyser.smoothingTimeConstant = 0.4;
+    this.inputMeterBuf = new Float32Array(this.inputAnalyser.fftSize);
+
+    this.inputSilencer = ctx.createGain();
+    this.inputSilencer.gain.value = 0;
+    this.inputAnalyser.connect(this.inputSilencer).connect(ctx.destination);
+
+    this.monitorGain = ctx.createGain();
+    this.monitorGain.gain.value = this.monitoring ? 1 : 0;
+
+    this.inputSource.connect(this.inputGain);
+    this.inputGain.connect(this.inputAnalyser);
+    this.inputGain.connect(this.monitorGain);
+    this.monitorGain.connect(ctx.destination);
+
+    const openedStream = stream;
+    track.onended = () => {
+      if (this.inputStream === openedStream) {
+        this.callbacks.onInputEnded?.();
+      }
+    };
+
+    return { deviceId: this.currentInputDeviceId, sampleRate: ctx.sampleRate };
+  }
+
+  private describeInputError(error: unknown): string {
+    const name = (error as DOMException | undefined)?.name;
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      return 'Microphone access was blocked. Allow it in your browser settings and try again.';
+    }
+    if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+      return 'That microphone is not available. Refresh devices and pick another one.';
+    }
+    if (name === 'NotReadableError' || name === 'AbortError') {
+      return 'The microphone is busy in another app. Close it and try again.';
+    }
+    if (error instanceof Error && error.message) return error.message;
+    return 'Could not open the microphone. Check your device and try again.';
+  }
+
+  private releaseInput(): void {
+    if (this.inputSource) {
+      try {
+        this.inputSource.disconnect();
+      } catch {
+        // Already disconnected.
+      }
+    }
+    this.inputGain?.disconnect();
+    this.inputAnalyser?.disconnect();
+    this.inputSilencer?.disconnect();
+    this.monitorGain?.disconnect();
+    if (this.inputStream) {
+      for (const track of this.inputStream.getTracks()) {
+        track.onended = null;
+        track.stop();
+      }
+    }
+    this.inputStream = null;
+    this.inputSource = null;
+    this.inputGain = null;
+    this.inputAnalyser = null;
+    this.inputSilencer = null;
+    this.monitorGain = null;
+    this.inputMeterBuf = null;
+    this.inputSampleRate = 0;
+    this.monitoring = false;
+  }
+
+  closeInput(): void {
+    if (!this.recording) this.releaseInput();
+  }
+
+  async setMonitor(on: boolean): Promise<void> {
+    if (on) {
+      if (!this.inputStream) throw new Error('Enable your input before turning monitoring on.');
+      const ctx = await this.ensureContext();
+      this.monitoring = true;
+      this.monitorGain?.gain.setTargetAtTime(1, ctx.currentTime, 0.015);
+    } else {
+      this.monitoring = false;
+      if (this.ctx && this.monitorGain) {
+        this.monitorGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.015);
+      }
+    }
+  }
+
+  private async ensureWorklet(ctx: AudioContext): Promise<void> {
+    if (this.workletLoaded) return;
+    if (!ctx.audioWorklet) {
+      throw new Error('This browser does not support high-quality recording. Try the latest Chrome, Edge, Firefox or Safari.');
+    }
+    const base = import.meta.env.BASE_URL || '/';
+    const url = new URL(`${base}capture-processor.js`, window.location.origin).href;
+    await ctx.audioWorklet.addModule(url);
+    this.workletLoaded = true;
+  }
+
+  async startRecording(offsetOverride?: number): Promise<{ offset: number; sampleRate: number }> {
+    if (this.recording) throw new Error('A take is already recording.');
+    if (!this.inputStream || !this.inputSource || !this.inputGain) {
+      throw new Error('Enable an input before you record.');
+    }
+    const ctx = await this.ensureContext();
+    await this.ensureWorklet(ctx);
+
+    const node = new AudioWorkletNode(ctx, 'halftone-capture', {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+      channelCount: 1,
+      channelCountMode: 'explicit',
+      channelInterpretation: 'speakers',
+    });
+
+    this.recordChunks = [];
+    this.livePeaks = [];
+    this.recordDoneResolvers = [];
+    this.captureNode = node;
+
+    node.port.onmessage = (event: MessageEvent) => {
+      const message = event.data as { type?: string; data?: Float32Array };
+      if (message?.type === 'samples' && message.data instanceof Float32Array) {
+        const chunk = message.data;
+        this.recordChunks.push(chunk);
+        let peak = 0;
+        for (let i = 0; i < chunk.length; i += 1) {
+          const magnitude = Math.abs(chunk[i]);
+          if (magnitude > peak) peak = magnitude;
+        }
+        this.livePeaks.push(peak);
+        if (this.livePeaks.length > 220) this.livePeaks.shift();
+      } else if (message?.type === 'done') {
+        const resolvers = this.recordDoneResolvers;
+        this.recordDoneResolvers = [];
+        for (const resolve of resolvers) resolve();
+      }
+    };
+
+    const silencer = ctx.createGain();
+    silencer.gain.value = 0;
+    this.captureSilencer = silencer;
+    this.inputGain.connect(node);
+    node.connect(silencer).connect(ctx.destination);
+
+    this.recordOffset =
+      offsetOverride !== undefined
+        ? Math.max(0, offsetOverride)
+        : this.playing
+          ? Math.max(0, this.getPosition())
+          : Math.max(0, this.currentPosition);
+    this.recordStartCtxTime = ctx.currentTime;
+    this.recording = true;
+    if (!this.playing) this.currentPosition = this.recordOffset;
+    node.port.postMessage({ type: 'start' });
+
+    return { offset: this.recordOffset, sampleRate: ctx.sampleRate };
+  }
+
+  getRecordingElapsed(): number {
+    if (!this.recording || !this.ctx) return 0;
+    return Math.max(0, this.ctx.currentTime - this.recordStartCtxTime);
+  }
+
+  getLivePeaks(): number[] {
+    return this.livePeaks;
+  }
+
+  async stopRecording(): Promise<RecordedTake> {
+    const ctx = this.ctx;
+    const node = this.captureNode;
+    if (!this.recording || !node || !ctx) throw new Error('There is no take recording right now.');
+
+    const done = new Promise<void>((resolve) => {
+      this.recordDoneResolvers.push(resolve);
+      node.port.postMessage({ type: 'stop' });
+      window.setTimeout(resolve, 250);
+    });
+    await done;
+
+    this.recording = false;
+    try {
+      this.inputGain?.disconnect(node);
+      node.disconnect();
+      this.captureSilencer?.disconnect();
+    } catch {
+      // The graph may already be partly torn down.
+    }
+    node.port.onmessage = null;
+    this.captureNode = null;
+    this.captureSilencer = null;
+    this.recordDoneResolvers = [];
+
+    const chunks = this.recordChunks;
+    this.recordChunks = [];
+    const totalFrames = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    this.livePeaks = [];
+
+    if (totalFrames === 0) {
+      throw new Error('This take was empty. Check that your microphone is on and try again.');
+    }
+
+    const data = new Float32Array(totalFrames);
+    let offset = 0;
+    for (const chunk of chunks) {
+      data.set(chunk, offset);
+      offset += chunk.length;
+    }
+    edgeFades(data, ctx.sampleRate);
+
+    return {
+      data,
+      sampleRate: ctx.sampleRate,
+      duration: data.length / ctx.sampleRate,
+      offset: this.recordOffset,
+      rawPeaks: [],
+    };
+  }
+
+  syncMix(tracks: Track[]): void {
+    this.mixDuration = mixDuration(tracks);
+    const signature = arrangementSignature(tracks);
+
+    // Clip edits change the schedule. Restart from the same spot so playback
+    // always matches what the timeline shows.
+    if (this.playing && signature !== this.playingSignature) {
+      if (this.mixDuration <= 0) {
+        this.stopPlayback();
+        this.callbacks.onPlaybackEnd?.();
+        return;
+      }
+      const position = this.getPosition();
+      const restartAt =
+        position >= this.mixDuration - 0.02 ? Math.max(0, this.mixDuration - 0.05) : position;
+      void this.play(tracks, restartAt).catch(() => {
+        this.playing = false;
+        this.callbacks.onPlaybackEnd?.();
+      });
+      return;
+    }
+
+    if (!this.ctx) return;
+    const anySolo = tracks.some((track) => track.soloed);
+    const now = this.ctx.currentTime;
+    for (const [id, node] of this.trackNodes) {
+      const track = tracks.find((item) => item.id === id);
+      if (!track) continue;
+      node.gain.gain.setTargetAtTime(effectiveGain(track, anySolo), now, 0.015);
+      node.panner.pan.setTargetAtTime(clamp(track.pan, -1, 1), now, 0.015);
+    }
+  }
+
+  async play(tracks: Track[], from = 0): Promise<number> {
+    const total = mixDuration(tracks);
+    if (tracks.length === 0 || total <= 0) {
+      throw new Error('Record or import audio before you press play.');
+    }
+    const ctx = await this.ensureContext();
+
+    this.stopSources();
+    const startFrom = clamp(from, 0, Math.max(0, total - 0.01));
+    const when = ctx.currentTime + 0.045;
+    const anySolo = tracks.some((track) => track.soloed);
+    const bufferCache = new Map<string, AudioBuffer>();
+    const token = ++this.playToken;
+
+    this.mixDuration = total;
+
+    for (const track of tracks) {
+      const gainValue = effectiveGain(track, anySolo);
+      if (gainValue <= 0 || track.clips.length === 0) continue;
+      const hasAudibleClip = track.clips.some(
+        (clip) => clip.duration > 0 && clip.start + clip.duration > startFrom + 0.001,
+      );
+      if (!hasAudibleClip) continue;
+
+      const gain = ctx.createGain();
+      gain.gain.value = gainValue;
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = clamp(track.pan, -1, 1);
+      gain.connect(panner).connect(this.masterChain!.input);
+      const sources: AudioBufferSourceNode[] = [];
+
+      for (const clip of track.clips) {
+        if (clip.duration <= 0) continue;
+        if (clip.start + clip.duration <= startFrom + 0.001) continue;
+        const buffer = clipBuffer(ctx, clip, bufferCache);
+        if (!buffer) continue;
+
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        const clipLevel = ctx.createGain();
+        clipLevel.gain.value = clipGain(clip);
+        source.connect(clipLevel).connect(gain);
+
+        if (clip.start >= startFrom) {
+          source.start(when + (clip.start - startFrom), Math.max(0, clip.offset), clip.duration);
+        } else {
+          const skip = startFrom - clip.start;
+          const remaining = clip.duration - skip;
+          if (remaining <= 0.001) {
+            source.disconnect();
+            clipLevel.disconnect();
+            continue;
+          }
+          source.start(when, Math.max(0, clip.offset + skip), remaining);
+        }
+        sources.push(source);
+      }
+
+      if (sources.length === 0) {
+        gain.disconnect();
+        panner.disconnect();
+        continue;
+      }
+      this.trackNodes.set(track.id, { sources, gain, panner });
+    }
+
+    this.playing = true;
+    this.playingSignature = arrangementSignature(tracks);
+    this.startAtCtxTime = when;
+    this.startFrom = startFrom;
+    this.currentPosition = startFrom;
+
+    const endDelay = Math.max(0.05, when + (total - startFrom) - ctx.currentTime + 0.03);
+    this.endTimer = window.setTimeout(() => {
+      if (token !== this.playToken || !this.playing) return;
+      this.finishPlayback(total);
+    }, endDelay * 1000);
+
+    return startFrom;
+  }
+
+  private finishPlayback(finalPosition?: number): void {
+    const token = this.playToken + 1;
+    this.playToken = token;
+    this.playing = false;
+    this.playingSignature = '';
+    this.currentPosition = finalPosition ?? this.mixDuration;
+    this.stopSources();
+    this.callbacks.onPlaybackEnd?.();
+  }
+
+  getPosition(): number {
+    if (!this.playing || !this.ctx) return this.currentPosition;
+    const elapsed = Math.max(0, this.ctx.currentTime - this.startAtCtxTime);
+    return clamp(this.startFrom + elapsed, 0, this.mixDuration);
+  }
+
+  /** Place the playhead while the transport is stopped. */
+  setPosition(seconds: number): void {
+    if (this.playing) return;
+    this.currentPosition = Math.max(0, seconds);
+  }
+
+  /** Returns the current transport position and live session length. */
+  getTransportState(): { time: number; total: number } {
+    const recEnd = this.recording ? this.recordOffset + this.getRecordingElapsed() : 0;
+    if (this.recording && !this.playing) {
+      return { time: recEnd, total: Math.max(this.mixDuration, recEnd) };
+    }
+    const position = this.getPosition();
+    return {
+      time: position,
+      total: Math.max(this.mixDuration, recEnd, this.playing ? 0 : position),
+    };
+  }
+
+  pause(): number {
+    if (!this.playing) return this.currentPosition;
+    const position = this.getPosition();
+    this.playToken += 1;
+    this.playing = false;
+    this.playingSignature = '';
+    this.currentPosition = position;
+    this.stopSources();
+    return position;
+  }
+
+  stopPlayback(): void {
+    this.playToken += 1;
+    this.playing = false;
+    this.playingSignature = '';
+    this.currentPosition = 0;
+    this.stopSources();
+  }
+
+  private stopSources(): void {
+    if (this.endTimer !== null) {
+      window.clearTimeout(this.endTimer);
+      this.endTimer = null;
+    }
+    for (const node of this.trackNodes.values()) {
+      for (const source of node.sources) {
+        try {
+          source.onended = null;
+          source.stop();
+        } catch {
+          // Source already stopped.
+        }
+        source.disconnect();
+      }
+      node.gain.disconnect();
+      node.panner.disconnect();
+    }
+    this.trackNodes.clear();
+  }
+
+  private readLevel(analyser: AnalyserNode | null, buffer: Float32Array<ArrayBuffer> | null): number {
+    if (!analyser || !buffer) return 0;
+    analyser.getFloatTimeDomainData(buffer);
+    let sum = 0;
+    for (let i = 0; i < buffer.length; i += 1) sum += buffer[i] * buffer[i];
+    return Math.sqrt(sum / buffer.length);
+  }
+
+  getInputLevel(): number {
+    return this.readLevel(this.inputAnalyser, this.inputMeterBuf);
+  }
+
+  getOutputLevel(): number {
+    return this.readLevel(this.outputAnalyser, this.outputMeterBuf);
+  }
+
+  dispose(): void {
+    this.stopPlayback();
+    this.releaseInput();
+    if (this.ctx) {
+      void this.ctx.close().catch(() => undefined);
+      this.ctx = null;
+      this.masterChain = null;
+    }
+  }
+}
