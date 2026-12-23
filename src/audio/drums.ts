@@ -159,14 +159,14 @@ const KITS: DrumKitSpec[] = [
     name: 'Acoustic',
     blurb: 'Real kit feel: warm bodies, snare wires, metallic cymbals and room.',
     seed: 51,
-    drive: 1.08,
-    output: 0.82,
-    room: 0.46,
-    kick: { seconds: 0.58, baseFreq: 54, sweep: 92, pitchDecay: 21, bodyDecay: 7.2, click: 0.42, bodyMix: 0.9 },
-    snare: { seconds: 0.42, toneFreq: 176, toneDecay: 15, toneMix: 0.32, hp: 0.42, lp: 0.72, noiseDecay: 9.5, noiseMix: 0.86 },
-    clap: { seconds: 0.36, hp: 0.4, lp: 0.58, bursts: 3, gap: 0.014, burstDecay: 92, tailStart: 0.042, tailDecay: 14, tailMix: 0.52, mix: 0.58 },
-    closedHat: { seconds: 0.17, hp: 0.52, lp: 0.62, decay: 30, mix: 0.4 },
-    openHat: { seconds: 0.56, hp: 0.52, lp: 0.62, decay: 7, mix: 0.34 },
+    drive: 1.05,
+    output: 0.8,
+    room: 0.34,
+    kick: { seconds: 0.62, baseFreq: 52, sweep: 88, pitchDecay: 42, bodyDecay: 7.5, click: 0.36, bodyMix: 0.92 },
+    snare: { seconds: 0.44, toneFreq: 178, toneDecay: 17, toneMix: 0.42, hp: 0.42, lp: 0.72, noiseDecay: 11, noiseMix: 0.9 },
+    clap: { seconds: 0.38, hp: 0.5, lp: 0.6, bursts: 3, gap: 0.015, burstDecay: 120, tailStart: 0.042, tailDecay: 18, tailMix: 0.5, mix: 0.72 },
+    closedHat: { seconds: 0.13, hp: 0.52, lp: 0.62, decay: 55, mix: 0.42 },
+    openHat: { seconds: 0.52, hp: 0.52, lp: 0.62, decay: 8.5, mix: 0.36 },
   },
 ];
 
@@ -216,6 +216,60 @@ function makeNoise(seed: number): () => number {
   };
 }
 
+/** Simple biquad filter state, used to shape acoustic noise layers. */
+type Biquad = {
+  b0: number;
+  b1: number;
+  b2: number;
+  a1: number;
+  a2: number;
+  x1: number;
+  x2: number;
+  y1: number;
+  y2: number;
+};
+
+function normalizeBiquad(
+  b0: number,
+  b1: number,
+  b2: number,
+  a0: number,
+  a1: number,
+  a2: number,
+): Biquad {
+  return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0, x1: 0, x2: 0, y1: 0, y2: 0 };
+}
+
+function makeBandpass(sampleRate: number, freq: number, q: number): Biquad {
+  const w0 = (2 * Math.PI * Math.min(freq, sampleRate * 0.45)) / sampleRate;
+  const alpha = Math.sin(w0) / (2 * q);
+  const cos = Math.cos(w0);
+  return normalizeBiquad(alpha, 0, -alpha, 1 + alpha, -2 * cos, 1 - alpha);
+}
+
+function makeHighpass(sampleRate: number, freq: number, q: number): Biquad {
+  const w0 = (2 * Math.PI * Math.min(freq, sampleRate * 0.45)) / sampleRate;
+  const alpha = Math.sin(w0) / (2 * q);
+  const cos = Math.cos(w0);
+  return normalizeBiquad((1 + cos) / 2, -(1 + cos), (1 + cos) / 2, 1 + alpha, -2 * cos, 1 - alpha);
+}
+
+function makeLowpass(sampleRate: number, freq: number, q: number): Biquad {
+  const w0 = (2 * Math.PI * Math.min(freq, sampleRate * 0.45)) / sampleRate;
+  const alpha = Math.sin(w0) / (2 * q);
+  const cos = Math.cos(w0);
+  return normalizeBiquad((1 - cos) / 2, 1 - cos, (1 - cos) / 2, 1 + alpha, -2 * cos, 1 - alpha);
+}
+
+function runBiquad(filter: Biquad, x: number): number {
+  const y = filter.b0 * x + filter.b1 * filter.x1 + filter.b2 * filter.x2 - filter.a1 * filter.y1 - filter.a2 * filter.y2;
+  filter.x2 = filter.x1;
+  filter.x1 = x;
+  filter.y2 = filter.y1;
+  filter.y1 = y;
+  return y;
+}
+
 function addHit(
   mix: Float32Array,
   sampleRate: number,
@@ -228,6 +282,8 @@ function addHit(
   const frames = Math.max(1, Math.round(kit[voice].seconds * sampleRate));
   const noise = makeNoise(seed ^ VOICE_SEEDS[voice] ^ kit.seed);
   const acoustic = kit.id === 'acoustic';
+  // Small per-hit pitch drift, so repeated acoustic hits are not identical.
+  const detune = 1 + ((seed % 97) / 97 - 0.5) * 0.03;
   let phase = 0;
   let hpPrevIn = 0;
   let hpPrevOut = 0;
@@ -242,6 +298,17 @@ function addHit(
     return lpState;
   };
 
+  // Filter layers for the acoustic kit. Each layer is a shaped noise band.
+  const kickLow = acoustic ? makeLowpass(sampleRate, 130, 0.7) : null;
+  const kickClick = acoustic ? makeBandpass(sampleRate, 2600, 0.9) : null;
+  const snareWireA = acoustic ? makeBandpass(sampleRate, 2100 * detune, 0.7) : null;
+  const snareWireB = acoustic ? makeBandpass(sampleRate, 5200 * detune, 0.85) : null;
+  const snareCrack = acoustic ? makeHighpass(sampleRate, 3800, 0.8) : null;
+  const clapBand = acoustic ? makeBandpass(sampleRate, 1450 * detune, 0.6) : null;
+  const clapAir = acoustic ? makeHighpass(sampleRate, 550, 0.7) : null;
+  const hatNoiseA = acoustic ? makeBandpass(sampleRate, 7800 * detune, 0.7) : null;
+  const hatNoiseB = acoustic ? makeHighpass(sampleRate, 5200 * detune, 0.75) : null;
+
   for (let i = 0; i < frames; i += 1) {
     const index = startFrame + i;
     if (index >= mix.length) break;
@@ -250,30 +317,37 @@ function addHit(
 
     if (voice === 'kick') {
       const spec = kit.kick;
-      const freq = spec.baseFreq + spec.sweep * Math.exp(-t * spec.pitchDecay);
+      const freq = (spec.baseFreq + spec.sweep * Math.exp(-t * spec.pitchDecay)) * detune;
       phase += (2 * Math.PI * freq) / sampleRate;
       const body = Math.sin(phase) * Math.exp(-t * spec.bodyDecay) * spec.bodyMix;
-      if (acoustic) {
-        // A real kick has a beater click and a short low thump on top of the shell tone.
-        const overtone = Math.sin(phase * 1.52) * Math.exp(-t * spec.bodyDecay * 2.1) * 0.22;
-        const beater = filteredNoise(0.45, 0.4) * Math.exp(-t * 150) * spec.click;
-        value = body + overtone + beater;
+      if (acoustic && kickLow && kickClick) {
+        // Real kick: fast pitch drop, soft attack, shell overtone, low thump and beater click.
+        const attack = Math.min(1, t / 0.0015);
+        const overtone = Math.sin(phase * 1.5 + 0.4) * Math.exp(-t * spec.bodyDecay * 2.4) * 0.15;
+        const thump = runBiquad(kickLow, noise()) * Math.exp(-t * 46) * spec.click * 1.1;
+        const beater = runBiquad(kickClick, noise()) * Math.exp(-t * 210) * spec.click * 0.45;
+        value = Math.tanh((body + overtone + thump + beater) * attack * 1.1);
       } else {
         const click = t < 0.004 ? (1 - t / 0.004) * spec.click : 0;
         value = body + click;
       }
     } else if (voice === 'snare') {
       const spec = kit.snare;
-      phase += (2 * Math.PI * spec.toneFreq) / sampleRate;
-      if (acoustic) {
-        // Two shell modes plus a second bounce give a woody snare body.
+      phase += (2 * Math.PI * spec.toneFreq * detune) / sampleRate;
+      if (acoustic && snareWireA && snareWireB && snareCrack) {
+        // Shell modes plus snare wires (two noise bands) and a short stick crack.
+        const attack = Math.min(1, t / 0.0008);
         const shell =
           Math.sin(phase) * Math.exp(-t * spec.toneDecay) +
-          Math.sin(phase * 1.74) * Math.exp(-t * spec.toneDecay * 1.7) * 0.55;
-        const wireNoise = filteredNoise(spec.hp, spec.lp);
-        const wires =
-          wireNoise * (Math.exp(-t * spec.noiseDecay) + Math.exp(-t * spec.noiseDecay * 0.35) * 0.28);
-        value = shell * spec.toneMix + wires * spec.noiseMix;
+          Math.sin(phase * 1.83 + 0.6) * Math.exp(-t * spec.toneDecay * 1.9) * 0.45 +
+          Math.sin(phase * 2.71 + 1.1) * Math.exp(-t * spec.toneDecay * 3.1) * 0.22;
+        const wiresA = runBiquad(snareWireA, noise());
+        const wiresB = runBiquad(snareWireB, noise());
+        const crack = runBiquad(snareCrack, noise());
+        const wireEnv = Math.exp(-t * spec.noiseDecay) + Math.exp(-t * spec.noiseDecay * 0.35) * 0.22;
+        const wires = (wiresA * 0.72 + wiresB * 0.42) * wireEnv;
+        const stick = crack * Math.exp(-t * 180) * 0.55;
+        value = Math.tanh((shell * spec.toneMix + wires * spec.noiseMix + stick) * attack * 1.05);
       } else {
         const tone = Math.sin(phase) * Math.exp(-t * spec.toneDecay) * spec.toneMix;
         const noiseHit =
@@ -282,13 +356,19 @@ function addHit(
       }
     } else if (voice === 'clap') {
       const spec = kit.clap;
-      const noiseHit = filteredNoise(spec.hp, spec.lp);
+      let noiseHit: number;
+      if (acoustic && clapBand && clapAir) {
+        // Band-limited hand noise with air on top, around 1.2 to 3 kHz.
+        noiseHit = runBiquad(clapBand, noise()) * 1.5 + runBiquad(clapAir, noise()) * 0.28;
+      } else {
+        noiseHit = filteredNoise(spec.hp, spec.lp);
+      }
       let env = 0;
       if (acoustic) {
         // A few hands in a room: spaced slaps and a softer, longer tail.
         for (let slap = 0; slap < spec.bursts + 1; slap += 1) {
-          const dt = t - slap * spec.gap * 1.25;
-          if (dt >= 0) env = Math.max(env, Math.exp(-dt * spec.burstDecay * 0.7) * (1 - slap * 0.12));
+          const dt = t - slap * spec.gap * 1.2;
+          if (dt >= 0) env = Math.max(env, Math.exp(-dt * spec.burstDecay * 0.75) * (1 - slap * 0.1));
         }
       } else {
         for (let burst = 0; burst < spec.bursts; burst += 1) {
@@ -302,16 +382,18 @@ function addHit(
       value = noiseHit * env * spec.mix;
     } else {
       const spec = voice === 'closedHat' ? kit.closedHat : kit.openHat;
-      if (acoustic) {
-        // Cymbals ring on a set of inharmonic metal partials, not just noise.
-        const ratios = [1, 1.47, 1.83, 2.29, 2.71, 3.17];
+      if (acoustic && hatNoiseA && hatNoiseB) {
+        // Cymbal: dense high noise plus a cluster of high inharmonic partials.
+        const stageNoise =
+          runBiquad(hatNoiseA, noise()) * 0.85 + runBiquad(hatNoiseB, noise()) * 0.5;
+        const ratios = [1, 1.24, 1.39, 1.67, 1.91, 2.13, 2.47, 2.81];
         let metal = 0;
         for (let p = 0; p < ratios.length; p += 1) {
-          metal += Math.sin(2 * Math.PI * 412 * ratios[p] * t + p * 1.7) * (1 - p * 0.11);
+          metal += Math.sin(2 * Math.PI * 3520 * ratios[p] * detune * t + p * 1.9) * (1 - p * 0.07);
         }
         metal /= ratios.length;
-        const noiseHit = filteredNoise(spec.hp, spec.lp);
-        value = (noiseHit * 0.72 + metal * 0.42) * Math.exp(-t * spec.decay) * spec.mix;
+        const env = Math.exp(-t * spec.decay) * (1 - Math.exp(-t * 900));
+        value = (stageNoise + metal * 0.3) * env * spec.mix;
       } else {
         value = filteredNoise(spec.hp, spec.lp) * Math.exp(-t * spec.decay) * spec.mix;
       }
@@ -321,25 +403,45 @@ function addHit(
   }
 }
 
-/** Add a small room bloom to the acoustic kit so it sounds less dry than the electric kits. */
+/** Small mono room reverb (damped comb filters and allpasses) for the acoustic kit. */
 function addRoom(mix: Float32Array, sampleRate: number, kit: DrumKitSpec): void {
   if (kit.room <= 0) return;
-  const taps: [number, number][] = [
-    [0.0125, 0.5],
-    [0.021, 0.42],
-    [0.034, 0.34],
-    [0.049, 0.27],
-    [0.071, 0.2],
-    [0.097, 0.14],
-  ];
-  const dry = mix.slice();
-  for (const [seconds, gain] of taps) {
-    const delay = Math.round(seconds * sampleRate);
-    if (delay <= 0) continue;
-    const level = kit.room * gain;
-    for (let i = delay; i < mix.length; i += 1) {
-      mix[i] += dry[i - delay] * level;
+  const scale = sampleRate / 44100;
+  const combLengths = [1116, 1188, 1277, 1356];
+  const combs = combLengths.map((length) => ({
+    buf: new Float32Array(Math.max(1, Math.round(length * scale))),
+    index: 0,
+    damped: 0,
+  }));
+  const allpassLengths = [556, 441];
+  const allpasses = allpassLengths.map((length) => ({
+    buf: new Float32Array(Math.max(1, Math.round(length * scale))),
+    index: 0,
+  }));
+
+  const wet = new Float32Array(mix.length);
+  for (let i = 0; i < mix.length; i += 1) {
+    const input = mix[i];
+    let sum = 0;
+    for (const comb of combs) {
+      const out = comb.buf[comb.index];
+      comb.damped = out * 0.62 + comb.damped * 0.38;
+      comb.buf[comb.index] = input + comb.damped * 0.74;
+      comb.index = (comb.index + 1) % comb.buf.length;
+      sum += out;
     }
+    sum *= 0.25;
+    for (const allpass of allpasses) {
+      const delayed = allpass.buf[allpass.index];
+      const out = delayed - sum;
+      allpass.buf[allpass.index] = sum + delayed * 0.5;
+      allpass.index = (allpass.index + 1) % allpass.buf.length;
+      sum = out;
+    }
+    wet[i] = sum;
+  }
+  for (let i = 0; i < mix.length; i += 1) {
+    mix[i] += wet[i] * kit.room;
   }
 }
 
