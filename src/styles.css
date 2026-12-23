@@ -3043,6 +3043,11 @@ input[type='range'] {
   outline-offset: 3px;
 }
 
+.dark-range:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .monitor-toggle {
   display: inline-flex;
   align-items: center;
@@ -5585,11 +5590,6 @@ input[type='range'] {
     flex-wrap: wrap;
   }
 
-  .transport-tools .monitor-toggle {
-    flex: 1 1 auto;
-    justify-content: center;
-  }
-
   .daw-left {
     flex-basis: 224px;
     width: 224px;
@@ -5997,8 +5997,10 @@ body {
 
 .console-transport .transport-tools .monitor-toggle,
 .monitor-toggle {
+  justify-content: center;
+  width: 30px;
   height: 30px;
-  padding: 0 10px;
+  padding: 0;
   border-color: var(--line);
   border-radius: 6px;
   background: #22262c;
@@ -8269,10 +8271,12 @@ body {
 .metronome-toggle {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
   flex: 0 0 auto;
+  width: 30px;
   height: 30px;
-  padding: 0 10px;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: #22262c;

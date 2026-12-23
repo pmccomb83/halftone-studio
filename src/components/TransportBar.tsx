@@ -253,11 +253,12 @@ export function TransportBar({
             max={12}
             step={0.5}
             value={inputGainDb}
+            disabled={inputAutoGain}
             onChange={(event) => onInputGainChange(Number(event.target.value))}
             aria-label="Input gain"
             title={
               inputAutoGain
-                ? 'Gain setting. Auto gain can lower this to avoid clipping.'
+                ? 'Auto gain is on. Turn it off to set the input gain.'
                 : 'Input gain setting'
             }
             style={{ '--fill': `${((inputGainDb + 12) / 24) * 100}%` } as CSSProperties}
@@ -276,17 +277,16 @@ export function TransportBar({
           }
         >
           <Timer size={15} strokeWidth={1.9} aria-hidden="true" />
-          <span>Metronome {metronomeOn ? 'on' : 'off'}</span>
         </button>
         <button
           type="button"
           className={`monitor-toggle${monitorOn ? ' is-on' : ''}`}
           onClick={onMonitorToggle}
           aria-pressed={monitorOn}
+          aria-label={`Monitor ${monitorOn ? 'on' : 'off'}`}
           title={inputOpen ? 'Hear your input through the selected output' : 'Enable input first'}
         >
           <Headphones size={15} strokeWidth={1.9} aria-hidden="true" />
-          <span>Monitor {monitorOn ? 'on' : 'off'}</span>
         </button>
       </div>
 
