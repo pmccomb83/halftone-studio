@@ -33,6 +33,7 @@ import {
   DEFAULT_DRUM_BPM,
   DRUM_SAMPLE_RATE,
   defaultDrumPattern,
+  loadDrumSamples,
   renderDrumPattern,
   sanitizeDrumPattern,
   sanitizeTempo,
@@ -964,7 +965,14 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const [snapshot, storedPlugins] = await Promise.all([loadLibrary(), loadPlugins()]);
+      const drumSamplesLoad = loadDrumSamples().catch((error) => {
+        console.warn('Could not load the bundled drum samples.', error);
+      });
+      const [snapshot, storedPlugins] = await Promise.all([
+        loadLibrary(),
+        loadPlugins(),
+        drumSamplesLoad,
+      ]);
       if (cancelled) return;
       setPlugins(storedPlugins);
       syncPluginDefinitions(storedPlugins);
@@ -3446,7 +3454,10 @@ export default function App() {
             <LockKeyhole size={13} strokeWidth={1.9} aria-hidden="true" />
             Private by design — takes stay on this device.
           </span>
-          <span className="app-foot-note">Halftone Studio · built for headphones and honest takes</span>
+          <span className="app-foot-note">
+            Halftone Studio · built for headphones and honest takes · Drum samples provided by
+            DrumGizmo.org (CC BY 4.0), Karoryfer, Versilian (CC0) and Oramics
+          </span>
         </footer>
       </main>
         </>

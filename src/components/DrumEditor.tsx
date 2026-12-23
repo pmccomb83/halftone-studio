@@ -13,18 +13,23 @@ import {
   DRUM_VOICES,
   activeDrumVoices,
   addDrumPattern,
+  addVoiceToPattern,
   defaultDrumPattern,
   defaultDrumSection,
   emptyDrumSection,
   getDrumKit,
+  kitVoices,
   patternIds,
   patternSteps,
   removeDrumPattern,
+  removeVoiceFromPattern,
   renderDrumHit,
   renderDrumPattern,
   sanitizeDrumPattern,
   setActiveDrumVoices,
   setDrumBars,
+  syncVoicesForKit,
+  voiceLabel,
 } from '../audio/drums';
 import { clamp } from '../lib/presets';
 import type {
@@ -55,6 +60,24 @@ function cellKey(voice: DrumVoiceId, step: number): string {
   return `${voice}:${step}`;
 }
 
+const VOICE_COLORS: Record<DrumVoiceId, string> = {
+  kick: '#f26b45',
+  snare: '#de6d93',
+  clap: '#8b7bd8',
+  closedHat: '#3fa08a',
+  openHat: '#5b96c9',
+  rimshot: '#d99b4c',
+  highTom: '#e0a93b',
+  midTom: '#c98a3a',
+  floorTom: '#b5733a',
+  crash: '#f08d5c',
+  ride: '#d6b25e',
+  rideBell: '#e7c76f',
+  splash: '#6fbfb0',
+  china: '#b08bd8',
+  cowbell: '#a3b85c',
+};
+
 type DragState = {
   targetOn: boolean;
   visited: Set<string>;
@@ -80,6 +103,9 @@ export function DrumEditor({
   const steps = patternSteps(pattern.bars);
   const voices = activeDrumVoices(pattern);
   const patternList = patternIds(pattern);
+  const availableVoices = kitVoices(pattern.kit);
+  const visibleVoices = pattern.voiceIds.filter((id) => availableVoices.includes(id));
+  const addableVoices = availableVoices.filter((id) => !pattern.voiceIds.includes(id));
 
   const hitSamples = useMemo(() => {
     const samples = {} as Record<DrumVoiceId, Float32Array>;
@@ -162,9 +188,22 @@ export function DrumEditor({
 
   const selectKit = (kit: DrumKitId) => {
     if (kit === pattern.kit) return;
-    setPattern((previous) => ({ ...previous, kit }));
+    setPattern((previous) => syncVoicesForKit(previous, kit));
+    setSelection(new Set());
     const preview = renderDrumHit('kick', DRUM_SAMPLE_RATE, kit);
-    void engine.previewSample(preview, DRUM_SAMPLE_RATE).catch(() => undefined);
+    if (preview.length > 0) {
+      void engine.previewSample(preview, DRUM_SAMPLE_RATE).catch(() => undefined);
+    }
+  };
+
+  const addVoice = (voice: DrumVoiceId) => {
+    setPattern((previous) => addVoiceToPattern(previous, voice));
+    setSelection(new Set());
+  };
+
+  const removeVoice = (voice: DrumVoiceId) => {
+    setPattern((previous) => removeVoiceFromPattern(previous, voice));
+    setSelection(new Set());
   };
 
   const setCellVelocity = (voice: DrumVoiceId, step: number, value: number, audition: boolean) => {
@@ -294,7 +333,7 @@ export function DrumEditor({
 
   const resetActivePattern = () => {
     setPattern((previous) =>
-      setActiveDrumVoices(previous, defaultDrumSection(previous.bars).voices),
+      setActiveDrumVoices(previous, defaultDrumSection(previous.bars, previous.kit).voices),
     );
     setSelection(new Set());
   };
@@ -468,6 +507,54 @@ export function DrumEditor({
           </span>
         </div>
 
+        <div className="drum-voices" role="group" aria-label="Drum voices">
+          <span className="drum-kits-label">Voices</span>
+          <div className="drum-voice-chips">
+            {visibleVoices.map((voiceId) => (
+              <span
+                className="drum-voice-chip"
+                key={voiceId}
+                style={{ '--voice-color': VOICE_COLORS[voiceId] } as CSSProperties}
+              >
+                <span className="drum-voice-dot" aria-hidden="true" />
+                {voiceLabel(voiceId)}
+                {visibleVoices.length > 1 ? (
+                  <button
+                    type="button"
+                    className="drum-voice-chip-x"
+                    onClick={() => removeVoice(voiceId)}
+                    title={`Remove ${voiceLabel(voiceId)}`}
+                    aria-label={`Remove ${voiceLabel(voiceId)} voice`}
+                  >
+                    <X size={11} strokeWidth={2.2} aria-hidden="true" />
+                  </button>
+                ) : null}
+              </span>
+            ))}
+          </div>
+          <label className="drum-add-voice">
+            <span className="sr-only">Add a voice</span>
+            <select
+              value=""
+              onChange={(event) => {
+                const value = event.target.value as DrumVoiceId;
+                if (value) addVoice(value);
+              }}
+              disabled={addableVoices.length === 0}
+              aria-label="Add a drum voice"
+            >
+              <option value="">
+                {addableVoices.length === 0 ? 'All kit voices added' : 'Add voice…'}
+              </option>
+              {addableVoices.map((voiceId) => (
+                <option key={voiceId} value={voiceId}>
+                  {voiceLabel(voiceId)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
         <div className="drum-levels">
           <label className="drum-slider">
             <span>Preview volume</span>
@@ -520,55 +607,62 @@ export function DrumEditor({
                 </span>
               ))}
             </div>
-            {DRUM_VOICES.map((voice) => (
-              <div className="drum-row" key={voice.id}>
-                <button
-                  type="button"
-                  className="drum-voice"
-                  onClick={() => auditionHit(voice.id)}
-                  title={`Play ${voice.label}`}
+            {visibleVoices.map((voiceId) => {
+              const label = voiceLabel(voiceId);
+              return (
+                <div
+                  className="drum-row"
+                  key={voiceId}
+                  style={{ '--voice-color': VOICE_COLORS[voiceId] } as CSSProperties}
                 >
-                  <span className="drum-voice-dot" aria-hidden="true" />
-                  <span>{voice.label}</span>
-                </button>
-                {Array.from({ length: steps }, (_, step) => {
-                  const cellVelocity = voices[voice.id]?.[step] ?? 0;
-                  const active = cellVelocity > 0;
-                  const key = cellKey(voice.id, step);
-                  const selected = selection.has(key);
-                  return (
-                    <button
-                      key={step}
-                      type="button"
-                      className={`drum-cell${active ? ' is-on' : ''}${
-                        step % 4 === 0 ? ' is-beat' : ''
-                      }${step > 0 && step % 16 === 0 ? ' is-bar' : ''}${
-                        selected ? ' is-selected' : ''
-                      }`}
-                      style={
-                        active
-                          ? ({ '--vel': clamp(cellVelocity, 0.02, 1).toFixed(2) } as CSSProperties)
-                          : undefined
-                      }
-                      aria-pressed={active}
-                      aria-label={`${voice.label} step ${step + 1}${
-                        active ? `, velocity ${Math.round(cellVelocity * 100)} percent` : ''
-                      }`}
-                      onPointerDown={(event) => startDrag(event, voice.id, step)}
-                      onPointerEnter={() => continueDrag(voice.id, step)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault();
-                          toggleCellByKey(voice.id, step);
+                  <button
+                    type="button"
+                    className="drum-voice"
+                    onClick={() => auditionHit(voiceId)}
+                    title={`Play ${label}`}
+                  >
+                    <span className="drum-voice-dot" aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                  {Array.from({ length: steps }, (_, step) => {
+                    const cellVelocity = voices[voiceId]?.[step] ?? 0;
+                    const active = cellVelocity > 0;
+                    const key = cellKey(voiceId, step);
+                    const selected = selection.has(key);
+                    return (
+                      <button
+                        key={step}
+                        type="button"
+                        className={`drum-cell${active ? ' is-on' : ''}${
+                          step % 4 === 0 ? ' is-beat' : ''
+                        }${step > 0 && step % 16 === 0 ? ' is-bar' : ''}${
+                          selected ? ' is-selected' : ''
+                        }`}
+                        style={
+                          active
+                            ? ({ '--vel': clamp(cellVelocity, 0.02, 1).toFixed(2) } as CSSProperties)
+                            : undefined
                         }
-                      }}
-                    >
-                      <span aria-hidden="true" />
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
+                        aria-pressed={active}
+                        aria-label={`${label} step ${step + 1}${
+                          active ? `, velocity ${Math.round(cellVelocity * 100)} percent` : ''
+                        }`}
+                        onPointerDown={(event) => startDrag(event, voiceId, step)}
+                        onPointerEnter={() => continueDrag(voiceId, step)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            toggleCellByKey(voiceId, step);
+                          }
+                        }}
+                      >
+                        <span aria-hidden="true" />
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })}
           </div>
         </div>
 

@@ -7148,6 +7148,7 @@ body {
 
 .drum-kits,
 .drum-patterns,
+.drum-voices,
 .drum-levels {
   display: flex;
   align-items: center;
@@ -7268,6 +7269,74 @@ body {
 .drum-pattern-remove:hover {
   border-color: rgba(212, 78, 56, 0.5);
   color: #ff9c8a;
+}
+
+.drum-voices {
+  gap: 8px 12px;
+}
+
+.drum-voice-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.drum-voice-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #1c1f24;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.drum-voice-chip .drum-voice-dot {
+  width: 6px;
+  height: 6px;
+}
+
+.drum-voice-chip-x {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+
+.drum-voice-chip-x:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffb193;
+}
+
+.drum-add-voice {
+  margin-left: auto;
+}
+
+.drum-add-voice select {
+  height: 28px;
+  max-width: 190px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: #1f2228;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 600;
+  outline: none;
+}
+
+.drum-add-voice select:disabled {
+  opacity: 0.5;
 }
 
 .drum-levels {

@@ -1,0 +1,46 @@
+Drum sample credits and licences
+===============================
+
+The drum samples in samples.bin come from free sample packs. Each hit was
+trimmed, mixed to mono, peak-normalised and re-encoded as a small MP3. Cymbals
+in the Classic Rock kit come from Big Rusty.
+
+CC0 1.0 / Public Domain
+------------------------
+- Acoustic kit (10 voices): Virtuosity Drums by Versilian Studios, performed by
+  Austin McMahon (CC0 1.0). One-shots from the Audizer "Virtuosity Jazz" pack.
+  https://versilian-studios.com/virtuosity-drums/
+- Jazz kit (13 voices): Swirly Drums by Karoryfer Samples (CC0 1.0), via the
+  Audizer "Swirly Brushes" pack. https://shop.karoryfer.com/pages/free-swirly-drums
+- Rock kit (12 voices): Big Rusty Drums by Karoryfer Samples (CC0 1.0), via the
+  Audizer "Big Rusty" pack. https://shop.karoryfer.com/pages/free-big-rusty-drums
+- Classic Rock kit (12 voices): Gogodze Phu Vol II by Karoryfer Samples
+  (CC0 1.0), via the Audizer "Gogodze Seventies" pack; cymbals from Big Rusty.
+  https://shop.karoryfer.com/pages/free-gogodze-phu-vol-ii
+- Indie kit (11 voices): Unruly Drums by Karoryfer Samples (CC0 1.0), via the
+  Audizer "Unruly" pack. https://shop.karoryfer.com/pages/free-unruly-drums
+- 808 kit (11 voices): The Roland TR-808 Sound Sample Set 1.0.0 by Michael
+  Fischer (Technopolis, 1994), via github.com/tidalcycles/sounds-tr808-fischer
+  (CC0 1.0).
+- Electric kit (7 voices): Roland CompuRythm CR-78 samples from the Oramics
+  "Sampled" collection (Public Domain). https://oramics.github.io/sampled/DM/CR-78/
+- Lo-fi kit (12 voices): LinnDrum LM-2 samples from the Oramics "Sampled"
+  collection (Public Domain). https://oramics.github.io/sampled/DM/LM-2/
+- 909 kit (10 voices): TR-909 Detroit samples from the Oramics "Sampled"
+  collection (free sample kit, public domain or similar licence).
+  https://oramics.github.io/sampled/DM/TR-909/Detroit/
+
+CC BY 4.0 - credit required
+---------------------------
+- Blues kit (11 voices) and Punk kit (11 voices): Drum samples provided by
+  DrumGizmo.org. DRS Kit by the DrumGizmo team (Lars Muldjord, Bent Bisballe
+  Nyeng) and Muldjord Kit by Lars Muldjord, via the Audizer "DRS Kit" and
+  "Muldjord Kit" packs. https://drumgizmo.org/
+  Licence: https://creativecommons.org/licenses/by/4.0/
+- Crocell kit (13 voices): CrocellKit 1.1 by DrumGizmo.org, sampled with the
+  kit of Danish metal band Crocell and engineered by Lars Muldjord; drumkit
+  setup and micing by JBOSound (jbosound.com) and Crocell (crocell.dk).
+  https://drumgizmo.org/wiki/doku.php?id=kits:crocellkit
+  Licence: https://creativecommons.org/licenses/by/4.0/
+  Each hit was mixed down from the kit's multi-channel WAV files, trimmed,
+  peak-normalised and re-encoded as a small mono MP3.

@@ -73,9 +73,36 @@ export type SongKey =
 
 export type TrackKind = 'audio' | 'drum';
 
-export type DrumVoiceId = 'kick' | 'snare' | 'clap' | 'closedHat' | 'openHat';
+export type DrumVoiceId =
+  | 'kick'
+  | 'snare'
+  | 'clap'
+  | 'closedHat'
+  | 'openHat'
+  | 'rimshot'
+  | 'highTom'
+  | 'midTom'
+  | 'floorTom'
+  | 'crash'
+  | 'ride'
+  | 'rideBell'
+  | 'splash'
+  | 'china'
+  | 'cowbell';
 
-export type DrumKitId = 'electric' | '808' | '909' | 'lofi' | 'acoustic';
+export type DrumKitId =
+  | 'electric'
+  | '808'
+  | '909'
+  | 'lofi'
+  | 'acoustic'
+  | 'jazz'
+  | 'blues'
+  | 'rock'
+  | 'classicRock'
+  | 'punk'
+  | 'indie'
+  | 'crocell';
 
 /** Pattern length in bars. Each bar has 16 sixteenth-note steps. */
 export type DrumBars = 1 | 2 | 4;
@@ -98,6 +125,8 @@ export type DrumPattern = {
   volume: number;
   /** Id of the active pattern that plays. */
   active: string;
+  /** Rows shown and played in the step grid. Voices can be added or removed. */
+  voiceIds: DrumVoiceId[];
   /** Pattern bank: A, B, C and more. */
   patterns: Record<string, DrumPatternSection>;
 };
