@@ -1,4 +1,12 @@
-import type { ActivePresetId, LibrarySong, MasterSettings, PresetId, TargetLufs, Track } from '../types';
+import type {
+  ActivePresetId,
+  LibrarySong,
+  MasterSettings,
+  PresetId,
+  SongKey,
+  TargetLufs,
+  Track,
+} from '../types';
 
 export const TARGETS: { value: TargetLufs; label: string; hint: string }[] = [
   { value: -14, label: 'Stream', hint: 'Streaming' },
@@ -59,6 +67,84 @@ export const PRESET_MAP: Record<PresetId, PresetDefinition> = PRESETS.reduce(
   },
   {} as Record<PresetId, PresetDefinition>,
 );
+
+export const SONG_KEY_GROUPS: { label: string; keys: Exclude<SongKey, ''>[] }[] = [
+  {
+    label: 'Major',
+    keys: [
+      'C major',
+      'Db major',
+      'D major',
+      'Eb major',
+      'E major',
+      'F major',
+      'F# major',
+      'G major',
+      'Ab major',
+      'A major',
+      'Bb major',
+      'B major',
+    ],
+  },
+  {
+    label: 'Minor',
+    keys: [
+      'C minor',
+      'C# minor',
+      'D minor',
+      'Eb minor',
+      'E minor',
+      'F minor',
+      'F# minor',
+      'G minor',
+      'G# minor',
+      'A minor',
+      'Bb minor',
+      'B minor',
+    ],
+  },
+];
+
+const SONG_KEYS = new Set<string>(SONG_KEY_GROUPS.flatMap((group) => group.keys));
+
+export function sanitizeSongKey(input: unknown): SongKey {
+  return typeof input === 'string' && SONG_KEYS.has(input) ? (input as SongKey) : '';
+}
+
+const KEY_PITCH_CLASS: Record<string, number> = {
+  C: 0,
+  'C#': 1,
+  Db: 1,
+  D: 2,
+  'D#': 3,
+  Eb: 3,
+  E: 4,
+  F: 5,
+  'F#': 6,
+  Gb: 6,
+  G: 7,
+  'G#': 8,
+  Ab: 8,
+  A: 9,
+  'A#': 10,
+  Bb: 10,
+  B: 11,
+};
+
+function keyPitchClass(key: SongKey): number | null {
+  if (!key) return null;
+  const root = key.split(' ')[0];
+  return root in KEY_PITCH_CLASS ? KEY_PITCH_CLASS[root] : null;
+}
+
+/** Shortest semitone move from one key root to another. Returns 0 if either key is unset. */
+export function songKeyTransposeSteps(from: SongKey, to: SongKey): number {
+  const start = keyPitchClass(from);
+  const end = keyPitchClass(to);
+  if (start === null || end === null) return 0;
+  const upward = ((end - start) % 12 + 12) % 12;
+  return upward > 6 ? upward - 12 : upward;
+}
 
 export const TRACK_COLORS = ['#F26B45', '#3FA08A', '#E0A93B', '#8B7BD8', '#DE6D93', '#5B96C9'];
 
@@ -147,6 +233,7 @@ export function nextSongName(songs: LibrarySong[]): string {
 export function summarizeSong(doc: {
   id?: unknown;
   title?: unknown;
+  key?: unknown;
   tracks?: unknown;
   updatedAt?: unknown;
 }): LibrarySong | null {
@@ -176,6 +263,7 @@ export function summarizeSong(doc: {
       typeof doc.title === 'string' && doc.title.trim()
         ? doc.title.trim().slice(0, 56)
         : 'Untitled session',
+    key: sanitizeSongKey(doc.key),
     trackCount,
     clipCount,
     duration,

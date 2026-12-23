@@ -33,6 +33,7 @@ import {
 } from './audio/drums';
 import { decodeAudioFile } from './audio/import';
 import { computePeaks } from './audio/peaks';
+import { transposeAudio } from './audio/transpose';
 import { downloadBlob, encodeWav } from './audio/wav';
 import { Arrangement, type SelectedClip } from './components/Arrangement';
 import { DeviceSelect } from './components/DeviceSelect';
@@ -46,6 +47,7 @@ import { Meter } from './components/Meter';
 import { mapDevices } from './lib/devices';
 import {
   PRESETS,
+  SONG_KEY_GROUPS,
   TARGETS,
   clamp,
   countClips,
@@ -67,8 +69,10 @@ import {
   nextTrackName,
   roundTo,
   sanitizeMaster,
+  sanitizeSongKey,
   sanitizeTarget,
   slugify,
+  songKeyTransposeSteps,
   sortSongs,
   summarizeSong,
 } from './lib/presets';
@@ -105,6 +109,7 @@ import type {
   PluginParamDef,
   PresetId,
   RecordedTake,
+  SongKey,
   TargetLufs,
   ToastAction,
   ToastMessage,
@@ -261,6 +266,7 @@ function placeClipStart(track: Track, preferred: number, duration: number): numb
 /** Content of the open song while it is being edited. */
 type SongDraftState = {
   title: string;
+  key: SongKey;
   tracks: Track[];
   armedTrackId: string | null;
   master: MasterSettings;
@@ -285,6 +291,7 @@ function makeSongDraft(id: string, state: SongDraftState): Omit<StoredSong, 'upd
     version: 3,
     id,
     title: validTitle(state.title),
+    key: sanitizeSongKey(state.key),
     tracks: state.tracks.map(stripTrack),
     armedTrackId: state.armedTrackId,
     master: state.master,
@@ -297,6 +304,7 @@ function makeSongDraft(id: string, state: SongDraftState): Omit<StoredSong, 'upd
 function songSignature(draft: Omit<StoredSong, 'updatedAt'>): string {
   return JSON.stringify({
     title: draft.title,
+    key: draft.key,
     tracks: draft.tracks,
     armedTrackId: draft.armedTrackId,
     master: draft.master,
@@ -437,6 +445,7 @@ export default function App() {
   const [library, setLibrary] = useState<LibrarySong[]>([]);
   const [openingSongId, setOpeningSongId] = useState<string | null>(null);
   const [title, setTitle] = useState('Untitled session');
+  const [songKey, setSongKey] = useState<SongKey>('');
   const [tracks, setTracks] = useState<Track[]>([]);
   const [master, setMaster] = useState<MasterSettings>(defaultMaster);
   const [masterInserts, setMasterInserts] = useState<PluginInstance[]>([]);
@@ -508,13 +517,14 @@ export default function App() {
   const lastSavedSigRef = useRef<Map<string, string>>(new Map());
   const docStateRef = useRef<SongDraftState>({
     title,
+    key: songKey,
     tracks,
     armedTrackId,
     master,
     masterInserts,
     target,
   });
-  docStateRef.current = { title, tracks, armedTrackId, master, masterInserts, target };
+  docStateRef.current = { title, key: songKey, tracks, armedTrackId, master, masterInserts, target };
 
   const applyTracks = useCallback((updater: (previous: Track[]) => Track[]) => {
     setTracks((previous) => {
@@ -671,11 +681,13 @@ export default function App() {
         restoredArmed = restoredTracks[0].id;
       }
       const nextTitle = validTitle(doc.title);
+      const nextKey = sanitizeSongKey(doc.key);
       const nextMaster = sanitizeMaster(doc.master);
       const nextInserts = sanitizeInserts(doc.masterInserts);
       const nextTarget = sanitizeTarget(doc.target);
       const restoredState: SongDraftState = {
         title: nextTitle,
+        key: nextKey,
         tracks: restoredTracks,
         armedTrackId: restoredArmed,
         master: nextMaster,
@@ -687,6 +699,7 @@ export default function App() {
       tracksRef.current = restoredTracks;
       setTracks(restoredTracks);
       setTitle(nextTitle);
+      setSongKey(nextKey);
       setMaster(nextMaster);
       setMasterInserts(nextInserts);
       setFxTarget(restoredTracks[0]?.id ?? 'master');
@@ -722,6 +735,7 @@ export default function App() {
     const nextMaster = defaultMaster();
     docStateRef.current = {
       title: 'Untitled session',
+      key: '',
       tracks: [first],
       armedTrackId: first.id,
       master: nextMaster,
@@ -731,6 +745,7 @@ export default function App() {
     tracksRef.current = [first];
     setTracks([first]);
     setTitle('Untitled session');
+    setSongKey('');
     setMaster(nextMaster);
     setMasterInserts([]);
     setFxTarget(first.id);
@@ -794,6 +809,7 @@ export default function App() {
         const id = makeId();
         const draft = makeSongDraft(id, {
           title: validTitle(legacyDoc.title),
+          key: sanitizeSongKey(legacyDoc.key),
           tracks: legacyTracks,
           armedTrackId: legacyArmed,
           master: sanitizeMaster(legacyDoc.master),
@@ -987,7 +1003,7 @@ export default function App() {
     }, 450);
 
     return () => window.clearTimeout(timer);
-  }, [hydrated, songId, title, tracks, armedTrackId, master, masterInserts, target, persistSong]);
+  }, [hydrated, songId, title, songKey, tracks, armedTrackId, master, masterInserts, target, persistSong]);
 
   // Remember the audio routing and the open song between visits.
   useEffect(() => {
@@ -1335,6 +1351,7 @@ export default function App() {
       const first = createDefaultTrack([]);
       const draft = makeSongDraft(id, {
         title: nextSongName(library),
+        key: '',
         tracks: [first],
         armedTrackId: first.id,
         master: defaultMaster(),
@@ -1775,6 +1792,54 @@ export default function App() {
     if (!tracksRef.current.some((track) => track.id === trackId)) return;
     setArmedTrackId(trackId);
     armedTrackIdRef.current = trackId;
+  };
+
+  const handleSongKeyChange = (nextKey: SongKey) => {
+    const safeNext = sanitizeSongKey(nextKey);
+    if (safeNext === songKey) return;
+    if (isRecording || autoBusy || exporting) return;
+
+    const steps = songKeyTransposeSteps(songKey, safeNext);
+    if (steps === 0) {
+      setSongKey(safeNext);
+      return;
+    }
+
+    const shifted = new Map<string, { audioId: string; data: Float32Array; peaks: number[] }>();
+    let clipCount = 0;
+    const nextTracks = tracksRef.current.map((track) => {
+      let changed = false;
+      const clips = track.clips.map((clip) => {
+        if (clip.drum || clip.data.length === 0) return clip;
+        let source = shifted.get(clip.audioId);
+        if (!source) {
+          const data = transposeAudio(clip.data, steps);
+          source = { audioId: makeId(), data, peaks: computePeaks(data) };
+          shifted.set(clip.audioId, source);
+        }
+        changed = true;
+        clipCount += 1;
+        return {
+          ...clip,
+          audioId: source.audioId,
+          data: source.data,
+          peaks: source.peaks,
+        };
+      });
+      return changed ? { ...track, clips } : track;
+    });
+
+    if (clipCount > 0) {
+      tracksRef.current = nextTracks;
+      setTracks(nextTracks);
+      const amount = Math.abs(steps);
+      const direction = steps > 0 ? 'up' : 'down';
+      notify(
+        `Transposed ${clipCount} ${clipCount === 1 ? 'clip' : 'clips'} ${direction} ${amount} ${amount === 1 ? 'semitone' : 'semitones'} to ${safeNext}.`,
+        'success',
+      );
+    }
+    setSongKey(safeNext);
   };
 
   const handleDuplicateTrack = (trackId: string) => {
@@ -2401,15 +2466,38 @@ export default function App() {
             spellCheck={false}
             aria-label="Session title"
           />
-          <div
-            className="project-meta"
-            aria-label={`${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}, ${clipCount} ${clipCount === 1 ? 'clip' : 'clips'}, ${formatDuration(duration)} long`}
-          >
-            <span>{tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}</span>
-            <span className="dot-sep" aria-hidden="true" />
-            <span>{clipCount} {clipCount === 1 ? 'clip' : 'clips'}</span>
-            <span className="dot-sep" aria-hidden="true" />
-            <span>{formatDuration(duration)}</span>
+          <div className="project-lower">
+            <div
+              className="project-meta"
+              aria-label={`${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}, ${clipCount} ${clipCount === 1 ? 'clip' : 'clips'}, ${formatDuration(duration)} long`}
+            >
+              <span>{tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}</span>
+              <span className="dot-sep" aria-hidden="true" />
+              <span>{clipCount} {clipCount === 1 ? 'clip' : 'clips'}</span>
+              <span className="dot-sep" aria-hidden="true" />
+              <span>{formatDuration(duration)}</span>
+            </div>
+            <label className="project-key">
+              <span>Key</span>
+              <select
+                value={songKey}
+                onChange={(event) => handleSongKeyChange(event.target.value as SongKey)}
+                disabled={isRecording || autoBusy || exporting}
+                aria-label="Song key"
+                title="Song key. Changing between keys transposes audio clips."
+              >
+                <option value="">Not set</option>
+                {SONG_KEY_GROUPS.map((group) => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.keys.map((key) => (
+                      <option key={key} value={key}>
+                        {key}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
           </div>
         </div>
 
