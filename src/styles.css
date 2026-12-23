@@ -284,6 +284,48 @@ button:disabled {
   color: var(--muted);
 }
 
+.project-lower {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.project-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.035em;
+}
+
+.project-key select {
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  outline: none;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.project-key select:hover {
+  border-color: var(--line-strong);
+}
+
+.project-key select:focus-visible {
+  border-color: var(--orange);
+  box-shadow: 0 0 0 2px rgba(242, 92, 51, 0.12);
+}
+
 .dot-sep {
   width: 3px;
   height: 3px;
@@ -5753,6 +5795,21 @@ body {
 .project-meta {
   font-size: 9px;
   color: var(--muted);
+}
+
+.project-key select {
+  border-color: var(--line);
+  background: #14161a;
+  color: var(--ink);
+}
+
+.project-key select:hover {
+  border-color: var(--line-strong);
+}
+
+.project-key select:focus-visible {
+  border-color: var(--orange);
+  box-shadow: 0 0 0 2px rgba(242, 107, 69, 0.18);
 }
 
 .save-state {

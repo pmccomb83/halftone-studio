@@ -2,6 +2,7 @@ import type {
   MasterSettings,
   PluginDefinition,
   PluginInstance,
+  SongKey,
   TargetLufs,
   TrackMeta,
 } from '../types';
@@ -21,6 +22,7 @@ export type StoredSong = {
   version: 3;
   id: string;
   title: string;
+  key: SongKey;
   tracks: TrackMeta[];
   armedTrackId: string | null;
   master: MasterSettings;
@@ -43,6 +45,7 @@ export type LoadedStoredSession = {
   id?: unknown;
   activeSongId?: unknown;
   title?: unknown;
+  key?: unknown;
   tracks?: unknown;
   armedTrackId?: unknown;
   master?: unknown;
