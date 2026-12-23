@@ -103,6 +103,7 @@ export function Library({ songs, loading, openingId, onOpenSong, onNewSong, onDe
             {songs.map((song) => {
               const confirming = confirmId === song.id;
               const opening = openingId === song.id;
+              const keyMeta = song.key ? `, ${song.key}` : '';
               return (
                 <li key={song.id} className={`song-card${opening ? ' is-opening' : ''}`}>
                   <span
@@ -117,13 +118,19 @@ export function Library({ songs, loading, openingId, onOpenSong, onNewSong, onDe
                     <h3 className="song-title">{song.title}</h3>
                     <div
                       className="song-meta"
-                      aria-label={`${plural(song.trackCount, 'track')}, ${plural(song.clipCount, 'clip')}, ${formatDuration(song.duration)} long, ${formatRelativeTime(song.updatedAt)}`}
+                      aria-label={`${plural(song.trackCount, 'track')}, ${plural(song.clipCount, 'clip')}, ${formatDuration(song.duration)} long${keyMeta}, ${formatRelativeTime(song.updatedAt)}`}
                     >
                       <span>{plural(song.trackCount, 'track')}</span>
                       <span className="dot-sep" aria-hidden="true" />
                       <span>{plural(song.clipCount, 'clip')}</span>
                       <span className="dot-sep" aria-hidden="true" />
                       <span>{formatDuration(song.duration)}</span>
+                      {song.key ? (
+                        <>
+                          <span className="dot-sep" aria-hidden="true" />
+                          <span>{song.key}</span>
+                        </>
+                      ) : null}
                       <span className="dot-sep" aria-hidden="true" />
                       <span className="song-edited">{formatRelativeTime(song.updatedAt)}</span>
                     </div>

@@ -259,6 +259,13 @@ function finishMix(mix: Float32Array, sampleRate: number, kit: DrumKitSpec): voi
   }
 }
 
+/** Read a tempo in BPM. Bad values fall back to the given default. */
+export function sanitizeTempo(input: unknown, fallback = DEFAULT_DRUM_BPM): number {
+  return typeof input === 'number' && Number.isFinite(input)
+    ? clamp(Math.round(input), DRUM_BPM_MIN, DRUM_BPM_MAX)
+    : fallback;
+}
+
 export function emptyDrumPattern(
   bpm = DEFAULT_DRUM_BPM,
   kit: DrumKitId = DEFAULT_DRUM_KIT,
@@ -268,7 +275,7 @@ export function emptyDrumPattern(
     voices[voice.id] = new Array<boolean>(DRUM_STEPS).fill(false);
   }
   return {
-    bpm: clamp(Math.round(bpm), DRUM_BPM_MIN, DRUM_BPM_MAX),
+    bpm: sanitizeTempo(bpm),
     steps: DRUM_STEPS,
     kit: sanitizeDrumKit(kit),
     voices,
@@ -292,10 +299,7 @@ export function defaultDrumPattern(
 export function sanitizeDrumPattern(input: unknown): DrumPattern | undefined {
   if (!input || typeof input !== 'object') return undefined;
   const raw = input as Record<string, unknown>;
-  const bpm =
-    typeof raw.bpm === 'number' && Number.isFinite(raw.bpm)
-      ? clamp(Math.round(raw.bpm), DRUM_BPM_MIN, DRUM_BPM_MAX)
-      : DEFAULT_DRUM_BPM;
+  const bpm = sanitizeTempo(raw.bpm);
   const pattern = emptyDrumPattern(bpm, sanitizeDrumKit(raw.kit));
   const rawVoices =
     raw.voices && typeof raw.voices === 'object'

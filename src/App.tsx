@@ -6,11 +6,14 @@ import {
   ChevronLeft,
   CloudCheck,
   Download,
+  FolderDown,
+  History,
   Info,
   LoaderCircle,
   LockKeyhole,
   Mic,
   RefreshCw,
+  Save,
   Smartphone,
   Sparkles,
   TriangleAlert,
@@ -22,18 +25,23 @@ import {
   autoMaster,
   exportBufferChannels,
   renderMasteredMix,
+  renderTrackStem,
   StudioEngine,
   syncPluginDefinitions,
 } from './audio/engine';
 import {
+  DEFAULT_DRUM_BPM,
   DRUM_SAMPLE_RATE,
   defaultDrumPattern,
   renderDrumPattern,
   sanitizeDrumPattern,
+  sanitizeTempo,
 } from './audio/drums';
 import { decodeAudioFile } from './audio/import';
 import { computePeaks } from './audio/peaks';
+import { transposeAudio } from './audio/transpose';
 import { downloadBlob, encodeWav } from './audio/wav';
+import { createZip, type ZipEntry } from './audio/zip';
 import { Arrangement, type SelectedClip } from './components/Arrangement';
 import { DeviceSelect } from './components/DeviceSelect';
 import { DrumEditor } from './components/DrumEditor';
@@ -42,10 +50,12 @@ import { FxRack } from './components/FxRack';
 import { Knob } from './components/Knob';
 import { Library } from './components/Library';
 import { TransportBar, type InputStatus } from './components/TransportBar';
+import { VersionHistory } from './components/VersionHistory';
 import { Meter } from './components/Meter';
 import { mapDevices } from './lib/devices';
 import {
   PRESETS,
+  SONG_KEY_GROUPS,
   TARGETS,
   clamp,
   countClips,
@@ -67,13 +77,14 @@ import {
   nextTrackName,
   roundTo,
   sanitizeMaster,
+  sanitizeSongKey,
   sanitizeTarget,
   slugify,
+  songKeyTransposeSteps,
   sortSongs,
   summarizeSong,
 } from './lib/presets';
 import {
-  deleteAudio,
   deleteLegacySession,
   deletePlugin,
   deleteSong,
@@ -84,10 +95,12 @@ import {
   savePlugin,
   saveSettings,
   saveSong,
+  saveVersion,
   type LibrarySettings,
   type LoadedStoredSession,
   type StoredAudio,
   type StoredSong,
+  type StoredVersion,
 } from './lib/storage';
 import type {
   AudioClip,
@@ -105,6 +118,7 @@ import type {
   PluginParamDef,
   PresetId,
   RecordedTake,
+  SongKey,
   TargetLufs,
   ToastAction,
   ToastMessage,
@@ -116,7 +130,9 @@ import type {
 const MAX_TITLE = 56;
 const ZERO_METRICS: MasterMetrics = { lufs: null, peak: null, before: null, analyzing: false };
 
-type SaveState = 'loading' | 'saving' | 'saved' | 'error';
+type SaveStatus = 'loading' | 'saving' | 'saved' | 'error';
+
+type LeaveChoice = 'save' | 'discard' | 'cancel';
 
 type FinishedTake = {
   trackId: string;
@@ -244,6 +260,51 @@ function stripTrack(track: Track): TrackMeta {
   };
 }
 
+/** Use the saved song tempo, or the tempo of the first drum clip in older songs. */
+function inferSongTempo(doc: LoadedStoredSession, tracks: Track[]): number {
+  if (isFiniteNumber(doc.tempo)) return sanitizeTempo(doc.tempo);
+  for (const track of tracks) {
+    for (const clip of track.clips) {
+      if (clip.drum) return sanitizeTempo(clip.drum.bpm);
+    }
+  }
+  return DEFAULT_DRUM_BPM;
+}
+
+/**
+ * Make every drum clip follow a song tempo. Each clip is rendered again at the
+ * new tempo, and its start time scales so it stays on the same musical beat.
+ */
+function retimeDrumTracks(tracks: Track[], nextTempo: number): { tracks: Track[]; changed: boolean } {
+  const target = sanitizeTempo(nextTempo);
+  let changed = false;
+  const next = tracks.map((track) => {
+    let trackChanged = false;
+    const clips = track.clips.map((clip) => {
+      if (!clip.drum) return clip;
+      const clipTempo = sanitizeTempo(clip.drum.bpm);
+      if (clipTempo === target) return clip;
+      const pattern: DrumPattern = { ...clip.drum, bpm: target };
+      const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
+      trackChanged = true;
+      changed = true;
+      return {
+        ...clip,
+        audioId: makeId(),
+        start: roundTo(clip.start * (clipTempo / target), 3),
+        offset: 0,
+        duration: rendered.duration,
+        sampleRate: DRUM_SAMPLE_RATE,
+        drum: pattern,
+        data: rendered.data,
+        peaks: rendered.peaks,
+      };
+    });
+    return trackChanged ? { ...track, clips } : track;
+  });
+  return { tracks: changed ? next : tracks, changed };
+}
+
 function overlapsClip(track: Track, start: number, duration: number): boolean {
   return track.clips.some(
     (clip) => start < clip.start + clip.duration - 0.01 && start + duration > clip.start + 0.01,
@@ -261,8 +322,10 @@ function placeClipStart(track: Track, preferred: number, duration: number): numb
 /** Content of the open song while it is being edited. */
 type SongDraftState = {
   title: string;
+  key: SongKey;
   tracks: Track[];
   armedTrackId: string | null;
+  tempo: number;
   master: MasterSettings;
   masterInserts: PluginInstance[];
   target: TargetLufs;
@@ -280,25 +343,51 @@ function pickArmedTrack(tracks: Track[], rawArmed: unknown): string | null {
   return tracks[0]?.id ?? null;
 }
 
-function makeSongDraft(id: string, state: SongDraftState): Omit<StoredSong, 'updatedAt'> {
+type SongDraft = Omit<StoredSong, 'updatedAt' | 'revision'>;
+
+function makeSongDraft(id: string, state: SongDraftState): SongDraft {
   return {
     version: 3,
     id,
     title: validTitle(state.title),
+    key: sanitizeSongKey(state.key),
     tracks: state.tracks.map(stripTrack),
     armedTrackId: state.armedTrackId,
+    tempo: state.tempo,
     master: state.master,
     masterInserts: state.masterInserts,
     target: state.target,
   };
 }
 
-/** Compare only the saved content, so unchanged songs keep their edit time. */
-function songSignature(draft: Omit<StoredSong, 'updatedAt'>): string {
+/** Last saved version number of a stored song. Older songs start at zero. */
+function storedRevision(doc: { revision?: unknown }): number {
+  return isFiniteNumber(doc.revision) && doc.revision > 0 ? Math.floor(doc.revision) : 0;
+}
+
+/** Blank Studio content for a new or cleared song. */
+function blankSongState(title = 'Untitled session'): SongDraftState {
+  const first = createDefaultTrack([]);
+  return {
+    title,
+    key: '',
+    tracks: [first],
+    armedTrackId: first.id,
+    tempo: DEFAULT_DRUM_BPM,
+    master: defaultMaster(),
+    masterInserts: [],
+    target: -14,
+  };
+}
+
+/** Compare only the content, so the app knows when there are unsaved changes. */
+function songSignature(draft: SongDraft): string {
   return JSON.stringify({
     title: draft.title,
+    key: draft.key,
     tracks: draft.tracks,
     armedTrackId: draft.armedTrackId,
+    tempo: draft.tempo,
     master: draft.master,
     masterInserts: draft.masterInserts,
     target: draft.target,
@@ -437,7 +526,9 @@ export default function App() {
   const [library, setLibrary] = useState<LibrarySong[]>([]);
   const [openingSongId, setOpeningSongId] = useState<string | null>(null);
   const [title, setTitle] = useState('Untitled session');
+  const [songKey, setSongKey] = useState<SongKey>('');
   const [tracks, setTracks] = useState<Track[]>([]);
+  const [tempo, setTempo] = useState(DEFAULT_DRUM_BPM);
   const [master, setMaster] = useState<MasterSettings>(defaultMaster);
   const [masterInserts, setMasterInserts] = useState<PluginInstance[]>([]);
   const [plugins, setPlugins] = useState<PluginDefinition[]>([]);
@@ -463,6 +554,7 @@ export default function App() {
   );
   const [loopRange, setLoopRange] = useState<LoopRange | null>(null);
   const [loopEnabled, setLoopEnabled] = useState(false);
+  const [metronomeOn, setMetronomeOn] = useState(true);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -481,18 +573,25 @@ export default function App() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [offlineReady, setOfflineReady] = useState(false);
-  const [saveState, setSaveState] = useState<SaveState>('loading');
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
+  const [baseline, setBaseline] = useState<{ sig: string; revision: number }>({
+    sig: '',
+    revision: 0,
+  });
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
+  const [leavePrompt, setLeavePrompt] = useState(false);
 
   const inputBusyRef = useRef(false);
   const initialInputIdRef = useRef('');
   const initialOutputIdRef = useRef('default');
   const audioSavedIdsRef = useRef<Set<string>>(new Set());
-  const audioQueueRef = useRef<Promise<void>>(Promise.resolve());
   const analysisSeqRef = useRef(0);
   const toastCounterRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
   const monitorHintShownRef = useRef(false);
   const tracksRef = useRef<Track[]>([]);
+  const tempoRef = useRef(DEFAULT_DRUM_BPM);
   const armedTrackIdRef = useRef<string | null>(null);
   const selectedClipRef = useRef<SelectedClip>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -505,16 +604,32 @@ export default function App() {
   const inputEndedHandlerRef = useRef<() => Promise<void>>(async () => undefined);
   const songIdRef = useRef<string | null>(null);
   const busySwitchRef = useRef(false);
-  const lastSavedSigRef = useRef<Map<string, string>>(new Map());
+  const baselineRef = useRef(baseline);
+  baselineRef.current = baseline;
+  const savingRef = useRef(false);
+  const pendingSongIdRef = useRef<string | null>(null);
+  const leaveResolverRef = useRef<((choice: LeaveChoice) => void) | null>(null);
+  const saveActionRef = useRef<() => void>(() => undefined);
   const docStateRef = useRef<SongDraftState>({
     title,
+    key: songKey,
     tracks,
     armedTrackId,
+    tempo,
     master,
     masterInserts,
     target,
   });
-  docStateRef.current = { title, tracks, armedTrackId, master, masterInserts, target };
+  docStateRef.current = {
+    title,
+    key: songKey,
+    tracks,
+    armedTrackId,
+    tempo,
+    master,
+    masterInserts,
+    target,
+  };
 
   const applyTracks = useCallback((updater: (previous: Track[]) => Track[]) => {
     setTracks((previous) => {
@@ -642,25 +757,92 @@ export default function App() {
     [engine, notify, refreshDevices],
   );
 
-  // Write one song to IndexedDB. Unchanged content is skipped.
-  const persistSong = useCallback(async (id: string): Promise<void> => {
-    const draft = makeSongDraft(id, docStateRef.current);
-    const signature = songSignature(draft);
-    if (lastSavedSigRef.current.get(id) === signature) return;
-    const doc: StoredSong = { ...draft, updatedAt: Date.now() };
-    await saveSong(doc);
-    lastSavedSigRef.current.set(id, signature);
-    const summary = summarizeSong(doc);
-    if (summary) {
-      setLibrary((previous) =>
-        sortSongs([summary, ...previous.filter((song) => song.id !== summary.id)]),
-      );
+  // Signature of the live Studio content, used to find unsaved changes.
+  const currentDraftSignature = useCallback(
+    () => songSignature(makeSongDraft(songIdRef.current ?? 'draft', docStateRef.current)),
+    [],
+  );
+
+  const isDirtyNow = useCallback(
+    () => currentDraftSignature() !== baselineRef.current.sig,
+    [currentDraftSignature],
+  );
+
+  // Save the open song only when the user asks. Each save adds a version snapshot.
+  const handleSave = useCallback(async (): Promise<boolean> => {
+    if (savingRef.current) return false;
+    const state = docStateRef.current;
+    const signature = currentDraftSignature();
+    if (songIdRef.current && signature === baselineRef.current.sig) {
+      setSaveStatus('saved');
+      return true;
     }
-  }, []);
+    savingRef.current = true;
+    setSaveStatus('saving');
+    const existingId = songIdRef.current;
+    try {
+      const id = existingId ?? (pendingSongIdRef.current ??= makeId());
+      const draft = makeSongDraft(id, state);
+
+      // Store the audio of new clips first. Old audio stays so older versions can be restored.
+      const needed = new Map<string, { data: Float32Array; sampleRate: number }>();
+      for (const track of state.tracks) {
+        for (const clip of track.clips) {
+          if (!needed.has(clip.audioId)) {
+            needed.set(clip.audioId, { data: clip.data, sampleRate: clip.sampleRate });
+          }
+        }
+      }
+      const writtenAudio: string[] = [];
+      for (const [audioId, audio] of needed) {
+        if (audioSavedIdsRef.current.has(audioId)) continue;
+        await saveAudio(audioId, id, audio.data, audio.sampleRate);
+        writtenAudio.push(audioId);
+      }
+
+      const revision = (existingId ? baselineRef.current.revision : 0) + 1;
+      const savedAt = Date.now();
+      const doc: StoredSong = { ...draft, revision, updatedAt: savedAt };
+      await saveSong(doc);
+      await saveVersion({ id: `${id}:${revision}`, songId: id, revision, savedAt, doc });
+
+      for (const audioId of writtenAudio) audioSavedIdsRef.current.add(audioId);
+      if (!existingId) {
+        pendingSongIdRef.current = null;
+        songIdRef.current = id;
+        setSongId(id);
+      }
+      baselineRef.current = { sig: signature, revision };
+      setBaseline({ sig: signature, revision });
+      setSaveStatus('saved');
+      setHistoryRefresh((value) => value + 1);
+      const summary = summarizeSong(doc);
+      if (summary) {
+        setLibrary((previous) =>
+          sortSongs([summary, ...previous.filter((song) => song.id !== summary.id)]),
+        );
+      }
+      notify(`Saved “${doc.title}” as version ${revision}.`, 'success');
+      return true;
+    } catch (error) {
+      console.warn('Could not save the song.', error);
+      setSaveStatus('error');
+      notify(errorText(error, 'Could not save the song.'), 'error');
+      return false;
+    } finally {
+      savingRef.current = false;
+    }
+  }, [currentDraftSignature, notify]);
 
   // Load a song document into the Studio and make it the open song.
+  // keepBaseline is for version restore: the saved baseline stays on the latest save.
   const applyLoadedSong = useCallback(
-    (id: string, doc: LoadedStoredSession, audioRecords: Map<string, StoredAudio>) => {
+    (
+      id: string,
+      doc: LoadedStoredSession,
+      audioRecords: Map<string, StoredAudio>,
+      options: { keepBaseline?: boolean } = {},
+    ) => {
       let restoredTracks = restoreTracksFromSession(doc, audioRecords);
       let restoredArmed = pickArmedTrack(restoredTracks, doc.armedTrackId);
       if (restoredTracks.length === 0) {
@@ -671,13 +853,18 @@ export default function App() {
         restoredArmed = restoredTracks[0].id;
       }
       const nextTitle = validTitle(doc.title);
+      const nextTempo = inferSongTempo(doc, restoredTracks);
+      restoredTracks = retimeDrumTracks(restoredTracks, nextTempo).tracks;
+      const nextKey = sanitizeSongKey(doc.key);
       const nextMaster = sanitizeMaster(doc.master);
       const nextInserts = sanitizeInserts(doc.masterInserts);
       const nextTarget = sanitizeTarget(doc.target);
       const restoredState: SongDraftState = {
         title: nextTitle,
+        key: nextKey,
         tracks: restoredTracks,
         armedTrackId: restoredArmed,
+        tempo: nextTempo,
         master: nextMaster,
         masterInserts: nextInserts,
         target: nextTarget,
@@ -687,6 +874,9 @@ export default function App() {
       tracksRef.current = restoredTracks;
       setTracks(restoredTracks);
       setTitle(nextTitle);
+      tempoRef.current = nextTempo;
+      setTempo(nextTempo);
+      setSongKey(nextKey);
       setMaster(nextMaster);
       setMasterInserts(nextInserts);
       setFxTarget(restoredTracks[0]?.id ?? 'master');
@@ -700,7 +890,13 @@ export default function App() {
       setLoopRange(null);
       setLoopEnabled(false);
       audioSavedIdsRef.current = new Set(audioRecords.keys());
-      lastSavedSigRef.current.set(id, songSignature(makeSongDraft(id, restoredState)));
+      if (!options.keepBaseline) {
+        const sig = songSignature(makeSongDraft(id, restoredState));
+        const revision = storedRevision(doc);
+        baselineRef.current = { sig, revision };
+        setBaseline({ sig, revision });
+        pendingSongIdRef.current = null;
+      }
       docStateRef.current = restoredState;
       songIdRef.current = id;
       setSongId(id);
@@ -715,46 +911,53 @@ export default function App() {
     [engine],
   );
 
+  // Put blank, unsaved content in the Studio. The song enters the library only on Save.
+  const applyBlankDraft = useCallback(
+    (nextTitle: string) => {
+      engine.stopPlayback();
+      const blank = blankSongState(nextTitle);
+      docStateRef.current = blank;
+      tracksRef.current = blank.tracks;
+      setTracks(blank.tracks);
+      setTitle(blank.title);
+      setSongKey(blank.key);
+      tempoRef.current = blank.tempo;
+      setTempo(blank.tempo);
+      setMaster(blank.master);
+      setMasterInserts(blank.masterInserts);
+      setFxTarget(blank.tracks[0]?.id ?? 'master');
+      setTarget(blank.target);
+      engine.setMasterSettings(blank.master);
+      setArmedTrackId(blank.armedTrackId);
+      armedTrackIdRef.current = blank.armedTrackId;
+      selectedClipRef.current = null;
+      setSelectedClip(null);
+      setDrumEditor(null);
+      setLoopRange(null);
+      setLoopEnabled(false);
+      audioSavedIdsRef.current = new Set();
+      songIdRef.current = null;
+      setSongId(null);
+      pendingSongIdRef.current = null;
+      const sig = songSignature(makeSongDraft('draft', blank));
+      baselineRef.current = { sig, revision: 0 };
+      setBaseline({ sig, revision: 0 });
+      setPosition(0);
+      setRecordStartOffset(0);
+      setRecordingElapsed(0);
+      setIsPlaying(false);
+      setIsRecording(false);
+      isRecordingRef.current = false;
+      setMetrics(ZERO_METRICS);
+      setSaveStatus('saved');
+    },
+    [engine],
+  );
+
   // Clear the Studio when the open song is deleted. Nothing is saved until a new song is made.
   const resetStudioDraft = useCallback(() => {
-    engine.stopPlayback();
-    const first = createDefaultTrack([]);
-    const nextMaster = defaultMaster();
-    docStateRef.current = {
-      title: 'Untitled session',
-      tracks: [first],
-      armedTrackId: first.id,
-      master: nextMaster,
-      masterInserts: [],
-      target: -14,
-    };
-    tracksRef.current = [first];
-    setTracks([first]);
-    setTitle('Untitled session');
-    setMaster(nextMaster);
-    setMasterInserts([]);
-    setFxTarget(first.id);
-    setTarget(-14);
-    engine.setMasterSettings(nextMaster);
-    setArmedTrackId(first.id);
-    armedTrackIdRef.current = first.id;
-    selectedClipRef.current = null;
-    setSelectedClip(null);
-    setDrumEditor(null);
-    setLoopRange(null);
-    setLoopEnabled(false);
-    audioSavedIdsRef.current = new Set();
-    songIdRef.current = null;
-    setSongId(null);
-    setPosition(0);
-    setRecordStartOffset(0);
-    setRecordingElapsed(0);
-    setIsPlaying(false);
-    setIsRecording(false);
-    isRecordingRef.current = false;
-    setMetrics(ZERO_METRICS);
-    setSaveState('saved');
-  }, [engine]);
+    applyBlankDraft('Untitled session');
+  }, [applyBlankDraft]);
 
   // Restore the song library and the last opened song from IndexedDB.
   useEffect(() => {
@@ -792,10 +995,14 @@ export default function App() {
           legacyArmed = first.id;
         }
         const id = makeId();
+        const legacyTempo = inferSongTempo(legacyDoc, legacyTracks);
+        legacyTracks = retimeDrumTracks(legacyTracks, legacyTempo).tracks;
         const draft = makeSongDraft(id, {
           title: validTitle(legacyDoc.title),
+          key: sanitizeSongKey(legacyDoc.key),
           tracks: legacyTracks,
           armedTrackId: legacyArmed,
+          tempo: legacyTempo,
           master: sanitizeMaster(legacyDoc.master),
           masterInserts: sanitizeInserts(legacyDoc.masterInserts),
           target: sanitizeTarget(legacyDoc.target),
@@ -860,22 +1067,17 @@ export default function App() {
         applyLoadedSong(loadedSong.id, loadedSong.doc, loadedSong.audio);
       } else {
         // No open song yet: keep a blank draft in memory until a song is opened or created.
-        const first = createDefaultTrack([]);
-        tracksRef.current = [first];
-        setTracks([first]);
-        setArmedTrackId(first.id);
-        armedTrackIdRef.current = first.id;
-        setFxTarget(first.id);
+        applyBlankDraft('Untitled session');
       }
 
-      setSaveState('saved');
+      setSaveStatus('saved');
       setHydrated(true);
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [engine, applyLoadedSong]);
+  }, [engine, applyLoadedSong, applyBlankDraft]);
 
   // After restore: list devices and open the input automatically if access was granted before.
   useEffect(() => {
@@ -961,6 +1163,10 @@ export default function App() {
     engine.setLoop(loopEnabled ? loopRange : null);
   }, [engine, loopRange, loopEnabled]);
 
+  useEffect(() => {
+    engine.setMetronome(metronomeOn, tempo);
+  }, [engine, metronomeOn, tempo]);
+
   useEffect(
     () => () => {
       engine.dispose();
@@ -968,26 +1174,46 @@ export default function App() {
     [engine],
   );
 
-  // Save the open song (debounced) whenever its content changes.
-  useEffect(() => {
-    if (!hydrated) return;
-    if (!songId) {
-      setSaveState('saved');
-      return;
-    }
-    setSaveState('saving');
-    const id = songId;
-    const timer = window.setTimeout(() => {
-      persistSong(id)
-        .then(() => setSaveState('saved'))
-        .catch((error) => {
-          console.warn('Could not save the song.', error);
-          setSaveState('error');
-        });
-    }, 450);
+  // There is no auto save. Warn before the tab closes with unsaved changes.
+  const dirty = useMemo(
+    () =>
+      hydrated &&
+      songSignature(
+        makeSongDraft(songId ?? 'draft', {
+          title,
+          key: songKey,
+          tracks,
+          armedTrackId,
+          tempo,
+          master,
+          masterInserts,
+          target,
+        }),
+      ) !== baseline.sig,
+    [
+      hydrated,
+      songId,
+      title,
+      songKey,
+      tracks,
+      armedTrackId,
+      tempo,
+      master,
+      masterInserts,
+      target,
+      baseline.sig,
+    ],
+  );
 
-    return () => window.clearTimeout(timer);
-  }, [hydrated, songId, title, tracks, armedTrackId, master, masterInserts, target, persistSong]);
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
 
   // Remember the audio routing and the open song between visits.
   useEffect(() => {
@@ -1002,42 +1228,6 @@ export default function App() {
     }, 300);
     return () => window.clearTimeout(timer);
   }, [hydrated, songId, selectedInputId, selectedOutputId, inputGainDb]);
-
-  // Save or delete clip audio in IndexedDB, one operation at a time. Clips that
-  // share an audioId (duplicate, split) share one stored record.
-  useEffect(() => {
-    if (!hydrated || !songId) return;
-    const ownerId = songId;
-    const needed = new Map<string, { data: Float32Array; sampleRate: number }>();
-    for (const track of tracks) {
-      for (const clip of track.clips) {
-        if (!needed.has(clip.audioId)) {
-          needed.set(clip.audioId, { data: clip.data, sampleRate: clip.sampleRate });
-        }
-      }
-    }
-    const saved = audioSavedIdsRef.current;
-    const toSave = Array.from(needed.entries()).filter(([id]) => !saved.has(id));
-    const toDelete = Array.from(saved).filter((id) => !needed.has(id));
-    if (toSave.length === 0 && toDelete.length === 0) return;
-
-    for (const [id] of toSave) saved.add(id);
-    for (const id of toDelete) saved.delete(id);
-
-    audioQueueRef.current = audioQueueRef.current
-      .catch(() => undefined)
-      .then(async () => {
-        for (const [id, audio] of toSave) await saveAudio(id, ownerId, audio.data, audio.sampleRate);
-        for (const id of toDelete) await deleteAudio(id);
-      })
-      .catch((error) => {
-        console.warn('Could not store clip audio.', error);
-        for (const [id] of toSave) {
-          if (needed.has(id)) saved.delete(id);
-        }
-        setSaveState('error');
-      });
-  }, [tracks, hydrated, songId]);
 
   // Measure loudness and peak after the mix or the master settles.
   useEffect(() => {
@@ -1105,6 +1295,7 @@ export default function App() {
         track.id === updatedTrack.id ? updatedTrack : track,
       );
       tracksRef.current = nextTracks;
+      docStateRef.current = { ...docStateRef.current, tracks: nextTracks, armedTrackId: updatedTrack.id };
       setTracks(nextTracks);
       setArmedTrackId(updatedTrack.id);
       armedTrackIdRef.current = updatedTrack.id;
@@ -1150,6 +1341,7 @@ export default function App() {
         targetTrack = createDefaultTrack(existing);
         const nextTracks = [...existing, targetTrack];
         tracksRef.current = nextTracks;
+        docStateRef.current = { ...docStateRef.current, tracks: nextTracks, armedTrackId: targetTrack.id };
         setTracks(nextTracks);
         setArmedTrackId(targetTrack.id);
         armedTrackIdRef.current = targetTrack.id;
@@ -1278,6 +1470,7 @@ export default function App() {
       ? drumEditorTrack.clips.find((clip) => clip.id === drumEditor.clipId) ?? null
       : null;
   const closeDrumEditor = useCallback(() => setDrumEditor(null), []);
+  const closeHistory = useCallback(() => setHistoryOpen(false), []);
   const recordingEnd = recordStartOffset + recordingElapsed;
   const visibleDuration = useMemo(() => {
     const contentEnd = Math.max(duration, isRecording ? recordingEnd : 0);
@@ -1321,6 +1514,67 @@ export default function App() {
     setPosition(0);
   };
 
+  const answerLeavePrompt = useCallback((choice: LeaveChoice) => {
+    setLeavePrompt(false);
+    const resolve = leaveResolverRef.current;
+    leaveResolverRef.current = null;
+    resolve?.(choice);
+  }, []);
+
+  // Ask what to do with unsaved changes before the Studio is left or replaced.
+  const confirmLeave = useCallback(async (): Promise<boolean> => {
+    if (!isDirtyNow()) return true;
+    const choice = await new Promise<LeaveChoice>((resolve) => {
+      leaveResolverRef.current = resolve;
+      setLeavePrompt(true);
+    });
+    if (choice === 'cancel') return false;
+    if (choice === 'save') return handleSave();
+    return true;
+  }, [handleSave, isDirtyNow]);
+
+  // Drop unsaved edits and put the last saved song back into the Studio.
+  const discardUnsavedChanges = useCallback(async () => {
+    const id = songIdRef.current;
+    if (!id) {
+      applyBlankDraft('Untitled session');
+      return;
+    }
+    const loaded = await loadSong(id);
+    if (loaded.session && (loaded.session.version === 3 || loaded.session.version === 2)) {
+      applyLoadedSong(id, loaded.session, loaded.audio);
+      setSaveStatus('saved');
+    } else {
+      applyBlankDraft('Untitled session');
+    }
+  }, [applyBlankDraft, applyLoadedSong]);
+
+  // Load a saved version into the Studio. It stays unsaved until the user presses Save.
+  const handleRestoreVersion = async (version: StoredVersion) => {
+    const id = songIdRef.current;
+    if (!id || busySwitchRef.current || savingRef.current) return;
+    if (isRecordingRef.current) {
+      notify('Stop recording before you restore a version.', 'default');
+      return;
+    }
+    busySwitchRef.current = true;
+    try {
+      const loaded = await loadSong(id);
+      if (!loaded.session || (loaded.session.version !== 3 && loaded.session.version !== 2)) {
+        notify('Could not find the song audio for this version.', 'error');
+        return;
+      }
+      applyLoadedSong(id, version.doc, loaded.audio, { keepBaseline: true });
+      setSaveStatus('saved');
+      setHistoryOpen(false);
+      notify(`Version ${version.revision} loaded into the Studio. Press Save to keep it.`, 'success');
+    } catch (error) {
+      notify(errorText(error, 'Could not restore that version.'), 'error');
+    } finally {
+      busySwitchRef.current = false;
+    }
+  };
+
   const handleNewSong = async () => {
     if (busySwitchRef.current) return;
     if (isRecordingRef.current) {
@@ -1330,30 +1584,9 @@ export default function App() {
     busySwitchRef.current = true;
     setOpeningSongId('new');
     try {
-      if (songIdRef.current) await persistSong(songIdRef.current);
-      const id = makeId();
-      const first = createDefaultTrack([]);
-      const draft = makeSongDraft(id, {
-        title: nextSongName(library),
-        tracks: [first],
-        armedTrackId: first.id,
-        master: defaultMaster(),
-        masterInserts: [],
-        target: -14,
-      });
-      const doc: StoredSong = { ...draft, updatedAt: Date.now() };
-      await saveSong(doc);
-      const summary = summarizeSong(doc);
-      if (summary) {
-        setLibrary((previous) =>
-          sortSongs([summary, ...previous.filter((song) => song.id !== summary.id)]),
-        );
-      }
-      applyLoadedSong(id, doc, new Map());
-      setSaveState('saved');
+      if (!(await confirmLeave())) return;
+      applyBlankDraft(nextSongName(library));
       setView('studio');
-    } catch (error) {
-      notify(errorText(error, 'Could not create a new song.'), 'error');
     } finally {
       busySwitchRef.current = false;
       setOpeningSongId(null);
@@ -1368,19 +1601,18 @@ export default function App() {
     }
     busySwitchRef.current = true;
     setOpeningSongId(targetId);
-    engine.stopPlayback();
-    setIsPlaying(false);
     try {
-      if (songIdRef.current) await persistSong(songIdRef.current);
+      if (!(await confirmLeave())) return;
+      engine.stopPlayback();
+      setIsPlaying(false);
       const loaded = await loadSong(targetId);
       if (!loaded.session || (loaded.session.version !== 3 && loaded.session.version !== 2)) {
-        lastSavedSigRef.current.delete(targetId);
         setLibrary((previous) => previous.filter((song) => song.id !== targetId));
         notify('That song could not be found on this device.', 'error');
         return;
       }
       applyLoadedSong(targetId, loaded.session, loaded.audio);
-      setSaveState('saved');
+      setSaveStatus('saved');
       setView('studio');
     } catch (error) {
       notify(errorText(error, 'Could not open that song.'), 'error');
@@ -1392,6 +1624,7 @@ export default function App() {
 
   const handleGoLibrary = async () => {
     if (busySwitchRef.current) return;
+    if (savingRef.current) return;
     busySwitchRef.current = true;
     try {
       if (isRecordingRef.current) {
@@ -1399,6 +1632,11 @@ export default function App() {
         const done = await finishRecording();
         setTransportBusy(false);
         if (done) notify(describeAddedClip(done), 'success');
+      }
+      if (!(await confirmLeave())) return;
+      if (isDirtyNow()) {
+        // The user chose to discard: reload the last save, or clear a new draft.
+        await discardUnsavedChanges();
       }
       if (engine.isPlaying()) {
         engine.stopPlayback();
@@ -1409,15 +1647,9 @@ export default function App() {
       selectedClipRef.current = null;
       setSelectedClip(null);
       setDrumEditor(null);
-      if (songIdRef.current) {
-        setSaveState('saving');
-        await persistSong(songIdRef.current);
-        setSaveState('saved');
-      }
       setView('library');
     } catch (error) {
-      setSaveState('error');
-      notify(errorText(error, 'Could not save the song before you left the Studio.'), 'error');
+      notify(errorText(error, 'Could not open the song library.'), 'error');
     } finally {
       busySwitchRef.current = false;
     }
@@ -1427,10 +1659,7 @@ export default function App() {
     if (busySwitchRef.current) return;
     busySwitchRef.current = true;
     try {
-      // Wait for queued audio writes so none can land after the song is removed.
-      await audioQueueRef.current.catch(() => undefined);
       await deleteSong(id);
-      lastSavedSigRef.current.delete(id);
       setLibrary((previous) => previous.filter((song) => song.id !== id));
       if (songIdRef.current === id) resetStudioDraft();
       notify('Song deleted.');
@@ -1703,15 +1932,52 @@ export default function App() {
     setDrumEditor({ trackId: track.id, clipId: clip ? clip.id : null });
   };
 
+  const handleTempoChange = (value: number) => {
+    if (isRecording || transportBusy || autoBusy || exporting) return;
+    const next = sanitizeTempo(value);
+    const previous = tempoRef.current;
+    if (next === previous) return;
+    const result = retimeDrumTracks(tracksRef.current, next);
+    tempoRef.current = next;
+    setTempo(next);
+    if (!result.changed) return;
+
+    tracksRef.current = result.tracks;
+    setTracks(result.tracks);
+    const ratio = previous / next;
+    if (loopRange) {
+      setLoopRange({
+        start: roundTo(loopRange.start * ratio, 3),
+        end: roundTo(loopRange.end * ratio, 3),
+      });
+    }
+    if (!engine.isPlaying()) {
+      const nextPosition = roundTo(engine.getPosition() * ratio, 3);
+      engine.setPosition(nextPosition);
+      setPosition(nextPosition);
+    }
+  };
+
   const handleApplyDrum = (pattern: DrumPattern) => {
     if (!drumEditor) return;
+    const nextTempo = sanitizeTempo(pattern.bpm);
     const previous = tracksRef.current;
-    const track = previous.find((item) => item.id === drumEditor.trackId);
+    const baseTracks = retimeDrumTracks(previous, nextTempo).tracks;
+    if (nextTempo !== tempoRef.current) {
+      tempoRef.current = nextTempo;
+      setTempo(nextTempo);
+    }
+    const nextPattern: DrumPattern = { ...pattern, bpm: nextTempo };
+    const track = baseTracks.find((item) => item.id === drumEditor.trackId);
     if (!track) {
+      if (baseTracks !== previous) {
+        tracksRef.current = baseTracks;
+        setTracks(baseTracks);
+      }
       setDrumEditor(null);
       return;
     }
-    const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
+    const rendered = renderDrumPattern(nextPattern, DRUM_SAMPLE_RATE);
     setArmedTrackId(track.id);
     armedTrackIdRef.current = track.id;
 
@@ -1726,11 +1992,11 @@ export default function App() {
         audioId: makeId(),
         offset: 0,
         duration: rendered.duration,
-        drum: pattern,
+        drum: nextPattern,
         data: rendered.data,
         peaks: rendered.peaks,
       };
-      const nextTracks = previous.map((item) =>
+      const nextTracks = baseTracks.map((item) =>
         item.id === track.id
           ? { ...item, clips: item.clips.map((clip) => (clip.id === updated.id ? updated : clip)) }
           : item,
@@ -1754,11 +2020,11 @@ export default function App() {
       duration: rendered.duration,
       gainDb: 0,
       sampleRate: DRUM_SAMPLE_RATE,
-      drum: pattern,
+      drum: nextPattern,
       data: rendered.data,
       peaks: rendered.peaks,
     };
-    const nextTracks = previous.map((item) =>
+    const nextTracks = baseTracks.map((item) =>
       item.id === track.id ? { ...item, clips: [...item.clips, clip] } : item,
     );
     tracksRef.current = nextTracks;
@@ -1775,6 +2041,57 @@ export default function App() {
     if (!tracksRef.current.some((track) => track.id === trackId)) return;
     setArmedTrackId(trackId);
     armedTrackIdRef.current = trackId;
+  };
+
+  const handleSongKeyChange = (nextKey: SongKey) => {
+    const safeNext = sanitizeSongKey(nextKey);
+    if (safeNext === songKey) return;
+    if (isRecording || autoBusy || exporting) return;
+
+    const steps = songKeyTransposeSteps(songKey, safeNext);
+    if (steps === 0) {
+      docStateRef.current = { ...docStateRef.current, key: safeNext };
+      setSongKey(safeNext);
+      return;
+    }
+
+    const shifted = new Map<string, { audioId: string; data: Float32Array; peaks: number[] }>();
+    let clipCount = 0;
+    const nextTracks = tracksRef.current.map((track) => {
+      let changed = false;
+      const clips = track.clips.map((clip) => {
+        if (clip.drum || clip.data.length === 0) return clip;
+        let source = shifted.get(clip.audioId);
+        if (!source) {
+          const data = transposeAudio(clip.data, steps);
+          source = { audioId: makeId(), data, peaks: computePeaks(data) };
+          shifted.set(clip.audioId, source);
+        }
+        changed = true;
+        clipCount += 1;
+        return {
+          ...clip,
+          audioId: source.audioId,
+          data: source.data,
+          peaks: source.peaks,
+        };
+      });
+      return changed ? { ...track, clips } : track;
+    });
+
+    if (clipCount > 0) {
+      tracksRef.current = nextTracks;
+      docStateRef.current = { ...docStateRef.current, key: safeNext, tracks: nextTracks };
+      setTracks(nextTracks);
+      const amount = Math.abs(steps);
+      const direction = steps > 0 ? 'up' : 'down';
+      notify(
+        `Transposed ${clipCount} ${clipCount === 1 ? 'clip' : 'clips'} ${direction} ${amount} ${amount === 1 ? 'semitone' : 'semitones'} to ${safeNext}.`,
+        'success',
+      );
+    }
+    docStateRef.current = { ...docStateRef.current, key: safeNext };
+    setSongKey(safeNext);
   };
 
   const handleDuplicateTrack = (trackId: string) => {
@@ -2211,6 +2528,65 @@ export default function App() {
     }
   };
 
+  const handleExportSong = async () => {
+    if (exporting || autoBusy || isRecording) return;
+    if (clipCount === 0) {
+      notify('Record or import audio first, then export the song.', 'default');
+      return;
+    }
+    setExporting(true);
+    try {
+      const base = slugify(title) || 'halftone-session';
+      const folder = `${base}-tracks`;
+      const entries: ZipEntry[] = [];
+      const tracksWithClips = tracks.filter((track) => track.clips.length > 0);
+      for (const [index, track] of tracks.entries()) {
+        if (track.clips.length === 0) continue;
+        const buffer = await renderTrackStem(tracks, track.id, master, 48000);
+        const wav = encodeWav(exportBufferChannels(buffer), 48000, 24);
+        const trackName = slugify(track.name) || `track-${index + 1}`;
+        entries.push({
+          name: `${folder}/${base}-${trackName}.wav`,
+          data: new Uint8Array(await wav.arrayBuffer()),
+        });
+      }
+      downloadBlob(createZip(entries), `${folder}.zip`);
+      setExportOpen(false);
+      notify(
+        `Exported ${tracksWithClips.length === 1 ? '1 track' : `${tracksWithClips.length} tracks`} in ${folder}.zip. Check your downloads.`,
+        'success',
+      );
+    } catch (error) {
+      notify(errorText(error, 'Export failed. Please try again.'), 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleExportTrack = async (trackId: string) => {
+    if (exporting || autoBusy || isRecording) return;
+    const index = tracks.findIndex((track) => track.id === trackId);
+    const track = index >= 0 ? tracks[index] : undefined;
+    if (!track) return;
+    if (track.clips.length === 0) {
+      notify('Add audio to this track first, then export it.', 'default');
+      return;
+    }
+    setExporting(true);
+    try {
+      const buffer = await renderTrackStem(tracks, trackId, master, 48000);
+      const base = slugify(title) || 'halftone-session';
+      const trackName = slugify(track.name) || `track-${index + 1}`;
+      const name = `${base}-${trackName}.wav`;
+      downloadBlob(encodeWav(exportBufferChannels(buffer), 48000, 24), name);
+      notify(`Exported ${name}. Check your downloads.`, 'success');
+    } catch (error) {
+      notify(errorText(error, 'Export failed. Please try again.'), 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   // PWA install prompt and offline-ready state.
   useEffect(() => {
     const onBeforeInstall = (event: Event) => {
@@ -2264,6 +2640,13 @@ export default function App() {
       if (selection) handleDeleteClip(selection.trackId, selection.clipId);
     },
   };
+  saveActionRef.current = () => {
+    if (isRecordingRef.current) {
+      notify('Stop recording before you save.', 'default');
+      return;
+    }
+    void handleSave();
+  };
 
   useEffect(() => {
     if (view !== 'studio') return;
@@ -2289,6 +2672,29 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [view]);
+
+  // Ctrl/Cmd+S is the only save shortcut. Nothing saves on a timer.
+  useEffect(() => {
+    if (view !== 'studio') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 's') return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (document.querySelector('.modal-backdrop')) return;
+      saveActionRef.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [view]);
+
+  useEffect(() => {
+    if (!leavePrompt) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') answerLeavePrompt('cancel');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [leavePrompt, answerLeavePrompt]);
 
   const loudnessDelta = metrics.lufs !== null ? metrics.lufs - target : null;
   const targetStatus = metrics.analyzing
@@ -2332,14 +2738,34 @@ export default function App() {
   const inputDetail = inputOpen && inputRate > 0 ? `${(inputRate / 1000).toFixed(1).replace(/\.0$/, '')} kHz live` : undefined;
   const outputDetail = outputSinkSupported ? 'Selectable output' : 'Chosen in system settings';
 
+  const unsaved = dirty || songId === null;
+  const saveTone =
+    saveStatus === 'loading' || saveStatus === 'saving'
+      ? 'saving'
+      : saveStatus === 'error'
+        ? 'error'
+        : unsaved
+          ? 'unsaved'
+          : 'saved';
   const saveText =
-    saveState === 'loading'
+    saveStatus === 'loading'
       ? 'Loading session'
-      : saveState === 'saving'
+      : saveStatus === 'saving'
         ? 'Saving…'
-        : saveState === 'error'
+        : saveStatus === 'error'
           ? 'Save failed'
-          : 'Saved locally';
+          : unsaved
+            ? 'Unsaved changes'
+            : baseline.revision > 0
+              ? `Saved · v${baseline.revision}`
+              : 'Saved locally';
+  const saveDisabled =
+    !hydrated ||
+    saveStatus === 'saving' ||
+    isRecording ||
+    autoBusy ||
+    exporting ||
+    (!dirty && songId !== null);
 
   const masterOnTarget = loudnessDelta !== null && Math.abs(loudnessDelta) <= 0.4 && !master.bypass;
   const flowMoving = !master.bypass && (isPlaying || isRecording || monitorOn);
@@ -2401,28 +2827,93 @@ export default function App() {
             spellCheck={false}
             aria-label="Session title"
           />
-          <div
-            className="project-meta"
-            aria-label={`${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}, ${clipCount} ${clipCount === 1 ? 'clip' : 'clips'}, ${formatDuration(duration)} long`}
-          >
-            <span>{tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}</span>
-            <span className="dot-sep" aria-hidden="true" />
-            <span>{clipCount} {clipCount === 1 ? 'clip' : 'clips'}</span>
-            <span className="dot-sep" aria-hidden="true" />
-            <span>{formatDuration(duration)}</span>
+          <div className="project-lower">
+            <div
+              className="project-meta"
+              aria-label={`${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}, ${clipCount} ${clipCount === 1 ? 'clip' : 'clips'}, ${formatDuration(duration)} long`}
+            >
+              <span>{tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}</span>
+              <span className="dot-sep" aria-hidden="true" />
+              <span>{clipCount} {clipCount === 1 ? 'clip' : 'clips'}</span>
+              <span className="dot-sep" aria-hidden="true" />
+              <span>{formatDuration(duration)}</span>
+            </div>
+            <label className="project-key">
+              <span>Key</span>
+              <select
+                value={songKey}
+                onChange={(event) => handleSongKeyChange(event.target.value as SongKey)}
+                disabled={isRecording || autoBusy || exporting}
+                aria-label="Song key"
+                title="Song key. Changing between keys transposes audio clips."
+              >
+                <option value="">Not set</option>
+                {SONG_KEY_GROUPS.map((group) => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.keys.map((key) => (
+                      <option key={key} value={key}>
+                        {key}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
           </div>
         </div>
 
         <div className="topbar-actions">
-          <div className={`save-state save-${saveState}`} role="status" aria-live="polite">
-            {saveState === 'saved' ? (
-              <CloudCheck size={15} strokeWidth={1.9} aria-hidden="true" />
-            ) : saveState === 'error' ? (
-              <TriangleAlert size={14} strokeWidth={1.9} aria-hidden="true" />
-            ) : (
-              <LoaderCircle size={14} className="spin" aria-hidden="true" />
-            )}
-            <span>{saveText}</span>
+          <div className="save-cluster">
+            <div className={`save-state save-${saveTone}`} role="status" aria-live="polite">
+              {saveTone === 'saved' ? (
+                <CloudCheck size={15} strokeWidth={1.9} aria-hidden="true" />
+              ) : saveTone === 'error' ? (
+                <TriangleAlert size={14} strokeWidth={1.9} aria-hidden="true" />
+              ) : saveTone === 'unsaved' ? (
+                <span className="unsaved-dot" aria-hidden="true" />
+              ) : (
+                <LoaderCircle size={14} className="spin" aria-hidden="true" />
+              )}
+              <span>{saveText}</span>
+            </div>
+            <button
+              type="button"
+              className="history-btn"
+              onClick={() => setHistoryOpen(true)}
+              title="Version history"
+              aria-label={`Open version history${
+                baseline.revision > 0 ? `, ${baseline.revision} saved versions` : ''
+              }`}
+            >
+              <History size={15} strokeWidth={1.9} aria-hidden="true" />
+              <span className="history-btn-label">History</span>
+              {baseline.revision > 0 ? (
+                <span className="history-count">{baseline.revision}</span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              className="save-btn"
+              onClick={() => {
+                void handleSave();
+              }}
+              disabled={saveDisabled}
+              title={
+                isRecording
+                  ? 'Stop recording first'
+                  : dirty || songId === null
+                    ? 'Save song (Ctrl+S)'
+                    : 'No unsaved changes'
+              }
+              aria-label="Save song"
+            >
+              {saveStatus === 'saving' ? (
+                <LoaderCircle size={15} className="spin" aria-hidden="true" />
+              ) : (
+                <Save size={15} strokeWidth={2} aria-hidden="true" />
+              )}
+              <span>Save</span>
+            </button>
           </div>
 
           {offlineReady ? (
@@ -2438,6 +2929,33 @@ export default function App() {
               <span className="install-label">Install app</span>
             </button>
           ) : null}
+
+          <button
+            type="button"
+            className="export-song-cta"
+            onClick={() => {
+              void handleExportSong();
+            }}
+            aria-label="Export song"
+            disabled={!hasAudio || autoBusy || exporting || isRecording}
+            title={
+              !hasAudio
+                ? 'Record or import audio first'
+                : isRecording
+                  ? 'Stop recording first'
+                  : 'Export every track as WAV files in one folder'
+            }
+          >
+            {exporting ? (
+              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+            ) : (
+              <FolderDown size={16} strokeWidth={2} aria-hidden="true" />
+            )}
+            <span className="export-song-label-full">Export song</span>
+            <span className="export-song-label-short" aria-hidden="true">
+              Song
+            </span>
+          </button>
 
           <button
             type="button"
@@ -2466,6 +2984,9 @@ export default function App() {
           hasAudio={hasAudio}
           armedTrackName={armedTrack?.name.trim() ?? ''}
           totalDuration={duration}
+          tempo={tempo}
+          tempoDisabled={isRecording || transportBusy || autoBusy || exporting}
+          metronomeOn={metronomeOn}
           inputGainDb={inputGainDb}
           monitorOn={monitorOn}
           inputOpen={inputOpen}
@@ -2481,6 +3002,8 @@ export default function App() {
           onRecordToggle={() => {
             void handleRecordToggle();
           }}
+          onTempoChange={handleTempoChange}
+          onMetronomeToggle={() => setMetronomeOn((on) => !on)}
           onInputGainChange={setInputGainDb}
           onMonitorToggle={() => {
             void handleMonitorToggle();
@@ -2640,6 +3163,9 @@ export default function App() {
             onUpdateTrack={updateTrack}
             onDeleteTrack={handleDeleteTrack}
             onDuplicateTrack={handleDuplicateTrack}
+            onExportTrack={(trackId) => {
+              void handleExportTrack(trackId);
+            }}
             onMoveClip={handleMoveClip}
             onTrimClip={handleTrimClip}
             onUpdateClip={handleUpdateClip}
@@ -2927,7 +3453,11 @@ export default function App() {
           key={`${drumEditor.trackId}:${drumEditor.clipId ?? 'new'}`}
           engine={engine}
           trackName={drumEditorTrack.name.trim() || 'Drum track'}
-          initialPattern={drumEditorClip?.drum ?? defaultDrumPattern()}
+          initialPattern={
+            drumEditorClip?.drum
+              ? { ...drumEditorClip.drum, bpm: tempo }
+              : defaultDrumPattern(tempo)
+          }
           mode={drumEditorClip ? 'edit' : 'create'}
           onClose={closeDrumEditor}
           onApply={handleApplyDrum}
@@ -2949,6 +3479,78 @@ export default function App() {
             void handleExport(options);
           }}
         />
+      ) : null}
+
+      {historyOpen ? (
+        <VersionHistory
+          songId={songId}
+          currentRevision={baseline.revision}
+          hasUnsavedChanges={dirty}
+          refreshKey={historyRefresh}
+          onClose={closeHistory}
+          onRestore={(version) => {
+            void handleRestoreVersion(version);
+          }}
+        />
+      ) : null}
+
+      {leavePrompt ? (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) answerLeavePrompt('cancel');
+          }}
+        >
+          <div
+            className="export-modal leave-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="leave-title"
+            aria-describedby="leave-copy"
+            tabIndex={-1}
+          >
+            <div className="export-heading">
+              <div className="export-badge leave-badge" aria-hidden="true">
+                <TriangleAlert size={24} strokeWidth={1.8} />
+              </div>
+              <div>
+                <span className="eyebrow">Unsaved changes</span>
+                <h2 id="leave-title">Save before you leave?</h2>
+              </div>
+            </div>
+            <p className="export-copy" id="leave-copy">
+              <strong>{title.trim() || 'Untitled session'}</strong> has changes that are not saved.
+              If you discard them, they are lost.
+            </p>
+            <div className="export-footer">
+              <span className="version-note">Changes stay only after you press Save.</span>
+              <div className="export-buttons">
+                <button
+                  type="button"
+                  className="ghost-btn"
+                  onClick={() => answerLeavePrompt('cancel')}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="ghost-btn leave-discard"
+                  onClick={() => answerLeavePrompt('discard')}
+                >
+                  Discard
+                </button>
+                <button
+                  type="button"
+                  className="export-submit"
+                  onClick={() => answerLeavePrompt('save')}
+                >
+                  <Save size={16} aria-hidden="true" />
+                  <span>Save</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       ) : null}
 
       {toast ? (

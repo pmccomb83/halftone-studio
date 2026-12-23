@@ -44,6 +44,33 @@ export type PluginInstance = {
   params: Record<string, number>;
 };
 
+export type SongKey =
+  | ''
+  | 'C major'
+  | 'Db major'
+  | 'D major'
+  | 'Eb major'
+  | 'E major'
+  | 'F major'
+  | 'F# major'
+  | 'G major'
+  | 'Ab major'
+  | 'A major'
+  | 'Bb major'
+  | 'B major'
+  | 'C minor'
+  | 'C# minor'
+  | 'D minor'
+  | 'Eb minor'
+  | 'E minor'
+  | 'F minor'
+  | 'F# minor'
+  | 'G minor'
+  | 'G# minor'
+  | 'A minor'
+  | 'Bb minor'
+  | 'B minor';
+
 export type TrackKind = 'audio' | 'drum';
 
 export type DrumVoiceId = 'kick' | 'snare' | 'clap' | 'closedHat' | 'openHat';
@@ -107,6 +134,7 @@ export type TrackMeta = Omit<Track, 'clips'> & {
 export type LibrarySong = {
   id: string;
   title: string;
+  key: SongKey;
   trackCount: number;
   clipCount: number;
   duration: number;

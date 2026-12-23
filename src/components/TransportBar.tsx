@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import {
   ChevronDown,
@@ -7,8 +8,10 @@ import {
   Play,
   SlidersHorizontal,
   Square,
+  Timer,
 } from 'lucide-react';
 import type { StudioEngine } from '../audio/engine';
+import { DRUM_BPM_MAX, DRUM_BPM_MIN, sanitizeTempo } from '../audio/drums';
 import { formatDuration, formatSigned } from '../lib/presets';
 import { Timecode } from './Timecode';
 
@@ -23,6 +26,9 @@ type TransportBarProps = {
   hasAudio: boolean;
   armedTrackName: string;
   totalDuration: number;
+  tempo: number;
+  tempoDisabled: boolean;
+  metronomeOn: boolean;
   inputGainDb: number;
   monitorOn: boolean;
   inputOpen: boolean;
@@ -32,6 +38,8 @@ type TransportBarProps = {
   onPlayPause: () => void;
   onStop: () => void;
   onRecordToggle: () => void;
+  onTempoChange: (bpm: number) => void;
+  onMetronomeToggle: () => void;
   onInputGainChange: (db: number) => void;
   onMonitorToggle: () => void;
 };
@@ -54,6 +62,9 @@ export function TransportBar({
   hasAudio,
   armedTrackName,
   totalDuration,
+  tempo,
+  tempoDisabled,
+  metronomeOn,
   inputGainDb,
   monitorOn,
   inputOpen,
@@ -63,9 +74,34 @@ export function TransportBar({
   onPlayPause,
   onStop,
   onRecordToggle,
+  onTempoChange,
+  onMetronomeToggle,
   onInputGainChange,
   onMonitorToggle,
 }: TransportBarProps) {
+  const [tempoText, setTempoText] = useState(String(tempo));
+
+  useEffect(() => {
+    setTempoText(String(tempo));
+  }, [tempo]);
+
+  const changeTempoText = (text: string) => {
+    setTempoText(text);
+    const value = Number(text);
+    if (text.trim() === '' || !Number.isFinite(value)) return;
+    if (value < DRUM_BPM_MIN || value > DRUM_BPM_MAX) return;
+    const next = Math.round(value);
+    if (next !== tempo) onTempoChange(next);
+  };
+
+  const commitTempo = () => {
+    const value = Number(tempoText);
+    const next =
+      tempoText.trim() !== '' && Number.isFinite(value) ? sanitizeTempo(value) : tempo;
+    setTempoText(String(next));
+    if (next !== tempo) onTempoChange(next);
+  };
+
   const stateLabel = isRecording
     ? 'Recording'
     : isPlaying
@@ -160,6 +196,26 @@ export function TransportBar({
       </div>
 
       <div className="transport-tools">
+        <label className="tempo-control" title="Song tempo. Drum clips follow it.">
+          <span className="mini-label">Tempo</span>
+          <span className="tempo-input-wrap">
+            <input
+              type="number"
+              min={DRUM_BPM_MIN}
+              max={DRUM_BPM_MAX}
+              step={1}
+              value={tempoText}
+              disabled={tempoDisabled}
+              onChange={(event) => changeTempoText(event.target.value)}
+              onBlur={commitTempo}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.currentTarget.blur();
+              }}
+              aria-label="Song tempo in beats per minute"
+            />
+            <em>BPM</em>
+          </span>
+        </label>
         <label className="gain-control">
           <span className="mini-label">
             Input gain <b>{formatSigned(inputGainDb, 1, ' dB')}</b>
@@ -176,6 +232,21 @@ export function TransportBar({
             style={{ '--fill': `${((inputGainDb + 12) / 24) * 100}%` } as CSSProperties}
           />
         </label>
+        <button
+          type="button"
+          className={`metronome-toggle${metronomeOn ? ' is-on' : ''}`}
+          onClick={onMetronomeToggle}
+          aria-pressed={metronomeOn}
+          aria-label={`Metronome ${metronomeOn ? 'on' : 'off'}`}
+          title={
+            metronomeOn
+              ? 'Metronome is on during playback and recording. Click to turn it off.'
+              : 'Metronome is off. Click to hear a click during playback and recording.'
+          }
+        >
+          <Timer size={15} strokeWidth={1.9} aria-hidden="true" />
+          <span>Metronome {metronomeOn ? 'on' : 'off'}</span>
+        </button>
         <button
           type="button"
           className={`monitor-toggle${monitorOn ? ' is-on' : ''}`}

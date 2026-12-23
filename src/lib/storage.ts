@@ -2,31 +2,48 @@ import type {
   MasterSettings,
   PluginDefinition,
   PluginInstance,
+  SongKey,
   TargetLufs,
   TrackMeta,
 } from '../types';
 
 const DB_NAME = 'halftone-studio';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const SESSION_STORE = 'session';
 const AUDIO_STORE = 'audio';
 const PLUGIN_STORE = 'plugins';
+const VERSION_STORE = 'versions';
 const LEGACY_SESSION_KEY = 'current';
 const SETTINGS_KEY = 'settings';
 const SONG_PREFIX = 'song:';
 const SONG_AUDIO_INDEX = 'songId';
+const SONG_VERSION_INDEX = 'songId';
 
 /** One song in the library. Past session versions are migrated when the app loads. */
 export type StoredSong = {
   version: 3;
   id: string;
   title: string;
+  key: SongKey;
   tracks: TrackMeta[];
   armedTrackId: string | null;
+  /** Song tempo in beats per minute. Drum clips follow it. */
+  tempo: number;
   master: MasterSettings;
   masterInserts: PluginInstance[];
   target: TargetLufs;
+  /** Number of the last saved version. Missing on songs saved before version history. */
+  revision?: number;
   updatedAt: number;
+};
+
+/** One saved snapshot of a song, kept in its version history. */
+export type StoredVersion = {
+  id: string;
+  songId: string;
+  revision: number;
+  savedAt: number;
+  doc: StoredSong;
 };
 
 /** App-level settings for the library and the audio routing. */
@@ -43,11 +60,14 @@ export type LoadedStoredSession = {
   id?: unknown;
   activeSongId?: unknown;
   title?: unknown;
+  key?: unknown;
   tracks?: unknown;
   armedTrackId?: unknown;
+  tempo?: unknown;
   master?: unknown;
   masterInserts?: unknown;
   target?: unknown;
+  revision?: unknown;
   inputId?: unknown;
   outputId?: unknown;
   inputGainDb?: unknown;
@@ -99,6 +119,10 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(PLUGIN_STORE)) {
         db.createObjectStore(PLUGIN_STORE, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(VERSION_STORE)) {
+        const versions = db.createObjectStore(VERSION_STORE, { keyPath: 'id' });
+        versions.createIndex(SONG_VERSION_INDEX, 'songId', { unique: false });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -208,20 +232,64 @@ export async function saveSong(song: StoredSong): Promise<void> {
   await transactionDone(tx);
 }
 
-export async function deleteSong(songId: string): Promise<void> {
-  const db = await openDatabase();
-  const tx = db.transaction([SESSION_STORE, AUDIO_STORE], 'readwrite');
-  tx.objectStore(SESSION_STORE).delete(SONG_PREFIX + songId);
-  const audioStore = tx.objectStore(AUDIO_STORE);
-  const keysRequest = audioStore.index(SONG_AUDIO_INDEX).getAllKeys(IDBKeyRange.only(songId));
-  await new Promise<void>((resolve, reject) => {
-    keysRequest.onsuccess = () => {
-      for (const key of keysRequest.result) audioStore.delete(key);
+function deleteByIndex(
+  store: IDBObjectStore,
+  indexName: string,
+  value: string,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = store.index(indexName).getAllKeys(IDBKeyRange.only(value));
+    request.onsuccess = () => {
+      for (const key of request.result) store.delete(key);
       resolve();
     };
-    keysRequest.onerror = () => reject(keysRequest.error ?? new Error('Could not read the song audio.'));
+    request.onerror = () =>
+      reject(request.error ?? new Error('Could not read the song records.'));
   });
+}
+
+export async function deleteSong(songId: string): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction([SESSION_STORE, AUDIO_STORE, VERSION_STORE], 'readwrite');
+  tx.objectStore(SESSION_STORE).delete(SONG_PREFIX + songId);
+  await Promise.all([
+    deleteByIndex(tx.objectStore(AUDIO_STORE), SONG_AUDIO_INDEX, songId),
+    deleteByIndex(tx.objectStore(VERSION_STORE), SONG_VERSION_INDEX, songId),
+  ]);
   await transactionDone(tx);
+}
+
+/** Write one version snapshot of a song. */
+export async function saveVersion(version: StoredVersion): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(VERSION_STORE, 'readwrite');
+  tx.objectStore(VERSION_STORE).put(version);
+  await transactionDone(tx);
+}
+
+/** Read the saved versions of one song, newest first. */
+export async function loadVersions(songId: string): Promise<StoredVersion[]> {
+  try {
+    const db = await openDatabase();
+    const tx = db.transaction(VERSION_STORE, 'readonly');
+    const items = (await requestToPromise(
+      tx.objectStore(VERSION_STORE).index(SONG_VERSION_INDEX).getAll(IDBKeyRange.only(songId)),
+    )) as StoredVersion[];
+    return items
+      .filter(
+        (item) =>
+          item &&
+          typeof item.id === 'string' &&
+          item.doc &&
+          typeof item.doc === 'object' &&
+          typeof item.revision === 'number' &&
+          typeof item.savedAt === 'number',
+      )
+      .sort((a, b) => b.revision - a.revision);
+  } catch (error) {
+    console.warn('Could not load the version history.', error);
+    return [];
+  }
 }
 
 export async function saveSettings(settings: LibrarySettings): Promise<void> {
