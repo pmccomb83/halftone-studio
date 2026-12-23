@@ -162,7 +162,7 @@ export function DrumEditor({
   useEffect(() => {
     if (!looping) return;
     const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
-    engine.updatePreviewLoop(rendered.data, DRUM_SAMPLE_RATE);
+    engine.updatePreviewLoop(rendered.data, DRUM_SAMPLE_RATE, rendered.duration);
     // Volume changes are applied through setPreviewVolume, not by rebuilding the loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -183,7 +183,9 @@ export function DrumEditor({
     }
     const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
     setLooping(true);
-    void engine.startPreviewLoop(rendered.data, DRUM_SAMPLE_RATE).catch(() => setLooping(false));
+    void engine.startPreviewLoop(rendered.data, DRUM_SAMPLE_RATE, rendered.duration).catch(() =>
+      setLooping(false),
+    );
   };
 
   const selectKit = (kit: DrumKitId) => {

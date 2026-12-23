@@ -1,5 +1,6 @@
 import type {
   ActivePresetId,
+  AudioClip,
   LibrarySong,
   MasterSettings,
   PresetId,
@@ -321,6 +322,24 @@ export function mixDuration(tracks: Track[]): number {
   for (const track of tracks) {
     for (const clip of track.clips) {
       max = Math.max(max, clip.start + clip.duration);
+    }
+  }
+  return max;
+}
+
+/** How long a clip can sound, including any drum ring-out past its musical length. */
+export function clipAudibleDuration(clip: AudioClip): number {
+  if (!clip.drum || clip.sampleRate <= 0) return clip.duration;
+  const sourceSeconds = clip.data.length / clip.sampleRate;
+  return Math.max(clip.duration, Math.max(0, sourceSeconds - clip.offset));
+}
+
+/** End of the last audible sound, including drum ring-out tails, in seconds. */
+export function mixAudibleDuration(tracks: Track[]): number {
+  let max = 0;
+  for (const track of tracks) {
+    for (const clip of track.clips) {
+      max = Math.max(max, clip.start + clipAudibleDuration(clip));
     }
   }
   return max;
