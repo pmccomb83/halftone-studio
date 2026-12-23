@@ -684,7 +684,10 @@ export function renderDrumHit(
 export type RenderedDrums = {
   data: Float32Array;
   peaks: number[];
+  /** Musical pattern length in seconds. */
   duration: number;
+  /** Full audio length in seconds, including any ring-out tail. */
+  audioDuration: number;
 };
 
 /** Render the active pattern from the kit's recorded samples into mono audio. */
@@ -695,15 +698,31 @@ export function renderDrumPattern(
   const timeSig = sanitizeDrumTimeSig(pattern.timeSig);
   const steps = patternSteps(pattern.bars, timeSig);
   const stepSeconds = 60 / pattern.bpm / stepsPerBeat(timeSig);
-  const duration = steps * stepSeconds;
-  const frames = Math.max(1, Math.round(duration * sampleRate));
-  const mix = new Float32Array(frames);
+  const patternDuration = steps * stepSeconds;
+  const patternFrames = Math.max(1, Math.round(patternDuration * sampleRate));
   const kitId = sanitizeDrumKit(pattern.kit);
   const spec = getDrumKit(kitId);
   const voices = activeDrumVoices(pattern);
   const available = new Set(spec.availableVoices);
   const visible = pattern.voiceIds.length > 0 ? pattern.voiceIds : defaultVoiceIds(kitId);
 
+  // Let hits near the end of the pattern ring out in full instead of
+  // truncating their samples at the pattern boundary.
+  let frames = patternFrames;
+  for (const voice of visible) {
+    if (!available.has(voice)) continue;
+    const sample = getSample(kitId, voice);
+    if (!sample) continue;
+    const grid = voices[voice];
+    if (!grid) continue;
+    for (let step = 0; step < steps; step += 1) {
+      if ((grid[step] ?? 0) <= 0) continue;
+      const startFrame = Math.round(step * stepSeconds * sampleRate);
+      frames = Math.max(frames, startFrame + sample.length);
+    }
+  }
+
+  const mix = new Float32Array(frames);
   for (const voice of visible) {
     if (!available.has(voice)) continue;
     const sample = getSample(kitId, voice);
@@ -723,6 +742,7 @@ export function renderDrumPattern(
   return {
     data: mix,
     peaks: computePeaks(mix),
-    duration: roundTo(duration, 3),
+    duration: roundTo(patternDuration, 3),
+    audioDuration: roundTo(frames / sampleRate, 3),
   };
 }

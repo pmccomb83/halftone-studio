@@ -13,7 +13,14 @@ import {
   integratedLoudnessOfBuffer,
   peakDbOfBuffer,
 } from './loudness';
-import { clamp, dbToGain, mixDuration, roundTo } from '../lib/presets';
+import {
+  clamp,
+  clipAudibleDuration,
+  dbToGain,
+  mixAudibleDuration,
+  mixDuration,
+  roundTo,
+} from '../lib/presets';
 
 type SinkAudioContext = AudioContext & {
   setSinkId?: (sinkId: string) => Promise<void>;
@@ -394,10 +401,11 @@ export async function renderMix(
   options: RenderOptions = {},
   masterInserts: PluginInstance[] = [],
 ): Promise<AudioBuffer> {
-  const duration = mixDuration(tracks);
-  if (tracks.length === 0 || duration <= 0) {
+  const musicalDuration = mixDuration(tracks);
+  if (tracks.length === 0 || musicalDuration <= 0) {
     throw new Error('Record or import audio before rendering.');
   }
+  const duration = Math.max(musicalDuration, mixAudibleDuration(tracks));
 
   const flat = Boolean(options.flat);
   const tailSeconds = flat ? 0.02 : 0.22;
@@ -441,7 +449,11 @@ export async function renderMix(
       const gain = ctx.createGain();
       gain.gain.value = clipGain(clip);
       source.connect(gain).connect(trackInput);
-      source.start(Math.max(0, clip.start), Math.max(0, clip.offset), Math.max(0.001, clip.duration));
+      source.start(
+        Math.max(0, clip.start),
+        Math.max(0, clip.offset),
+        Math.max(0.001, clipAudibleDuration(clip)),
+      );
     }
   }
 
@@ -1242,7 +1254,13 @@ export class StudioEngine {
         const clipStart = clip.start;
         const clipEnd = clip.start + clip.duration;
         const playStart = Math.max(clipStart, startSec);
-        const playEnd = Math.min(clipEnd, endSec);
+        if (playStart >= clipEnd - 0.001) continue;
+        let playEnd = Math.min(clipEnd, endSec);
+        // A drum clip that finishes inside this segment can ring out past it.
+        const audibleEnd = clipStart + clipAudibleDuration(clip);
+        if (audibleEnd > clipEnd && clipEnd <= endSec + 0.001) {
+          playEnd = audibleEnd;
+        }
         if (playEnd - playStart <= 0.001) continue;
         const buffer = clipBuffer(ctx, clip, bufferCache);
         if (!buffer) continue;
@@ -1275,6 +1293,7 @@ export class StudioEngine {
 
   async play(tracks: Track[], from = 0): Promise<number> {
     const total = mixDuration(tracks);
+    const audibleTotal = Math.max(total, mixAudibleDuration(tracks));
     if (tracks.length === 0 || total <= 0) {
       throw new Error('Record or import audio before you press play.');
     }
@@ -1357,8 +1376,8 @@ export class StudioEngine {
       const delay = Math.max(0, (this.loopNextBoundaryCtx - lead - ctx.currentTime) * 1000);
       this.loopTimer = window.setTimeout(scheduleNextCycle, delay);
     } else {
-      this.scheduleSegment(ctx, tracks, startFrom, total, when, token, bufferCache);
-      const endDelay = Math.max(0.05, when + (total - startFrom) - ctx.currentTime + 0.03);
+      this.scheduleSegment(ctx, tracks, startFrom, audibleTotal, when, token, bufferCache);
+      const endDelay = Math.max(0.05, when + (audibleTotal - startFrom) - ctx.currentTime + 0.03);
       this.endTimer = window.setTimeout(() => {
         if (token !== this.playToken || !this.playing) return;
         this.finishPlayback(total);
@@ -1658,7 +1677,8 @@ export class StudioEngine {
     }
   }
 
-  private previewLoopSource: AudioBufferSourceNode | null = null;
+  private previewLoopSources: AudioBufferSourceNode[] = [];
+  private previewLoopTimer: number | null = null;
   private previewLoopGain: GainNode | null = null;
   private previewLoopDuration = 0;
   private previewLoopStartedAt = 0;
@@ -1675,11 +1695,17 @@ export class StudioEngine {
   }
 
   private stopPreviewLoopNodes(): void {
-    const source = this.previewLoopSource;
+    this.previewLoopToken += 1;
+    if (this.previewLoopTimer !== null) {
+      window.clearTimeout(this.previewLoopTimer);
+      this.previewLoopTimer = null;
+    }
+    const sources = this.previewLoopSources;
     const gain = this.previewLoopGain;
-    this.previewLoopSource = null;
+    this.previewLoopSources = [];
     this.previewLoopGain = null;
-    if (source) {
+    for (const source of sources) {
+      source.onended = null;
       try {
         source.stop();
       } catch {
@@ -1700,49 +1726,95 @@ export class StudioEngine {
     }
   }
 
-  private startPreviewLoopAt(data: Float32Array, sampleRate: number, offsetSeconds: number): void {
+  private startPreviewLoopAt(
+    data: Float32Array,
+    sampleRate: number,
+    offsetSeconds: number,
+    loopSeconds: number,
+  ): void {
     const ctx = this.ctx;
     if (!ctx) return;
+    const dataDuration = data.length / sampleRate;
+    const loopLength = loopSeconds > 0.001 ? Math.min(loopSeconds, dataDuration) : dataDuration;
+    if (loopLength <= 0) return;
     const buffer = ctx.createBuffer(1, data.length, sampleRate);
     buffer.getChannelData(0).set(data);
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.loop = true;
     const gain = ctx.createGain();
     gain.gain.value = this.previewVolume * 0.9;
-    source.connect(gain).connect(this.masterBus ?? this.masterChain!.input);
-    const duration = buffer.duration;
-    const offset = duration > 0 ? Math.max(0, offsetSeconds) % duration : 0;
-    source.start(0, offset);
-    this.previewLoopDuration = duration;
-    this.previewLoopStartedAt = ctx.currentTime;
+    gain.connect(this.masterBus ?? this.masterChain!.input);
+
+    const token = this.previewLoopToken;
+    const startTime = ctx.currentTime + 0.005;
+    const offset = ((offsetSeconds % loopLength) + loopLength) % loopLength;
+    const playCycle = (when: number, from: number) => {
+      if (token !== this.previewLoopToken) return;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(gain);
+      source.onended = () => {
+        const index = this.previewLoopSources.indexOf(source);
+        if (index >= 0) this.previewLoopSources.splice(index, 1);
+        try {
+          source.disconnect();
+        } catch {
+          // Already disconnected.
+        }
+      };
+      source.start(when, from);
+      this.previewLoopSources.push(source);
+    };
+
+    playCycle(startTime, offset);
+    let nextBoundary = startTime + (loopLength - offset);
+    const lead = Math.min(0.25, loopLength / 2);
+    const scheduleNext = () => {
+      if (token !== this.previewLoopToken) return;
+      const now = ctx.currentTime;
+      if (nextBoundary < now) {
+        nextBoundary += (Math.floor((now - nextBoundary) / loopLength) + 1) * loopLength;
+      }
+      playCycle(nextBoundary, 0);
+      nextBoundary += loopLength;
+      this.previewLoopTimer = window.setTimeout(
+        scheduleNext,
+        Math.max(0, (nextBoundary - lead - ctx.currentTime) * 1000),
+      );
+    };
+    this.previewLoopTimer = window.setTimeout(
+      scheduleNext,
+      Math.max(0, (nextBoundary - lead - ctx.currentTime) * 1000),
+    );
+
+    this.previewLoopDuration = loopLength;
+    this.previewLoopStartedAt = startTime;
     this.previewLoopOffset = offset;
-    this.previewLoopSource = source;
     this.previewLoopGain = gain;
   }
 
-  /** Start a looping preview of the given audio. */
-  async startPreviewLoop(data: Float32Array, sampleRate: number): Promise<void> {
+  /** Start a looping preview of the given audio. The loop can be shorter than the audio tail. */
+  async startPreviewLoop(data: Float32Array, sampleRate: number, loopSeconds = 0): Promise<void> {
     if (data.length === 0 || sampleRate <= 0) return;
     const token = ++this.previewLoopToken;
     await this.ensureContext();
     if (token !== this.previewLoopToken) return;
     this.stopPreviewLoopNodes();
-    this.startPreviewLoopAt(data, sampleRate, 0);
+    this.startPreviewLoopAt(data, sampleRate, 0, loopSeconds);
   }
 
   /** Swap the audio of a running preview loop and keep the same musical position. */
-  updatePreviewLoop(data: Float32Array, sampleRate: number): void {
+  updatePreviewLoop(data: Float32Array, sampleRate: number, loopSeconds = 0): void {
     const ctx = this.ctx;
-    if (!ctx || !this.previewLoopSource || data.length === 0 || sampleRate <= 0) return;
+    if (!ctx || !this.previewLoopGain || data.length === 0 || sampleRate <= 0) return;
     const oldDuration = this.previewLoopDuration;
     let fraction = 0;
     if (oldDuration > 0) {
-      const elapsed = (ctx.currentTime - this.previewLoopStartedAt + this.previewLoopOffset) % oldDuration;
+      const elapsed = Math.max(0, ctx.currentTime - this.previewLoopStartedAt + this.previewLoopOffset) % oldDuration;
       fraction = elapsed / oldDuration;
     }
+    const dataDuration = data.length / sampleRate;
+    const loopLength = loopSeconds > 0.001 ? Math.min(loopSeconds, dataDuration) : dataDuration;
     this.stopPreviewLoopNodes();
-    this.startPreviewLoopAt(data, sampleRate, fraction * (data.length / sampleRate));
+    this.startPreviewLoopAt(data, sampleRate, fraction * loopLength, loopLength);
   }
 
   stopPreviewLoop(): void {
