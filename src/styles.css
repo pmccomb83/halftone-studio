@@ -3068,9 +3068,9 @@ input[type='range'] {
 }
 
 .monitor-toggle.is-on {
-  border-color: rgba(242, 92, 51, 0.5);
-  background: rgba(242, 92, 51, 0.18);
-  color: #ffd1bd;
+  border-color: var(--orange);
+  background: var(--orange);
+  color: #1c1b18;
 }
 
 /* --------------------------------------------------------------------------
@@ -6011,9 +6011,9 @@ body {
 }
 
 .monitor-toggle.is-on {
-  border-color: rgba(242, 107, 69, 0.5);
-  background: rgba(242, 107, 69, 0.16);
-  color: #ffc7b3;
+  border-color: #f26b45;
+  background: #f26b45;
+  color: #1c1b18;
 }
 
 .setup-toggle {
