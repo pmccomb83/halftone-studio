@@ -6,6 +6,7 @@ import {
   LoaderCircle,
   Pause,
   Play,
+  Repeat,
   SkipBack,
   SlidersHorizontal,
   Square,
@@ -25,6 +26,8 @@ type TransportBarProps = {
   transportBusy: boolean;
   disabled: boolean;
   hasAudio: boolean;
+  loopWholeSong: boolean;
+  loopEnabled: boolean;
   armedTrackName: string;
   totalDuration: number;
   tempo: number;
@@ -47,6 +50,7 @@ type TransportBarProps = {
   onPlayPause: () => void;
   onResetPlayhead: () => void;
   onStop: () => void;
+  onLoopWholeSong: () => void;
   onRecordToggle: () => void;
   onTempoChange: (bpm: number) => void;
   onMetronomeToggle: () => void;
@@ -110,6 +114,8 @@ export function TransportBar({
   transportBusy,
   disabled,
   hasAudio,
+  loopWholeSong,
+  loopEnabled,
   armedTrackName,
   totalDuration,
   tempo,
@@ -132,6 +138,7 @@ export function TransportBar({
   onPlayPause,
   onResetPlayhead,
   onStop,
+  onLoopWholeSong,
   onRecordToggle,
   onTempoChange,
   onMetronomeToggle,
@@ -280,6 +287,21 @@ export function TransportBar({
           title={countingIn ? 'Cancel count-in' : 'Stop and return to start'}
         >
           <Square size={13} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className={`transport-btn${loopWholeSong && loopEnabled ? ' is-active' : ''}`}
+          onClick={onLoopWholeSong}
+          disabled={isRecording || transportBusy || disabled || totalDuration <= 0.05}
+          aria-pressed={loopWholeSong && loopEnabled}
+          aria-label={loopWholeSong && loopEnabled ? 'Turn off whole song loop' : 'Loop the whole song'}
+          title={
+            loopWholeSong && loopEnabled
+              ? 'Whole song loop is on. Click to turn it off.'
+              : 'Loop the whole song from start to end'
+          }
+        >
+          <Repeat size={15} strokeWidth={1.9} aria-hidden="true" />
         </button>
         <button
           type="button"

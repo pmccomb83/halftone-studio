@@ -559,6 +559,7 @@ export default function App() {
   } | null>(null);
   const [loopRange, setLoopRange] = useState<LoopRange | null>(null);
   const [loopEnabled, setLoopEnabled] = useState(false);
+  const [loopWholeSong, setLoopWholeSong] = useState(false);
   const [metronomeOn, setMetronomeOn] = useState(true);
   const [metronomeVolume, setMetronomeVolume] = useState(0.8);
   const [metronomeSound, setMetronomeSound] = useState<MetronomeSound>('default');
@@ -907,6 +908,7 @@ export default function App() {
       setDrumEditor(null);
       setLoopRange(null);
       setLoopEnabled(false);
+      setLoopWholeSong(false);
       audioSavedIdsRef.current = new Set(audioRecords.keys());
       if (!options.keepBaseline) {
         const sig = songSignature(makeSongDraft(id, restoredState));
@@ -953,6 +955,7 @@ export default function App() {
       setDrumEditor(null);
       setLoopRange(null);
       setLoopEnabled(false);
+      setLoopWholeSong(false);
       audioSavedIdsRef.current = new Set();
       songIdRef.current = null;
       setSongId(null);
@@ -1195,9 +1198,17 @@ export default function App() {
     engine.syncMix(tracks);
   }, [engine, tracks]);
 
+  const duration = useMemo(() => mixDuration(tracks), [tracks]);
+  const effectiveLoopRange = useMemo<LoopRange | null>(() => {
+    if (loopWholeSong) {
+      return duration > 0.05 ? { start: 0, end: duration } : null;
+    }
+    return loopRange;
+  }, [loopWholeSong, loopRange, duration]);
+
   useEffect(() => {
-    engine.setLoop(loopEnabled ? loopRange : null);
-  }, [engine, loopRange, loopEnabled]);
+    engine.setLoop(loopEnabled ? effectiveLoopRange : null);
+  }, [engine, effectiveLoopRange, loopEnabled]);
 
   useEffect(() => {
     engine.setMetronome(metronomeOn, tempo);
@@ -1527,7 +1538,6 @@ export default function App() {
     }
   };
 
-  const duration = useMemo(() => mixDuration(tracks), [tracks]);
   const clipCount = useMemo(() => countClips(tracks), [tracks]);
   const hasAudio = clipCount > 0;
   const armedTrack = useMemo(
@@ -1771,10 +1781,12 @@ export default function App() {
     if (!range) {
       setLoopRange(null);
       setLoopEnabled(false);
+      setLoopWholeSong(false);
       return;
     }
     const start = Math.max(0, roundTo(range.start, 3));
     const end = Math.max(start + 0.05, roundTo(range.end, 3));
+    setLoopWholeSong(false);
     setLoopRange({ start, end });
     setLoopEnabled(true);
     if (!engine.isPlaying()) {
@@ -1783,13 +1795,28 @@ export default function App() {
     }
   };
 
+  const handleLoopWholeSong = () => {
+    if (duration <= 0.05) return;
+    if (loopWholeSong && loopEnabled) {
+      setLoopEnabled(false);
+      return;
+    }
+    setLoopWholeSong(true);
+    setLoopRange(null);
+    setLoopEnabled(true);
+    if (!engine.isPlaying()) {
+      engine.setPosition(0);
+      setPosition(0);
+    }
+  };
+
   const handleLoopEnabledChange = (enabled: boolean) => {
     setLoopEnabled(enabled);
-    if (enabled && loopRange && !engine.isPlaying()) {
+    if (enabled && effectiveLoopRange && !engine.isPlaying()) {
       const current = engine.getPosition();
-      if (current < loopRange.start - 0.01 || current >= loopRange.end - 0.01) {
-        engine.setPosition(loopRange.start);
-        setPosition(loopRange.start);
+      if (current < effectiveLoopRange.start - 0.01 || current >= effectiveLoopRange.end - 0.01) {
+        engine.setPosition(effectiveLoopRange.start);
+        setPosition(effectiveLoopRange.start);
       }
     }
   };
@@ -3070,6 +3097,8 @@ export default function App() {
           transportBusy={transportBusy}
           disabled={autoBusy || exporting}
           hasAudio={hasAudio}
+          loopWholeSong={loopWholeSong}
+          loopEnabled={loopEnabled}
           armedTrackName={armedTrack?.name.trim() ?? ''}
           totalDuration={duration}
           tempo={tempo}
@@ -3098,6 +3127,7 @@ export default function App() {
           onStop={() => {
             void handleStop();
           }}
+          onLoopWholeSong={handleLoopWholeSong}
           onRecordToggle={() => {
             void handleRecordToggle();
           }}
@@ -3255,7 +3285,7 @@ export default function App() {
             recordingElapsed={recordingElapsed}
             importing={importing}
             disabled={autoBusy || exporting}
-            loopRange={loopRange}
+            loopRange={effectiveLoopRange}
             loopEnabled={loopEnabled}
             onLoopRangeChange={handleLoopRangeChange}
             onLoopEnabledChange={handleLoopEnabledChange}

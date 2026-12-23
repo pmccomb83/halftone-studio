@@ -13,7 +13,6 @@ import {
   Scissors,
   Trash2,
   Upload,
-  X,
 } from 'lucide-react';
 import type { StudioEngine } from '../audio/engine';
 import { clipPeakBuckets } from '../audio/peaks';
@@ -83,6 +82,18 @@ const TRIM_SNAP = 0.1;
 const MIN_CLIP = 0.1;
 const MIN_LOOP = 0.25;
 const RANGE_DRAG_PX = 5;
+
+type RangeDragMode = 'select' | 'move' | 'resize-start' | 'resize-end';
+
+type RangeDrag = {
+  mode: RangeDragMode;
+  pointerId: number;
+  startX: number;
+  anchor: number;
+  original: LoopRange | null;
+  moved: boolean;
+  captureEl: HTMLElement;
+};
 
 type DragMode = 'move' | 'trim-left' | 'trim-right';
 
@@ -1002,13 +1013,20 @@ export function Arrangement({
 
   const gridStep = `${(tickStep / visibleDuration) * 100}%`;
   const [draftRange, setDraftRange] = useState<LoopRange | null>(null);
-  const rangeDragRef = useRef<{ pointerId: number; anchor: number; startX: number } | null>(null);
+  const draftRangeRef = useRef<LoopRange | null>(null);
+  const rangeDragRef = useRef<RangeDrag | null>(null);
+  const rulerRef = useRef<HTMLDivElement | null>(null);
   const shownLoopRange = draftRange ?? loopRange;
   const loopStateClass = draftRange ? ' is-draft' : loopEnabled ? ' is-active' : ' is-off';
   const selectedTrack = selectedClip ? tracks.find((track) => track.id === selectedClip.trackId) : null;
   const selected = selectedTrack
     ? selectedTrack.clips.find((clip) => clip.id === selectedClip?.clipId) ?? null
     : null;
+
+  const updateDraftRange = (range: LoopRange | null) => {
+    draftRangeRef.current = range;
+    setDraftRange(range);
+  };
 
   const seekFromPointer = (event: ReactPointerEvent<HTMLElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -1017,38 +1035,106 @@ export function Arrangement({
     onSeek(clamp(raw, 0, Math.max(0, visibleDuration - 0.02)));
   };
 
-  const rulerTime = (element: HTMLElement, clientX: number): number => {
+  const rulerTime = (element: HTMLElement | null, clientX: number): number => {
+    if (!element) return 0;
     const rect = element.getBoundingClientRect();
     if (rect.width <= 0) return 0;
     return clamp(((clientX - rect.left) / rect.width) * visibleDuration, 0, visibleDuration);
   };
 
-  const handleRulerPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || isRecording || transportBusy || disabled) return;
-    onSelectClip(null);
-    rangeDragRef.current = {
-      pointerId: event.pointerId,
-      anchor: rulerTime(event.currentTarget, event.clientX),
-      startX: event.clientX,
-    };
+  const captureRangePointer = (element: HTMLElement, pointerId: number) => {
     try {
-      event.currentTarget.setPointerCapture(event.pointerId);
+      element.setPointerCapture(pointerId);
     } catch {
       // Pointer capture can fail if the pointer is already gone.
     }
   };
 
+  const handleRulerPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || isRecording || transportBusy || disabled) return;
+    if (event.target !== event.currentTarget) return;
+    onSelectClip(null);
+    rangeDragRef.current = {
+      mode: 'select',
+      pointerId: event.pointerId,
+      anchor: rulerTime(rulerRef.current, event.clientX),
+      startX: event.clientX,
+      original: null,
+      moved: false,
+      captureEl: event.currentTarget,
+    };
+    captureRangePointer(event.currentTarget, event.pointerId);
+  };
+
+  const handleLoopBandPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || isRecording || transportBusy || disabled || !shownLoopRange) return;
+    event.stopPropagation();
+    onSelectClip(null);
+    rangeDragRef.current = {
+      mode: 'move',
+      pointerId: event.pointerId,
+      anchor: rulerTime(rulerRef.current, event.clientX),
+      startX: event.clientX,
+      original: { ...shownLoopRange },
+      moved: false,
+      captureEl: event.currentTarget,
+    };
+    captureRangePointer(event.currentTarget, event.pointerId);
+  };
+
+  const handleLoopHandlePointerDown = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    edge: 'start' | 'end',
+  ) => {
+    event.stopPropagation();
+    if (event.button !== 0 || isRecording || transportBusy || disabled || !shownLoopRange) return;
+    onSelectClip(null);
+    rangeDragRef.current = {
+      mode: edge === 'start' ? 'resize-start' : 'resize-end',
+      pointerId: event.pointerId,
+      anchor: rulerTime(rulerRef.current, event.clientX),
+      startX: event.clientX,
+      original: { ...shownLoopRange },
+      moved: false,
+      captureEl: event.currentTarget,
+    };
+    captureRangePointer(event.currentTarget, event.pointerId);
+  };
+
   const handleRulerPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const drag = rangeDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    if (Math.abs(event.clientX - drag.startX) < RANGE_DRAG_PX) {
-      setDraftRange(null);
+    if (!drag.moved && Math.abs(event.clientX - drag.startX) < RANGE_DRAG_PX) return;
+    drag.moved = true;
+    const current = rulerTime(rulerRef.current, event.clientX);
+    if (drag.mode === 'select') {
+      updateDraftRange({
+        start: roundTo(Math.min(drag.anchor, current), 2),
+        end: roundTo(Math.max(drag.anchor, current), 2),
+      });
       return;
     }
-    const current = rulerTime(event.currentTarget, event.clientX);
-    setDraftRange({
-      start: roundTo(Math.min(drag.anchor, current), 2),
-      end: roundTo(Math.max(drag.anchor, current), 2),
+    if (!drag.original) return;
+    if (drag.mode === 'move') {
+      const rect = rulerRef.current?.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      const length = drag.original.end - drag.original.start;
+      const delta = ((event.clientX - drag.startX) / rect.width) * visibleDuration;
+      const maxStart = Math.max(0, visibleDuration - length);
+      const start = clamp(roundTo(drag.original.start + delta, 3), 0, maxStart);
+      updateDraftRange({ start, end: roundTo(start + length, 3) });
+      return;
+    }
+    if (drag.mode === 'resize-start') {
+      updateDraftRange({
+        start: clamp(roundTo(current, 2), 0, drag.original.end - MIN_LOOP),
+        end: drag.original.end,
+      });
+      return;
+    }
+    updateDraftRange({
+      start: drag.original.start,
+      end: clamp(roundTo(current, 2), drag.original.start + MIN_LOOP, visibleDuration),
     });
   };
 
@@ -1057,25 +1143,58 @@ export function Arrangement({
     if (!drag || drag.pointerId !== event.pointerId) return;
     rangeDragRef.current = null;
     try {
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId);
+      if (drag.captureEl.hasPointerCapture(event.pointerId)) {
+        drag.captureEl.releasePointerCapture(event.pointerId);
       }
     } catch {
       // The pointer capture may already be released.
     }
-    setDraftRange(null);
+    const draft = draftRangeRef.current;
+    updateDraftRange(null);
     if (cancelled) return;
 
-    const current = rulerTime(event.currentTarget, event.clientX);
-    if (Math.abs(event.clientX - drag.startX) >= RANGE_DRAG_PX) {
-      const start = roundTo(Math.min(drag.anchor, current), 2);
-      const end = roundTo(Math.max(drag.anchor, current), 2);
-      if (end - start >= MIN_LOOP) {
-        onLoopRangeChange({ start, end });
+    if (drag.mode === 'select') {
+      const current = rulerTime(rulerRef.current, event.clientX);
+      if (drag.moved && draft && draft.end - draft.start >= MIN_LOOP) {
+        onLoopRangeChange(draft);
         return;
       }
+      onSeek(clamp(current, 0, Math.max(0, visibleDuration - 0.02)));
+      return;
     }
-    onSeek(clamp(current, 0, Math.max(0, visibleDuration - 0.02)));
+    if (drag.moved) {
+      if (draft) onLoopRangeChange(draft);
+      return;
+    }
+    if (drag.mode === 'move') {
+      onSeek(clamp(drag.anchor, 0, Math.max(0, visibleDuration - 0.02)));
+    }
+  };
+
+  const nudgeLoopEdge = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    edge: 'start' | 'end',
+  ) => {
+    if (disabled || isRecording || transportBusy || !shownLoopRange) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const step = event.shiftKey ? 1 : 0.1;
+    const delta = event.key === 'ArrowLeft' ? -step : step;
+    if (edge === 'start') {
+      onLoopRangeChange({
+        start: clamp(roundTo(shownLoopRange.start + delta, 2), 0, shownLoopRange.end - MIN_LOOP),
+        end: shownLoopRange.end,
+      });
+      return;
+    }
+    onLoopRangeChange({
+      start: shownLoopRange.start,
+      end: clamp(
+        roundTo(shownLoopRange.end + delta, 2),
+        shownLoopRange.start + MIN_LOOP,
+        visibleDuration,
+      ),
+    });
   };
 
   const handleLanePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -1104,32 +1223,20 @@ export function Arrangement({
           </span>
           <div className="loop-tools" role="group" aria-label="Loop range">
             {loopRange ? (
-              <>
-                <button
-                  type="button"
-                  className={`loop-toggle${loopEnabled ? ' is-active' : ''}`}
-                  onClick={() => onLoopEnabledChange(!loopEnabled)}
-                  disabled={disabled || isRecording}
-                  aria-pressed={loopEnabled}
-                  title={loopEnabled ? 'Turn loop playback off' : 'Turn loop playback on'}
-                >
-                  <Repeat size={13} strokeWidth={2} aria-hidden="true" />
-                  <span>Loop</span>
-                  <span className="loop-time">
-                    {formatClock(loopRange.start, true)} – {formatClock(loopRange.end, true)}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="loop-clear"
-                  onClick={() => onLoopRangeChange(null)}
-                  disabled={disabled || isRecording}
-                  aria-label="Clear loop range"
-                  title="Clear loop range"
-                >
-                  <X size={13} strokeWidth={2} aria-hidden="true" />
-                </button>
-              </>
+              <button
+                type="button"
+                className={`loop-toggle${loopEnabled ? ' is-active' : ''}`}
+                onClick={() => onLoopEnabledChange(!loopEnabled)}
+                disabled={disabled || isRecording}
+                aria-pressed={loopEnabled}
+                title={loopEnabled ? 'Turn loop playback off' : 'Turn loop playback on'}
+              >
+                <Repeat size={13} strokeWidth={2} aria-hidden="true" />
+                <span>Loop</span>
+                <span className="loop-time">
+                  {formatClock(loopRange.start, true)} – {formatClock(loopRange.end, true)}
+                </span>
+              </button>
             ) : (
               <span className="loop-empty">
                 <Repeat size={12} strokeWidth={2} aria-hidden="true" />
@@ -1205,6 +1312,7 @@ export function Arrangement({
 
           <div className="daw-right">
             <div
+              ref={rulerRef}
               className="daw-ruler"
               onPointerDown={handleRulerPointerDown}
               onPointerMove={handleRulerPointerMove}
@@ -1212,7 +1320,7 @@ export function Arrangement({
               onPointerCancel={(event) => finishRulerPointer(event, true)}
               role="slider"
               tabIndex={-1}
-              aria-label="Timeline ruler. Click to move the playhead. Drag to select a loop range."
+              aria-label="Timeline ruler. Click to move the playhead. Drag to select a loop range. Drag an existing loop to move it, or drag its ends to resize it."
               aria-valuemin={0}
               aria-valuemax={Math.round(visibleDuration)}
               aria-valuenow={Math.round(clamp(position, 0, visibleDuration))}
@@ -1227,8 +1335,27 @@ export function Arrangement({
                       clamp((shownLoopRange.end - shownLoopRange.start) / visibleDuration, 0, 1) * 100,
                     )}%`,
                   }}
-                  aria-hidden="true"
-                />
+                  role="group"
+                  aria-label={`Loop range ${formatClock(shownLoopRange.start, true)} to ${formatClock(shownLoopRange.end, true)}. Drag to move.`}
+                  onPointerDown={handleLoopBandPointerDown}
+                >
+                  <button
+                    type="button"
+                    className="loop-handle loop-handle-start"
+                    onPointerDown={(event) => handleLoopHandlePointerDown(event, 'start')}
+                    onKeyDown={(event) => nudgeLoopEdge(event, 'start')}
+                    aria-label={`Loop start ${formatClock(shownLoopRange.start, true)}. Drag or use arrow keys to adjust.`}
+                    title="Drag to adjust loop start"
+                  />
+                  <button
+                    type="button"
+                    className="loop-handle loop-handle-end"
+                    onPointerDown={(event) => handleLoopHandlePointerDown(event, 'end')}
+                    onKeyDown={(event) => nudgeLoopEdge(event, 'end')}
+                    aria-label={`Loop end ${formatClock(shownLoopRange.end, true)}. Drag or use arrow keys to adjust.`}
+                    title="Drag to adjust loop end"
+                  />
+                </div>
               ) : null}
               {ticks.map((tick) => (
                 <span
