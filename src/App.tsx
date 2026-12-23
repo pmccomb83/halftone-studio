@@ -545,6 +545,8 @@ export default function App() {
   const [inputOpen, setInputOpen] = useState(false);
   const [inputBusy, setInputBusy] = useState(false);
   const [inputGainDb, setInputGainDb] = useState(0);
+  const [inputAutoGain, setInputAutoGain] = useState(true);
+  const [inputGainEffectiveDb, setInputGainEffectiveDb] = useState(0);
   const [monitorOn, setMonitorOn] = useState(false);
   const [outputSinkSupported] = useState(() => engine.sinkSupported());
 
@@ -1033,6 +1035,8 @@ export default function App() {
             inputGainDb: isFiniteNumber(legacyDoc.inputGainDb)
               ? clamp(legacyDoc.inputGainDb, -12, 12)
               : 0,
+            inputAutoGain:
+              typeof legacyDoc.inputAutoGain === 'boolean' ? legacyDoc.inputAutoGain : true,
           };
           settings = legacySettings;
           await saveSettings(legacySettings);
@@ -1064,11 +1068,16 @@ export default function App() {
       const savedGain = isFiniteNumber(settings?.inputGainDb)
         ? clamp(settings.inputGainDb, -12, 12)
         : 0;
+      const savedAutoGain =
+        typeof settings?.inputAutoGain === 'boolean' ? settings.inputAutoGain : true;
       setSelectedInputId(savedInputId);
       setSelectedOutputId(savedOutputId);
       setInputGainDb(savedGain);
+      setInputGainEffectiveDb(savedGain);
+      setInputAutoGain(savedAutoGain);
       initialInputIdRef.current = savedInputId;
       initialOutputIdRef.current = savedOutputId;
+      engine.setInputAutoGain(savedAutoGain);
       engine.setInputGain(savedGain);
       setLibrary(songs);
 
@@ -1165,6 +1174,10 @@ export default function App() {
   }, [engine, inputGainDb]);
 
   useEffect(() => {
+    engine.setInputAutoGain(inputAutoGain);
+  }, [engine, inputAutoGain]);
+
+  useEffect(() => {
     engine.syncMix(tracks);
   }, [engine, tracks]);
 
@@ -1233,10 +1246,11 @@ export default function App() {
         inputId: selectedInputId,
         outputId: selectedOutputId,
         inputGainDb,
+        inputAutoGain,
       }).catch((error) => console.warn('Could not save the settings.', error));
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [hydrated, songId, selectedInputId, selectedOutputId, inputGainDb]);
+  }, [hydrated, songId, selectedInputId, selectedOutputId, inputGainDb, inputAutoGain]);
 
   // Measure loudness and peak after the mix or the master settles.
   useEffect(() => {
@@ -1392,9 +1406,13 @@ export default function App() {
     engine.callbacks.onInputEnded = () => {
       void inputEndedHandlerRef.current();
     };
+    engine.callbacks.onInputGainAdjusted = (db) => {
+      setInputGainEffectiveDb(Number(db.toFixed(1)));
+    };
     return () => {
       engine.callbacks.onPlaybackEnd = undefined;
       engine.callbacks.onInputEnded = undefined;
+      engine.callbacks.onInputGainAdjusted = undefined;
     };
   }, [engine]);
 
@@ -3000,6 +3018,8 @@ export default function App() {
           tempoDisabled={isRecording || transportBusy || autoBusy || exporting}
           metronomeOn={metronomeOn}
           inputGainDb={inputGainDb}
+          inputAutoGain={inputAutoGain}
+          inputGainEffectiveDb={inputGainEffectiveDb}
           monitorOn={monitorOn}
           inputOpen={inputOpen}
           inputStatus={inputStatus}
@@ -3017,6 +3037,7 @@ export default function App() {
           onTempoChange={handleTempoChange}
           onMetronomeToggle={() => setMetronomeOn((on) => !on)}
           onInputGainChange={setInputGainDb}
+          onInputAutoGainToggle={() => setInputAutoGain((on) => !on)}
           onMonitorToggle={() => {
             void handleMonitorToggle();
           }}

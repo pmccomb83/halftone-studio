@@ -116,7 +116,7 @@ Knobs support keyboard input. Focus a knob and use the arrow keys to change its 
 
 - Songs, audio clips, plug-in definitions, versions, and settings are stored in the browser's IndexedDB database named `halftone-studio`.
 - Saved audio is stored as mono floats.
-- Only the settings (active song, audio devices, input gain) and the last open song are restored on the next visit. Even so, save your work before you close the tab.
+- Only the settings (active song, audio devices, input gain, auto gain) and the last open song are restored on the next visit. Even so, save your work before you close the tab.
 - To delete the stored data, delete songs in the Library or clear the site data in your browser.
 - To reset the app fully, clear the site data for the app's address in your browser settings.
 

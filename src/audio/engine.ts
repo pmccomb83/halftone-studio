@@ -189,7 +189,12 @@ function paramLabel(name: string): string {
 type EngineCallbacks = {
   onPlaybackEnd?: () => void;
   onInputEnded?: () => void;
+  /** Effective input gain in dB, after the auto gain adjustment. */
+  onInputGainAdjusted?: (gainDb: number) => void;
 };
+
+/** Peak level the auto gain holds the input under (-1 dBFS). */
+const AUTO_GAIN_TARGET_PEAK = 0.89;
 
 const DEFAULT_MASTER: MasterSettings = {
   bypass: false,
@@ -618,6 +623,11 @@ export class StudioEngine {
   private recordDoneResolvers: Array<() => void> = [];
 
   private inputGainDb = 0;
+  private inputAutoGain = true;
+  private inputAutoTrimDb = 0;
+  private inputPreAnalyser: AnalyserNode | null = null;
+  private inputPreMeterBuf: Float32Array<ArrayBuffer> | null = null;
+  private autoGainTimer: number | null = null;
   private monitoring = false;
   private currentInputDeviceId = '';
   private inputSampleRate = 0;
@@ -806,15 +816,93 @@ export class StudioEngine {
     this.masterInsertSignature = insertChainSignature(defs);
   }
 
+  /** The gain the user set with the slider. Auto gain may lower it to avoid clipping. */
   setInputGain(db: number): void {
-    this.inputGainDb = db;
-    if (this.ctx && this.inputGain) {
-      this.inputGain.gain.setTargetAtTime(dbToGain(db), this.ctx.currentTime, 0.015);
-    }
+    this.inputGainDb = clamp(Number.isFinite(db) ? db : 0, -12, 12);
+    this.applyInputGain();
   }
 
   getInputGainDb(): number {
     return this.inputGainDb;
+  }
+
+  /** Gain applied to the input now, including the auto gain adjustment. */
+  getEffectiveInputGainDb(): number {
+    return this.effectiveInputGainDb();
+  }
+
+  setInputAutoGain(on: boolean): void {
+    this.inputAutoGain = on;
+    if (on) {
+      this.startAutoGainMonitor();
+      return;
+    }
+    this.stopAutoGainMonitor();
+    if (this.inputAutoTrimDb !== 0) {
+      this.inputAutoTrimDb = 0;
+      this.applyInputGain();
+    } else {
+      this.callbacks.onInputGainAdjusted?.(this.effectiveInputGainDb());
+    }
+  }
+
+  getInputAutoGain(): boolean {
+    return this.inputAutoGain;
+  }
+
+  private effectiveInputGainDb(): number {
+    return clamp(this.inputGainDb + this.inputAutoTrimDb, -36, 12);
+  }
+
+  private applyInputGain(smooth = 0.015): void {
+    const effective = this.effectiveInputGainDb();
+    if (this.ctx && this.inputGain) {
+      this.inputGain.gain.setTargetAtTime(dbToGain(effective), this.ctx.currentTime, smooth);
+    }
+    this.callbacks.onInputGainAdjusted?.(effective);
+  }
+
+  private startAutoGainMonitor(): void {
+    if (this.autoGainTimer !== null || !this.inputAutoGain) return;
+    if (!this.inputPreAnalyser || !this.inputPreMeterBuf) return;
+    this.autoGainTimer = window.setInterval(() => this.tickAutoGain(), 60);
+  }
+
+  private stopAutoGainMonitor(): void {
+    if (this.autoGainTimer !== null) {
+      window.clearInterval(this.autoGainTimer);
+      this.autoGainTimer = null;
+    }
+  }
+
+  /**
+   * Read the pre-gain peak. Lower the gain at once if the input would clip,
+   * and ease it back toward the user setting when there is headroom again.
+   */
+  private tickAutoGain(): void {
+    const analyser = this.inputPreAnalyser;
+    const buf = this.inputPreMeterBuf;
+    if (!this.inputAutoGain || !analyser || !buf || !this.ctx) return;
+    analyser.getFloatTimeDomainData(buf);
+    let peak = 0;
+    for (let i = 0; i < buf.length; i += 1) {
+      const magnitude = Math.abs(buf[i]);
+      if (magnitude > peak) peak = magnitude;
+    }
+    if (peak < 0.0005) return;
+    const outputPeak = peak * dbToGain(this.effectiveInputGainDb());
+    let nextTrim = this.inputAutoTrimDb;
+    if (outputPeak > AUTO_GAIN_TARGET_PEAK) {
+      const neededDb = 20 * Math.log10(AUTO_GAIN_TARGET_PEAK / peak);
+      const trimmed = clamp(neededDb - this.inputGainDb, -60, 0);
+      nextTrim = Math.min(this.inputAutoTrimDb, trimmed);
+    } else if (this.inputAutoTrimDb < 0 && outputPeak < AUTO_GAIN_TARGET_PEAK * 0.5) {
+      nextTrim = Math.min(0, this.inputAutoTrimDb + 0.5);
+    }
+    if (Math.abs(nextTrim - this.inputAutoTrimDb) < 0.05) return;
+    const attack = nextTrim < this.inputAutoTrimDb;
+    this.inputAutoTrimDb = nextTrim;
+    this.applyInputGain(attack ? 0.02 : 0.08);
   }
 
   private async ensureContext(): Promise<SinkAudioContext> {
@@ -917,7 +1005,11 @@ export class StudioEngine {
 
     this.inputSource = ctx.createMediaStreamSource(stream);
     this.inputGain = ctx.createGain();
-    this.inputGain.gain.value = dbToGain(this.inputGainDb);
+    this.inputGain.gain.value = dbToGain(this.effectiveInputGainDb());
+
+    this.inputPreAnalyser = ctx.createAnalyser();
+    this.inputPreAnalyser.fftSize = 1024;
+    this.inputPreMeterBuf = new Float32Array(this.inputPreAnalyser.fftSize);
 
     this.inputAnalyser = ctx.createAnalyser();
     this.inputAnalyser.fftSize = 1024;
@@ -932,9 +1024,14 @@ export class StudioEngine {
     this.monitorGain.gain.value = this.monitoring ? 1 : 0;
 
     this.inputSource.connect(this.inputGain);
+    this.inputSource.connect(this.inputPreAnalyser);
+    this.inputPreAnalyser.connect(this.inputSilencer);
     this.inputGain.connect(this.inputAnalyser);
     this.inputGain.connect(this.monitorGain);
     this.monitorGain.connect(ctx.destination);
+
+    this.startAutoGainMonitor();
+    this.callbacks.onInputGainAdjusted?.(this.effectiveInputGainDb());
 
     const openedStream = stream;
     track.onended = () => {
@@ -969,8 +1066,10 @@ export class StudioEngine {
         // Already disconnected.
       }
     }
+    this.stopAutoGainMonitor();
     this.inputGain?.disconnect();
     this.inputAnalyser?.disconnect();
+    this.inputPreAnalyser?.disconnect();
     this.inputSilencer?.disconnect();
     this.monitorGain?.disconnect();
     if (this.inputStream) {
@@ -983,9 +1082,12 @@ export class StudioEngine {
     this.inputSource = null;
     this.inputGain = null;
     this.inputAnalyser = null;
+    this.inputPreAnalyser = null;
     this.inputSilencer = null;
     this.monitorGain = null;
     this.inputMeterBuf = null;
+    this.inputPreMeterBuf = null;
+    this.inputAutoTrimDb = 0;
     this.inputSampleRate = 0;
     this.monitoring = false;
   }

@@ -52,6 +52,8 @@ export type LibrarySettings = {
   inputId: string;
   outputId: string;
   inputGainDb: number;
+  /** Lower the input gain automatically when the input would clip. */
+  inputAutoGain: boolean;
 };
 
 /** Loose shape for reading saved data. Validate fields before use. */
@@ -71,6 +73,7 @@ export type LoadedStoredSession = {
   inputId?: unknown;
   outputId?: unknown;
   inputGainDb?: unknown;
+  inputAutoGain?: unknown;
   updatedAt?: unknown;
 };
 

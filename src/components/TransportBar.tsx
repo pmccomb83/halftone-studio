@@ -30,6 +30,8 @@ type TransportBarProps = {
   tempoDisabled: boolean;
   metronomeOn: boolean;
   inputGainDb: number;
+  inputAutoGain: boolean;
+  inputGainEffectiveDb: number;
   monitorOn: boolean;
   inputOpen: boolean;
   inputStatus: InputStatus;
@@ -41,6 +43,7 @@ type TransportBarProps = {
   onTempoChange: (bpm: number) => void;
   onMetronomeToggle: () => void;
   onInputGainChange: (db: number) => void;
+  onInputAutoGainToggle: () => void;
   onMonitorToggle: () => void;
 };
 
@@ -66,6 +69,8 @@ export function TransportBar({
   tempoDisabled,
   metronomeOn,
   inputGainDb,
+  inputAutoGain,
+  inputGainEffectiveDb,
   monitorOn,
   inputOpen,
   inputStatus,
@@ -77,6 +82,7 @@ export function TransportBar({
   onTempoChange,
   onMetronomeToggle,
   onInputGainChange,
+  onInputAutoGainToggle,
   onMonitorToggle,
 }: TransportBarProps) {
   const [tempoText, setTempoText] = useState(String(tempo));
@@ -117,6 +123,8 @@ export function TransportBar({
         ? `Armed · ${armedTrackName}`
         : 'No track armed';
   const recordDisabled = transportBusy || disabled;
+  const shownGainDb = inputAutoGain ? inputGainEffectiveDb : inputGainDb;
+  const autoTrimming = inputAutoGain && inputGainEffectiveDb < inputGainDb - 0.05;
 
   return (
     <div
@@ -216,10 +224,28 @@ export function TransportBar({
             <em>BPM</em>
           </span>
         </label>
-        <label className="gain-control">
-          <span className="mini-label">
-            Input gain <b>{formatSigned(inputGainDb, 1, ' dB')}</b>
-          </span>
+        <div className="gain-control">
+          <div className="gain-control-head">
+            <span className="mini-label">
+              Input gain <b>{formatSigned(shownGainDb, 1, ' dB')}</b>
+            </span>
+            <button
+              type="button"
+              className={`auto-gain-toggle${inputAutoGain ? ' is-on' : ''}`}
+              onClick={onInputAutoGainToggle}
+              aria-pressed={inputAutoGain}
+              aria-label={`Auto gain ${inputAutoGain ? 'on' : 'off'}`}
+              title={
+                inputAutoGain
+                  ? autoTrimming
+                    ? 'Auto gain is lowering the input to avoid clipping. Click to turn it off.'
+                    : 'Auto gain is on. It lowers the input when it would clip. Click to turn it off.'
+                  : 'Auto gain is off. Click to lower the input automatically when it would clip.'
+              }
+            >
+              Auto
+            </button>
+          </div>
           <input
             type="range"
             className="dark-range"
@@ -229,9 +255,14 @@ export function TransportBar({
             value={inputGainDb}
             onChange={(event) => onInputGainChange(Number(event.target.value))}
             aria-label="Input gain"
+            title={
+              inputAutoGain
+                ? 'Gain setting. Auto gain can lower this to avoid clipping.'
+                : 'Input gain setting'
+            }
             style={{ '--fill': `${((inputGainDb + 12) / 24) * 100}%` } as CSSProperties}
           />
-        </label>
+        </div>
         <button
           type="button"
           className={`metronome-toggle${metronomeOn ? ' is-on' : ''}`}
