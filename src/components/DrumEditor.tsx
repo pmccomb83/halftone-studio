@@ -5,16 +5,19 @@ import {
   DEFAULT_DRUM_BPM,
   DRUM_BPM_MAX,
   DRUM_BPM_MIN,
+  DRUM_KITS,
   DRUM_SAMPLE_RATE,
   DRUM_STEPS,
   DRUM_VOICES,
   defaultDrumPattern,
   emptyDrumPattern,
+  getDrumKit,
   renderDrumHit,
   renderDrumPattern,
+  sanitizeDrumKit,
 } from '../audio/drums';
 import { clamp } from '../lib/presets';
-import type { DrumPattern, DrumVoiceId } from '../types';
+import type { DrumKitId, DrumPattern, DrumVoiceId } from '../types';
 
 type DrumEditorProps = {
   engine: StudioEngine;
@@ -38,6 +41,7 @@ function clonePattern(pattern: DrumPattern): DrumPattern {
       DRUM_BPM_MAX,
     ),
     steps: DRUM_STEPS,
+    kit: sanitizeDrumKit(pattern.kit),
     voices,
   };
 }
@@ -57,9 +61,13 @@ export function DrumEditor({
 
   const hitSamples = useMemo(() => {
     const samples = {} as Record<DrumVoiceId, Float32Array>;
-    for (const voice of DRUM_VOICES) samples[voice.id] = renderDrumHit(voice.id, DRUM_SAMPLE_RATE);
+    for (const voice of DRUM_VOICES) {
+      samples[voice.id] = renderDrumHit(voice.id, DRUM_SAMPLE_RATE, pattern.kit);
+    }
     return samples;
-  }, []);
+  }, [pattern.kit]);
+
+  const currentKit = getDrumKit(pattern.kit);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -82,6 +90,13 @@ export function DrumEditor({
   const auditionBeat = () => {
     const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
     void engine.previewSample(rendered.data, DRUM_SAMPLE_RATE).catch(() => undefined);
+  };
+
+  const selectKit = (kit: DrumKitId) => {
+    if (kit === pattern.kit) return;
+    setPattern((previous) => ({ ...previous, kit }));
+    const preview = renderDrumHit('kick', DRUM_SAMPLE_RATE, kit);
+    void engine.previewSample(preview, DRUM_SAMPLE_RATE).catch(() => undefined);
   };
 
   const toggleStep = (voice: DrumVoiceId, step: number) => {
@@ -192,6 +207,25 @@ export function DrumEditor({
               <span>Play beat</span>
             </button>
           </div>
+        </div>
+
+        <div className="drum-kits" role="group" aria-label="Drum kit presets">
+          <span className="drum-kits-label">Kit</span>
+          <div className="drum-kit-row">
+            {DRUM_KITS.map((kit) => (
+              <button
+                key={kit.id}
+                type="button"
+                className={`drum-kit-chip${pattern.kit === kit.id ? ' is-active' : ''}`}
+                aria-pressed={pattern.kit === kit.id}
+                title={kit.blurb}
+                onClick={() => selectKit(kit.id)}
+              >
+                {kit.name}
+              </button>
+            ))}
+          </div>
+          <span className="drum-kit-blurb">{currentKit.blurb}</span>
         </div>
 
         <div className="drum-grid-scroll">

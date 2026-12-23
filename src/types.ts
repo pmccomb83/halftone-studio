@@ -48,10 +48,14 @@ export type TrackKind = 'audio' | 'drum';
 
 export type DrumVoiceId = 'kick' | 'snare' | 'clap' | 'closedHat' | 'openHat';
 
-/** One bar of a 16-step drum pattern. */
+export type DrumKitId = 'studio' | '808' | '909' | 'lofi' | 'acoustic';
+
+/** One bar of a 16-step drum pattern, played with one preset drum kit. */
 export type DrumPattern = {
   bpm: number;
   steps: number;
+  /** Preset kit that sets the sound of each drum voice. */
+  kit: DrumKitId;
   voices: Record<DrumVoiceId, boolean[]>;
 };
 
