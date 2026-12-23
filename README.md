@@ -1,1 +1,167 @@
-# studio
+# Halftone Studio
+
+Halftone Studio is a browser-based audio studio for recording takes, arranging tracks, and mastering a song. It runs fully in the browser with the Web Audio API. All songs, audio, and settings stay on your device in IndexedDB. Nothing is sent to a server.
+
+The app is an installable Progressive Web App (PWA). After the first visit, it works offline.
+
+## Features
+
+- **Song library** — Create, open, and delete songs. Each song is saved on its own in the library.
+- **Multitrack recording** — Arm a track, pick an input device, monitor through headphones, and record takes. A metronome and a loop region help you stay in time.
+- **Audio import** — Add WAV, MP3, M4A, OGG, or FLAC files to a track.
+- **Arrangement** — Move, trim, split, duplicate, and delete clips on a timeline. Set track volume, pan, mute, and solo.
+- **Song key and tempo** — Set a song key to transpose audio clips. Set a tempo that keeps drum clips on the beat.
+- **Drum machine** — Build beats with a step grid. Choose from 12 drum kits, set bars, time signature, and patterns (A, B, C, ...). Add fills and humanize the timing.
+- **Insert effects (FX rack)** — Add insert effects to any track or the master bus. Import your own Web Audio plug-ins (`.js` AudioWorklet files). Native VST/VST3 plug-ins cannot run in a browser.
+- **Mastering chain** — Shape the mix with low, mid, and high tone, warmth (saturation), glue (compression), output gain, and a peak ceiling. Use presets (Streaming, Warm tape, Club, Vinyl cut, Clean) or set the controls by hand.
+- **Loudness metering and auto master** — See integrated loudness (LUFS), peak level, and loudness before the master. Choose a target (−14, −11, or −9 LUFS) and let Auto master match it.
+- **Export** — Export the mastered mix as a 16-bit or 24-bit WAV at 44.1 or 48 kHz. Export one track as a WAV, or export all tracks as a ZIP of 24-bit WAV stems.
+- **Version history** — Each save creates a version. Open History to restore an earlier version.
+- **Install and offline use** — Install the app from a supported browser. Use it without a network connection.
+
+## Tech stack
+
+- [React 19](https://react.dev/) and [TypeScript](https://www.typescriptlang.org/)
+- [Vite 8](https://vite.dev/) for development and builds
+- [vite-plugin-pwa](https://vite-pwa-org.netlify.app/) and Workbox for the service worker and web app manifest
+- Web Audio API (`AudioContext`, `OfflineAudioContext`, `AudioWorklet`) for recording, playback, processing, and rendering
+- IndexedDB for local storage of songs, audio, plug-ins, versions, and settings
+- `lucide-react` for icons, `sharp` for icon generation
+
+There is no backend and no database server.
+
+## Requirements
+
+- [Node.js](https://nodejs.org/) **20.19 or newer** (or 22.12 or newer). Vite 8 requires this.
+- npm (included with Node.js)
+- A modern desktop browser based on Chromium or Firefox, or Safari on macOS/iOS. For recording, the browser must support `getUserMedia` and `AudioWorklet`.
+- A microphone, if you want to record takes.
+
+The app uses HTTPS or `localhost` for microphone access. Browsers block microphone access on plain HTTP addresses that are not `localhost`.
+
+## Getting started
+
+1. Install the dependencies from the lockfile:
+
+   ```bash
+   npm ci
+   ```
+
+2. Start the development server:
+
+   ```bash
+   npm run dev
+   ```
+
+3. Open the URL that Vite prints. By default it is:
+
+   ```
+   http://localhost:3000
+   ```
+
+   The dev server listens on all network interfaces (`0.0.0.0`) on port `3000`.
+
+### Build and preview the production version
+
+```bash
+npm run build
+npm run preview
+```
+
+`npm run build` runs the TypeScript type check, then builds the app into `dist/`.
+`npm run preview` serves `dist/` on port `3000`.
+
+To make the service worker work during a preview on a remote host, set `PREVIEW_HOST` to that host name:
+
+```bash
+PREVIEW_HOST=my-preview.example.com npm run preview
+```
+
+## Available scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Start the Vite dev server on port 3000. |
+| `npm run build` | Type-check with `tsc --noEmit`, then build to `dist/`. |
+| `npm run preview` | Serve the production build from `dist/`. |
+| `npm run typecheck` | Run the TypeScript type checker only. |
+| `npm run icons` | Regenerate the app icons in `public/` from the SVG design with `sharp`. |
+
+## How to use the app
+
+1. **Start a song.** On the Library page, select **New song**. To edit a saved song, open it from the library list.
+2. **Set up audio.** In the Studio, open the input and output setup. Choose your microphone and select **Enable input**. The browser asks for microphone permission the first time. Choose your output device if you want a specific speaker or headphones.
+3. **Record a take.** Arm a track, then select Record on the transport bar. Select Stop to finish the take. The take is added to the armed track.
+4. **Import audio.** Select the import button on a track to add an audio file.
+5. **Arrange.** Drag clips on the timeline to move them. Drag clip edges to trim. Use the clip inspector to split, duplicate, set gain, or delete a clip.
+6. **Add drums.** Select **Add drum track**, then open the drum editor. Place hits on the step grid, choose a kit, and set the tempo. Select Apply to render the beat into a clip.
+7. **Add effects.** Use the FX rack to add insert effects to a track or the master bus. Select **Import plug-in (.js)** to load your own AudioWorklet plug-in.
+8. **Master.** Use the Master panel to pick a preset, turn the knobs, and set a loudness target and ceiling. Select **Auto master** to match the target loudness.
+9. **Save.** Select **Save**, or press `Ctrl+S` (`Cmd+S` on macOS). Each save creates a new version. The app does not save automatically. It warns you if you close the tab with unsaved changes.
+10. **Export.** Select **Export master** for the final WAV. Select **Export song** for a ZIP of all track stems.
+11. **Install.** In a supported browser, select **Install app** to install it as a standalone app for offline use.
+
+### Keyboard shortcuts (Studio)
+
+| Key | Action |
+| --- | --- |
+| `Space` | Play or pause. |
+| `Delete` or `Backspace` | Delete the selected clip. |
+| `Ctrl+S` / `Cmd+S` | Save the current song. |
+| `Escape` | Close the open dialog or cancel a prompt. |
+
+Knobs support keyboard input. Focus a knob and use the arrow keys to change its value. Double-click a knob to reset it to its default value.
+
+## Audio and data
+
+- Songs, audio clips, plug-in definitions, versions, and settings are stored in the browser's IndexedDB database named `halftone-studio`.
+- Saved audio is stored as mono floats.
+- Only the settings (active song, audio devices, input gain) and the last open song are restored on the next visit. Even so, save your work before you close the tab.
+- To delete the stored data, delete songs in the Library or clear the site data in your browser.
+- To reset the app fully, clear the site data for the app's address in your browser settings.
+
+## Browser notes
+
+- Microphone access needs a secure context: `https://` or `http://localhost`.
+- Output device selection uses `AudioContext.setSinkId`. Browsers that do not support it route audio to the system default output.
+- Plug-ins must be Web Audio modules: a `.js` or `.mjs` file that registers one or more `AudioWorkletProcessor` classes.
+- On iOS, recording works in Safari, subject to the iOS microphone permission prompt.
+
+## Project structure
+
+```
+├── index.html
+├── package.json
+├── vite.config.ts             # Vite, React, and PWA plugin settings
+├── tsconfig.json
+├── public/
+│   ├── capture-processor.js   # AudioWorklet processor for recording
+│   ├── drums/samples.bin      # Bundled drum sample bank
+│   ├── drums/ATTRIBUTION.txt  # Drum sample credits and licences
+│   └── ...                    # Icons and PWA assets
+├── scripts/
+│   ├── generate-icons.mjs     # Creates PNG and ICO icons from the SVG design
+│   └── build_drum_samples.py  # Dev helper that packs the drum sample bank
+└── src/
+    ├── main.tsx               # App entry point
+    ├── App.tsx                # App state, save/load, recording and export flows
+    ├── types.ts               # Shared types
+    ├── styles.css             # App styles
+    ├── audio/                 # Audio engine, drums, import, loudness, WAV, ZIP, peaks
+    ├── components/            # UI components (arrangement, transport, drums, FX, ...)
+    └── lib/                   # Presets, device mapping, IndexedDB storage
+```
+
+## Development notes
+
+- `scripts/generate-icons.mjs` writes `icon.svg`, the PWA icons, the Apple touch icon, and `favicon.ico` into `public/`.
+- `scripts/build_drum_samples.py` is a development helper. It needs local source sample packs in `/tmp/drumzips` and `ffmpeg`. You do not need it to run or build the app, because the packed sample bank is already in `public/drums/samples.bin` and `src/audio/drumSampleBank.ts`.
+
+## Credits and licences
+
+- **Drum samples:** The bundled drum samples come from free sample packs. Some are CC0 1.0 / Public Domain, and some are CC BY 4.0 and need credit. See [public/drums/ATTRIBUTION.txt](public/drums/ATTRIBUTION.txt) for the full list, sources, and licences.
+- **Fonts:** DM Sans, Fraunces, and IBM Plex Mono are loaded through `@fontsource` packages. Each font keeps its own licence.
+
+## Licence
+
+No project licence file is included in this repository. Add one before you share or distribute the code.
