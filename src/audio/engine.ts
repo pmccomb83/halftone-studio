@@ -379,6 +379,8 @@ function fadeOutBuffer(buffer: AudioBuffer, seconds = 0.006): void {
 export type RenderOptions = {
   flat?: boolean;
   applyCeiling?: boolean;
+  /** Render only this track, ignoring mute and solo, for individual track export. */
+  stemTrackId?: string;
 };
 
 /**
@@ -413,10 +415,12 @@ export async function renderMix(
     }
   }
 
+  const stemTrackId = options.stemTrackId;
   const anySolo = tracks.some((track) => track.soloed);
   const bufferCache = new Map<string, AudioBuffer>();
   for (const track of tracks) {
-    const gainValue = effectiveGain(track, anySolo);
+    if (stemTrackId !== undefined && track.id !== stemTrackId) continue;
+    const gainValue = stemTrackId !== undefined ? clamp(track.volume, 0, 2) : effectiveGain(track, anySolo);
     if (gainValue <= 0 || track.clips.length === 0) continue;
     const trackGain = ctx.createGain();
     trackGain.gain.value = gainValue;
@@ -551,6 +555,34 @@ export async function renderMasteredMix(
   masterInserts: PluginInstance[] = [],
 ): Promise<AudioBuffer> {
   return renderMix(tracks, master, sampleRate, { applyCeiling: true }, masterInserts);
+}
+
+export type TrackStem = {
+  track: Track;
+  buffer: AudioBuffer;
+};
+
+/**
+ * Render every track with clips as its own stereo WAV buffer. Each stem keeps
+ * the track's clips, inserts, volume and pan, but skips mute, solo and the
+ * master chain. All stems share the full arrangement length so they line up.
+ */
+export async function renderTrackStems(
+  tracks: Track[],
+  master: MasterSettings,
+  sampleRate: number,
+): Promise<TrackStem[]> {
+  const duration = mixDuration(tracks);
+  if (tracks.length === 0 || duration <= 0) {
+    throw new Error('Record or import audio before rendering.');
+  }
+  const stems: TrackStem[] = [];
+  for (const track of tracks) {
+    if (track.clips.length === 0) continue;
+    const buffer = await renderMix(tracks, master, sampleRate, { flat: true, stemTrackId: track.id });
+    stems.push({ track, buffer });
+  }
+  return stems;
 }
 
 export function exportBufferChannels(buffer: AudioBuffer): Float32Array[] {
