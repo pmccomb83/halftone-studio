@@ -7146,7 +7146,9 @@ body {
   color: #fff0e8;
 }
 
-.drum-kits {
+.drum-kits,
+.drum-patterns,
+.drum-levels {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -7158,7 +7160,148 @@ body {
   background: #14161a;
 }
 
-.drum-kits-label {
+.drum-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.drum-bars-label {
+  margin-right: 3px;
+}
+
+.drum-bars-btn {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #1f2228;
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.drum-bars-btn:hover {
+  border-color: var(--line-strong);
+  background: #282c33;
+  color: var(--ink);
+}
+
+.drum-bars-btn.is-active {
+  border-color: rgba(242, 107, 69, 0.6);
+  background: rgba(242, 107, 69, 0.18);
+  color: #ffb193;
+}
+
+.drum-pattern-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.drum-pattern-tab,
+.drum-pattern-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  min-width: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #1f2228;
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.drum-pattern-tab:hover,
+.drum-pattern-add:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: #282c33;
+  color: var(--ink);
+}
+
+.drum-pattern-tab.is-active {
+  border-color: rgba(242, 107, 69, 0.6);
+  background: rgba(242, 107, 69, 0.18);
+  color: #ffb193;
+}
+
+.drum-pattern-add:disabled {
+  opacity: 0.4;
+}
+
+.drum-pattern-remove {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  margin-left: 4px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.drum-pattern-remove:hover {
+  border-color: rgba(212, 78, 56, 0.5);
+  color: #ff9c8a;
+}
+
+.drum-levels {
+  gap: 8px 22px;
+}
+
+.drum-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.drum-slider input[type='range'] {
+  width: 120px;
+  accent-color: var(--orange);
+  cursor: pointer;
+}
+
+.drum-slider em {
+  min-width: 34px;
+  color: var(--ink-soft);
+  font-style: normal;
+  text-align: right;
+}
+
+.drum-kits-label,
+.drum-bars-label {
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: 9px;
@@ -7224,7 +7367,7 @@ body {
 
 .drum-row {
   display: grid;
-  grid-template-columns: 104px repeat(16, minmax(0, 1fr));
+  grid-template-columns: 104px repeat(var(--drum-steps, 16), minmax(0, 1fr));
   gap: 4px;
   align-items: center;
 }
@@ -7274,6 +7417,10 @@ body {
   font-weight: 500;
 }
 
+.drum-step-num.is-bar {
+  color: #ffb193;
+}
+
 .drum-voice {
   display: inline-flex;
   align-items: center;
@@ -7315,13 +7462,25 @@ body {
   border: 1px solid var(--line);
   border-radius: 6px;
   background: #181a1f;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   transition:
     border-color 0.12s,
-    background 0.12s;
+    background 0.12s,
+    box-shadow 0.12s;
 }
 
 .drum-cell.is-beat {
   border-left-color: rgba(255, 255, 255, 0.26);
+}
+
+.drum-cell.is-bar {
+  border-left-color: rgba(255, 177, 147, 0.55);
+}
+
+.drum-cell.is-selected {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.38) inset;
 }
 
 .drum-cell span {
@@ -7352,7 +7511,8 @@ body {
 .drum-cell.is-on span {
   background: var(--voice-color, var(--orange));
   box-shadow: 0 0 8px color-mix(in srgb, var(--voice-color, var(--orange)) 55%, transparent);
-  transform: scale(1.08);
+  opacity: calc(0.5 + var(--vel, 1) * 0.5);
+  transform: scale(calc(0.55 + var(--vel, 1) * 0.65));
 }
 
 .drum-foot {

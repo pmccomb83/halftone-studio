@@ -75,15 +75,31 @@ export type TrackKind = 'audio' | 'drum';
 
 export type DrumVoiceId = 'kick' | 'snare' | 'clap' | 'closedHat' | 'openHat';
 
-export type DrumKitId = 'studio' | '808' | '909' | 'lofi' | 'acoustic';
+export type DrumKitId = 'electric' | '808' | '909' | 'lofi' | 'acoustic';
 
-/** One bar of a 16-step drum pattern, played with one preset drum kit. */
+/** Pattern length in bars. Each bar has 16 sixteenth-note steps. */
+export type DrumBars = 1 | 2 | 4;
+
+/** Step velocities for each voice. 0 is off, 1 is full velocity. */
+export type DrumVoiceGrid = Record<DrumVoiceId, number[]>;
+
+/** One named pattern (A, B, C...) in a drum clip. */
+export type DrumPatternSection = {
+  voices: DrumVoiceGrid;
+};
+
 export type DrumPattern = {
   bpm: number;
-  steps: number;
+  /** Length of every pattern in the bank, in bars. */
+  bars: DrumBars;
   /** Preset kit that sets the sound of each drum voice. */
   kit: DrumKitId;
-  voices: Record<DrumVoiceId, boolean[]>;
+  /** Preview volume from 0 to 1. */
+  volume: number;
+  /** Id of the active pattern that plays. */
+  active: string;
+  /** Pattern bank: A, B, C and more. */
+  patterns: Record<string, DrumPatternSection>;
 };
 
 /** A placed region of audio on a track. Clips can share one audio source. */

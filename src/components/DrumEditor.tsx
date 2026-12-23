@@ -1,23 +1,39 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Drum, Play, RotateCcw, Square, Trash2, X } from 'lucide-react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
+import { Drum, Play, Plus, RotateCcw, Square, Trash2, X } from 'lucide-react';
 import type { StudioEngine } from '../audio/engine';
 import {
   DEFAULT_DRUM_BPM,
+  DRUM_BARS_OPTIONS,
   DRUM_BPM_MAX,
   DRUM_BPM_MIN,
   DRUM_KITS,
+  DRUM_MAX_PATTERNS,
   DRUM_SAMPLE_RATE,
-  DRUM_STEPS,
   DRUM_VOICES,
+  activeDrumVoices,
+  addDrumPattern,
   defaultDrumPattern,
-  emptyDrumPattern,
+  defaultDrumSection,
+  emptyDrumSection,
   getDrumKit,
+  patternIds,
+  patternSteps,
+  removeDrumPattern,
   renderDrumHit,
   renderDrumPattern,
-  sanitizeDrumKit,
+  sanitizeDrumPattern,
+  setActiveDrumVoices,
+  setDrumBars,
 } from '../audio/drums';
 import { clamp } from '../lib/presets';
-import type { DrumKitId, DrumPattern, DrumVoiceId } from '../types';
+import type {
+  DrumBars,
+  DrumKitId,
+  DrumPattern,
+  DrumVoiceGrid,
+  DrumVoiceId,
+} from '../types';
 
 type DrumEditorProps = {
   engine: StudioEngine;
@@ -29,22 +45,20 @@ type DrumEditorProps = {
 };
 
 function clonePattern(pattern: DrumPattern): DrumPattern {
-  const voices = {} as Record<DrumVoiceId, boolean[]>;
-  for (const voice of DRUM_VOICES) {
-    const steps = pattern.voices[voice.id] ?? [];
-    voices[voice.id] = Array.from({ length: DRUM_STEPS }, (_, step) => Boolean(steps[step]));
-  }
-  return {
-    bpm: clamp(
-      Number.isFinite(pattern.bpm) ? Math.round(pattern.bpm) : DEFAULT_DRUM_BPM,
-      DRUM_BPM_MIN,
-      DRUM_BPM_MAX,
-    ),
-    steps: DRUM_STEPS,
-    kit: sanitizeDrumKit(pattern.kit),
-    voices,
-  };
+  const safe = sanitizeDrumPattern(pattern);
+  if (safe) return safe;
+  const fallback = defaultDrumPattern(DEFAULT_DRUM_BPM);
+  return fallback;
 }
+
+function cellKey(voice: DrumVoiceId, step: number): string {
+  return `${voice}:${step}`;
+}
+
+type DragState = {
+  targetOn: boolean;
+  visited: Set<string>;
+};
 
 /** Step sequencer for creating and editing drum clips. */
 export function DrumEditor({
@@ -58,7 +72,14 @@ export function DrumEditor({
   const [pattern, setPattern] = useState<DrumPattern>(() => clonePattern(initialPattern));
   const [bpmText, setBpmText] = useState(String(initialPattern.bpm));
   const [looping, setLooping] = useState(false);
+  const [selection, setSelection] = useState<Set<string>>(() => new Set());
+  const [velocity, setVelocity] = useState(0.9);
+  const dragRef = useRef<DragState | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+
+  const steps = patternSteps(pattern.bars);
+  const voices = activeDrumVoices(pattern);
+  const patternList = patternIds(pattern);
 
   const hitSamples = useMemo(() => {
     const samples = {} as Record<DrumVoiceId, Float32Array>;
@@ -84,9 +105,25 @@ export function DrumEditor({
     };
   }, [onClose]);
 
+  useEffect(() => {
+    engine.setPreviewVolume(pattern.volume);
+  }, [engine, pattern.volume]);
+
   const auditionHit = (voice: DrumVoiceId) => {
     void engine.previewSample(hitSamples[voice], DRUM_SAMPLE_RATE).catch(() => undefined);
   };
+
+  useEffect(() => {
+    const endDrag = () => {
+      dragRef.current = null;
+    };
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    return () => {
+      window.removeEventListener('pointerup', endDrag);
+      window.removeEventListener('pointercancel', endDrag);
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -94,13 +131,23 @@ export function DrumEditor({
     };
   }, [engine]);
 
-  // Re-render the loop when the pattern or tempo changes, so edits and tempo
-  // changes are heard straight away.
+  // Re-render the loop when the pattern, bars, kit, active pattern or tempo
+  // changes, so edits and pattern switches are heard straight away.
   useEffect(() => {
     if (!looping) return;
     const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
     engine.updatePreviewLoop(rendered.data, DRUM_SAMPLE_RATE);
-  }, [looping, pattern, engine]);
+    // Volume changes are applied through setPreviewVolume, not by rebuilding the loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    looping,
+    engine,
+    pattern.bpm,
+    pattern.bars,
+    pattern.kit,
+    pattern.active,
+    pattern.patterns,
+  ]);
 
   const toggleBeatLoop = () => {
     if (looping) {
@@ -120,16 +167,54 @@ export function DrumEditor({
     void engine.previewSample(preview, DRUM_SAMPLE_RATE).catch(() => undefined);
   };
 
-  const toggleStep = (voice: DrumVoiceId, step: number) => {
-    const nextOn = !pattern.voices[voice][step];
-    setPattern((previous) => ({
-      ...previous,
-      voices: {
-        ...previous.voices,
-        [voice]: previous.voices[voice].map((on, index) => (index === step ? nextOn : on)),
-      },
-    }));
-    if (nextOn) auditionHit(voice);
+  const setCellVelocity = (voice: DrumVoiceId, step: number, value: number, audition: boolean) => {
+    setPattern((previous) => {
+      const current = activeDrumVoices(previous);
+      const grid = current[voice];
+      if (!grid || (grid[step] ?? 0) === value) return previous;
+      const next: DrumVoiceGrid = {
+        ...current,
+        [voice]: grid.map((cell, index) => (index === step ? value : cell)),
+      };
+      return setActiveDrumVoices(previous, next);
+    });
+    if (audition) auditionHit(voice);
+  };
+
+  const startDrag = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    voice: DrumVoiceId,
+    step: number,
+  ) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const key = cellKey(voice, step);
+    const isOn = (voices[voice]?.[step] ?? 0) > 0;
+    const targetOn = !isOn;
+    dragRef.current = { targetOn, visited: new Set([key]) };
+    setSelection(new Set([key]));
+    setCellVelocity(voice, step, targetOn ? velocity : 0, targetOn);
+  };
+
+  const continueDrag = (voice: DrumVoiceId, step: number) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const key = cellKey(voice, step);
+    if (drag.visited.has(key)) return;
+    drag.visited.add(key);
+    setSelection((previous) => {
+      const next = new Set(previous);
+      next.add(key);
+      return next;
+    });
+    setCellVelocity(voice, step, drag.targetOn ? velocity : 0, drag.targetOn);
+  };
+
+  const toggleCellByKey = (voice: DrumVoiceId, step: number) => {
+    const key = cellKey(voice, step);
+    const isOn = (voices[voice]?.[step] ?? 0) > 0;
+    setSelection(new Set([key]));
+    setCellVelocity(voice, step, isOn ? 0 : velocity, !isOn);
   };
 
   const applyBpmText = (text: string) => {
@@ -142,11 +227,76 @@ export function DrumEditor({
 
   const commitBpm = () => {
     const value = Number(bpmText);
-    const bpm = Number.isFinite(value) && bpmText.trim() !== ''
-      ? clamp(Math.round(value), DRUM_BPM_MIN, DRUM_BPM_MAX)
-      : pattern.bpm;
+    const bpm =
+      Number.isFinite(value) && bpmText.trim() !== ''
+        ? clamp(Math.round(value), DRUM_BPM_MIN, DRUM_BPM_MAX)
+        : pattern.bpm;
     setBpmText(String(bpm));
     setPattern((previous) => (previous.bpm === bpm ? previous : { ...previous, bpm }));
+  };
+
+  const changeVolume = (value: number) => {
+    const volume = clamp(value, 0, 1);
+    setPattern((previous) => ({ ...previous, volume }));
+    engine.setPreviewVolume(volume);
+  };
+
+  const changeVelocity = (value: number) => {
+    const nextVelocity = clamp(value, 0, 1);
+    setVelocity(nextVelocity);
+    if (selection.size === 0) return;
+    setPattern((previous) => {
+      const current = activeDrumVoices(previous);
+      const next: DrumVoiceGrid = { ...current };
+      let changed = false;
+      for (const key of selection) {
+        const [voiceId, stepText] = key.split(':');
+        const voice = voiceId as DrumVoiceId;
+        const step = Number(stepText);
+        const grid = current[voice];
+        if (!grid || step < 0 || step >= grid.length) continue;
+        if (grid[step] <= 0 || grid[step] === nextVelocity) continue;
+        if (next[voice] === current[voice]) next[voice] = current[voice].slice();
+        next[voice][step] = nextVelocity;
+        changed = true;
+      }
+      return changed ? setActiveDrumVoices(previous, next) : previous;
+    });
+  };
+
+  const changeBars = (bars: DrumBars) => {
+    setPattern((previous) => setDrumBars(previous, bars));
+    setSelection(new Set());
+  };
+
+  const selectPattern = (id: string) => {
+    if (id === pattern.active) return;
+    setPattern((previous) => ({ ...previous, active: id }));
+    setSelection(new Set());
+  };
+
+  const addPattern = () => {
+    setPattern((previous) => addDrumPattern(previous));
+    setSelection(new Set());
+  };
+
+  const deletePattern = () => {
+    setPattern((previous) => removeDrumPattern(previous, previous.active));
+    setSelection(new Set());
+  };
+
+  const clearActivePattern = () => {
+    setPattern((previous) =>
+      setActiveDrumVoices(previous, emptyDrumSection(previous.bars).voices),
+    );
+    setSelection(new Set());
+  };
+
+  const resetActivePattern = () => {
+    setPattern((previous) =>
+      setActiveDrumVoices(previous, defaultDrumSection(previous.bars).voices),
+    );
+    setSelection(new Set());
   };
 
   return (
@@ -203,13 +353,29 @@ export function DrumEditor({
             />
             <em>BPM</em>
           </label>
-          <span className="drum-length">{DRUM_STEPS} steps · 1 bar · 16th notes</span>
+          <div className="drum-bars" role="group" aria-label="Pattern length in bars">
+            <span className="drum-bars-label">Bars</span>
+            {DRUM_BARS_OPTIONS.map((bars) => (
+              <button
+                key={bars}
+                type="button"
+                className={`drum-bars-btn${pattern.bars === bars ? ' is-active' : ''}`}
+                aria-pressed={pattern.bars === bars}
+                onClick={() => changeBars(bars)}
+              >
+                {bars}
+              </button>
+            ))}
+          </div>
+          <span className="drum-length">
+            {steps} steps · {pattern.bars} {pattern.bars === 1 ? 'bar' : 'bars'} · 16th notes
+          </span>
           <div className="drum-tools">
             <button
               type="button"
               className="drum-tool-btn"
-              onClick={() => setPattern(emptyDrumPattern(pattern.bpm))}
-              title="Clear all steps"
+              onClick={clearActivePattern}
+              title="Clear all steps in this pattern"
             >
               <Trash2 size={13} strokeWidth={1.9} aria-hidden="true" />
               <span>Clear</span>
@@ -217,8 +383,8 @@ export function DrumEditor({
             <button
               type="button"
               className="drum-tool-btn"
-              onClick={() => setPattern(defaultDrumPattern(pattern.bpm))}
-              title="Load the basic beat"
+              onClick={resetActivePattern}
+              title="Load the basic beat into this pattern"
             >
               <RotateCcw size={13} strokeWidth={1.9} aria-hidden="true" />
               <span>Default</span>
@@ -258,16 +424,99 @@ export function DrumEditor({
           <span className="drum-kit-blurb">{currentKit.blurb}</span>
         </div>
 
+        <div className="drum-patterns" role="group" aria-label="Pattern bank">
+          <span className="drum-kits-label">Pattern</span>
+          <div className="drum-pattern-tabs">
+            {patternList.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className={`drum-pattern-tab${pattern.active === id ? ' is-active' : ''}`}
+                aria-pressed={pattern.active === id}
+                onClick={() => selectPattern(id)}
+              >
+                {id}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="drum-pattern-add"
+              onClick={addPattern}
+              disabled={patternList.length >= DRUM_MAX_PATTERNS}
+              title="Add a new pattern"
+              aria-label="Add a new pattern"
+            >
+              <Plus size={14} strokeWidth={2} aria-hidden="true" />
+            </button>
+            {patternList.length > 1 ? (
+              <button
+                type="button"
+                className="drum-pattern-remove"
+                onClick={deletePattern}
+                title={`Delete pattern ${pattern.active}`}
+                aria-label={`Delete pattern ${pattern.active}`}
+              >
+                <X size={12} strokeWidth={2} aria-hidden="true" />
+                <span>Delete {pattern.active}</span>
+              </button>
+            ) : null}
+          </div>
+          <span className="drum-kit-blurb">
+            {looping
+              ? `Playing pattern ${pattern.active}. Switch patterns to hear them straight away.`
+              : `Pattern ${pattern.active} is the active pattern.`}
+          </span>
+        </div>
+
+        <div className="drum-levels">
+          <label className="drum-slider">
+            <span>Preview volume</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={Math.round(pattern.volume * 100)}
+              onChange={(event) => changeVolume(Number(event.target.value) / 100)}
+              aria-label="Preview volume"
+            />
+            <em>{Math.round(pattern.volume * 100)}%</em>
+          </label>
+          <label className="drum-slider">
+            <span>Velocity</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={Math.round(velocity * 100)}
+              onChange={(event) => changeVelocity(Number(event.target.value) / 100)}
+              aria-label="Velocity for new and selected hits"
+            />
+            <em>{Math.round(velocity * 100)}%</em>
+          </label>
+        </div>
+
         <div className="drum-grid-scroll">
-          <div className="drum-grid" role="group" aria-label="Drum pattern, 16 steps">
+          <div
+            className="drum-grid"
+            role="group"
+            aria-label={`Drum pattern ${pattern.active}, ${steps} steps`}
+            style={{
+              '--drum-steps': steps,
+              minWidth: `${104 + steps * 38}px`,
+            } as CSSProperties}
+          >
             <div className="drum-row drum-row-head" aria-hidden="true">
               <span className="drum-voice-label">Voice</span>
-              {Array.from({ length: DRUM_STEPS }, (_, step) => (
+              {Array.from({ length: steps }, (_, step) => (
                 <span
                   key={step}
-                  className={`drum-step-num${step % 4 === 0 ? ' is-beat' : ''}`}
+                  className={`drum-step-num${step % 4 === 0 ? ' is-beat' : ''}${
+                    step > 0 && step % 16 === 0 ? ' is-bar' : ''
+                  }`}
                 >
-                  {step + 1}
+                  {steps <= 16 || step % 4 === 0 ? step + 1 : ''}
                 </span>
               ))}
             </div>
@@ -282,18 +531,42 @@ export function DrumEditor({
                   <span className="drum-voice-dot" aria-hidden="true" />
                   <span>{voice.label}</span>
                 </button>
-                {pattern.voices[voice.id].map((active, step) => (
-                  <button
-                    key={step}
-                    type="button"
-                    className={`drum-cell${active ? ' is-on' : ''}${step % 4 === 0 ? ' is-beat' : ''}`}
-                    aria-pressed={active}
-                    aria-label={`${voice.label} step ${step + 1}`}
-                    onClick={() => toggleStep(voice.id, step)}
-                  >
-                    <span aria-hidden="true" />
-                  </button>
-                ))}
+                {Array.from({ length: steps }, (_, step) => {
+                  const cellVelocity = voices[voice.id]?.[step] ?? 0;
+                  const active = cellVelocity > 0;
+                  const key = cellKey(voice.id, step);
+                  const selected = selection.has(key);
+                  return (
+                    <button
+                      key={step}
+                      type="button"
+                      className={`drum-cell${active ? ' is-on' : ''}${
+                        step % 4 === 0 ? ' is-beat' : ''
+                      }${step > 0 && step % 16 === 0 ? ' is-bar' : ''}${
+                        selected ? ' is-selected' : ''
+                      }`}
+                      style={
+                        active
+                          ? ({ '--vel': clamp(cellVelocity, 0.02, 1).toFixed(2) } as CSSProperties)
+                          : undefined
+                      }
+                      aria-pressed={active}
+                      aria-label={`${voice.label} step ${step + 1}${
+                        active ? `, velocity ${Math.round(cellVelocity * 100)} percent` : ''
+                      }`}
+                      onPointerDown={(event) => startDrag(event, voice.id, step)}
+                      onPointerEnter={() => continueDrag(voice.id, step)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          toggleCellByKey(voice.id, step);
+                        }
+                      }}
+                    >
+                      <span aria-hidden="true" />
+                    </button>
+                  );
+                })}
               </div>
             ))}
           </div>
@@ -301,7 +574,8 @@ export function DrumEditor({
 
         <div className="drum-foot">
           <span className="drum-hint">
-            Click steps to turn hits on or off. Click a voice name to hear it.
+            Click or drag across steps to paint and select hits. Change Velocity to set the selected
+            hits. Click a voice name to hear it.
           </span>
           <div className="drum-actions">
             <button type="button" className="ghost-btn" onClick={onClose}>

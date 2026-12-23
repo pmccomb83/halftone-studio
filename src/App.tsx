@@ -549,9 +549,10 @@ export default function App() {
 
   const [armedTrackId, setArmedTrackId] = useState<string | null>(null);
   const [selectedClip, setSelectedClip] = useState<SelectedClip>(null);
-  const [drumEditor, setDrumEditor] = useState<{ trackId: string; clipId: string | null } | null>(
-    null,
-  );
+  const [drumEditor, setDrumEditor] = useState<{
+    trackId: string | null;
+    clipId: string | null;
+  } | null>(null);
   const [loopRange, setLoopRange] = useState<LoopRange | null>(null);
   const [loopEnabled, setLoopEnabled] = useState(false);
   const [metronomeOn, setMetronomeOn] = useState(true);
@@ -1910,15 +1911,9 @@ export default function App() {
 
   const handleAddDrumTrack = () => {
     if (isRecording || transportBusy || autoBusy || exporting) return;
-    const previous = tracksRef.current;
-    const track = createDrumTrack(previous);
-    const next = [...previous, track];
-    tracksRef.current = next;
-    setTracks(next);
-    setArmedTrackId(track.id);
-    armedTrackIdRef.current = track.id;
-    setDrumEditor({ trackId: track.id, clipId: null });
-    setFxTarget(track.id);
+    // Wait for the beat to be added before the new drum track is created, so
+    // cancelling the dialog leaves the song unchanged.
+    setDrumEditor({ trackId: null, clipId: null });
   };
 
   const handleOpenDrumEditor = (trackId: string, clipId: string | null) => {
@@ -1968,18 +1963,27 @@ export default function App() {
       setTempo(nextTempo);
     }
     const nextPattern: DrumPattern = { ...pattern, bpm: nextTempo };
-    const track = baseTracks.find((item) => item.id === drumEditor.trackId);
+    let workingTracks = baseTracks;
+    let track = drumEditor.trackId
+      ? baseTracks.find((item) => item.id === drumEditor.trackId) ?? null
+      : null;
     if (!track) {
-      if (baseTracks !== previous) {
-        tracksRef.current = baseTracks;
-        setTracks(baseTracks);
+      if (drumEditor.trackId) {
+        if (baseTracks !== previous) {
+          tracksRef.current = baseTracks;
+          setTracks(baseTracks);
+        }
+        setDrumEditor(null);
+        return;
       }
-      setDrumEditor(null);
-      return;
+      // The drum track is only created when the beat is applied.
+      track = createDrumTrack(workingTracks);
+      workingTracks = [...workingTracks, track];
     }
     const rendered = renderDrumPattern(nextPattern, DRUM_SAMPLE_RATE);
     setArmedTrackId(track.id);
     armedTrackIdRef.current = track.id;
+    setFxTarget(track.id);
 
     if (drumEditor.clipId) {
       const existing = track.clips.find((item) => item.id === drumEditor.clipId);
@@ -1996,7 +2000,7 @@ export default function App() {
         data: rendered.data,
         peaks: rendered.peaks,
       };
-      const nextTracks = baseTracks.map((item) =>
+      const nextTracks = workingTracks.map((item) =>
         item.id === track.id
           ? { ...item, clips: item.clips.map((clip) => (clip.id === updated.id ? updated : clip)) }
           : item,
@@ -2014,7 +2018,7 @@ export default function App() {
     const clip: AudioClip = {
       id: makeId(),
       audioId: makeId(),
-      name: nextBeatName(previous),
+      name: nextBeatName(workingTracks),
       start: placeClipStart(track, Math.max(0, engine.getPosition()), rendered.duration),
       offset: 0,
       duration: rendered.duration,
@@ -2024,7 +2028,7 @@ export default function App() {
       data: rendered.data,
       peaks: rendered.peaks,
     };
-    const nextTracks = baseTracks.map((item) =>
+    const nextTracks = workingTracks.map((item) =>
       item.id === track.id ? { ...item, clips: [...item.clips, clip] } : item,
     );
     tracksRef.current = nextTracks;
@@ -3448,11 +3452,15 @@ export default function App() {
         </>
       )}
 
-      {drumEditor && drumEditorTrack ? (
+      {drumEditor && (drumEditor.trackId === null || drumEditorTrack) ? (
         <DrumEditor
-          key={`${drumEditor.trackId}:${drumEditor.clipId ?? 'new'}`}
+          key={`${drumEditor.trackId ?? 'pending'}:${drumEditor.clipId ?? 'new'}`}
           engine={engine}
-          trackName={drumEditorTrack.name.trim() || 'Drum track'}
+          trackName={
+            drumEditorTrack
+              ? drumEditorTrack.name.trim() || 'Drum track'
+              : nextDrumTrackName(tracks)
+          }
           initialPattern={
             drumEditorClip?.drum
               ? { ...drumEditorClip.drum, bpm: tempo }

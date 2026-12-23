@@ -1664,6 +1664,15 @@ export class StudioEngine {
   private previewLoopStartedAt = 0;
   private previewLoopOffset = 0;
   private previewLoopToken = 0;
+  private previewVolume = 0.85;
+
+  /** Set the level of drum previews (play beat and single hits), 0 to 1. */
+  setPreviewVolume(volume: number): void {
+    this.previewVolume = clamp(volume, 0, 1);
+    if (this.ctx && this.previewLoopGain) {
+      this.previewLoopGain.gain.setTargetAtTime(this.previewVolume * 0.9, this.ctx.currentTime, 0.02);
+    }
+  }
 
   private stopPreviewLoopNodes(): void {
     const source = this.previewLoopSource;
@@ -1700,7 +1709,7 @@ export class StudioEngine {
     source.buffer = buffer;
     source.loop = true;
     const gain = ctx.createGain();
-    gain.gain.value = 0.9;
+    gain.gain.value = this.previewVolume * 0.9;
     source.connect(gain).connect(this.masterBus ?? this.masterChain!.input);
     const duration = buffer.duration;
     const offset = duration > 0 ? Math.max(0, offsetSeconds) % duration : 0;
@@ -1749,7 +1758,7 @@ export class StudioEngine {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     const gain = ctx.createGain();
-    gain.gain.value = 0.9;
+    gain.gain.value = this.previewVolume * 0.9;
     source.connect(gain).connect(this.masterBus ?? this.masterChain!.input);
     source.onended = () => {
       try {
