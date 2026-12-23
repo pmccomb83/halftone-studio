@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   CloudCheck,
   Download,
+  FolderDown,
   Info,
   LoaderCircle,
   LockKeyhole,
@@ -22,7 +23,7 @@ import {
   autoMaster,
   exportBufferChannels,
   renderMasteredMix,
-  renderTrackStems,
+  renderTrackStem,
   StudioEngine,
   syncPluginDefinitions,
 } from './audio/engine';
@@ -35,6 +36,7 @@ import {
 import { decodeAudioFile } from './audio/import';
 import { computePeaks } from './audio/peaks';
 import { downloadBlob, encodeWav } from './audio/wav';
+import { createZip, type ZipEntry } from './audio/zip';
 import { Arrangement, type SelectedClip } from './components/Arrangement';
 import { DeviceSelect } from './components/DeviceSelect';
 import { DrumEditor } from './components/DrumEditor';
@@ -2191,23 +2193,6 @@ export default function App() {
     if (exporting || clipCount === 0) return;
     setExporting(true);
     try {
-      if (options.mode === 'stems') {
-        const stems = await renderTrackStems(tracks, master, options.sampleRate);
-        const base = slugify(title) || 'halftone-session';
-        for (const [index, stem] of stems.entries()) {
-          const wav = encodeWav(exportBufferChannels(stem.buffer), options.sampleRate, options.bitDepth);
-          const trackName = slugify(stem.track.name) || `track-${index + 1}`;
-          downloadBlob(wav, `${base}-${trackName}.wav`);
-          // Space out downloads so the browser does not block them as a burst.
-          await new Promise((resolve) => window.setTimeout(resolve, 250));
-        }
-        setExportOpen(false);
-        notify(
-          `Exported ${stems.length === 1 ? '1 track WAV' : `${stems.length} track WAVs`}. Check your downloads.`,
-          'success',
-        );
-        return;
-      }
       let buffer: AudioBuffer;
       let matchedSettings: MasterSettings | null = null;
       if (options.matchTarget && !master.bypass) {
@@ -2222,6 +2207,65 @@ export default function App() {
       if (matchedSettings) setMaster(matchedSettings);
       setExportOpen(false);
       notify(`Exported ${filename}. Check your downloads.`, 'success');
+    } catch (error) {
+      notify(errorText(error, 'Export failed. Please try again.'), 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleExportSong = async () => {
+    if (exporting || autoBusy || isRecording) return;
+    if (clipCount === 0) {
+      notify('Record or import audio first, then export the song.', 'default');
+      return;
+    }
+    setExporting(true);
+    try {
+      const base = slugify(title) || 'halftone-session';
+      const folder = `${base}-tracks`;
+      const entries: ZipEntry[] = [];
+      const tracksWithClips = tracks.filter((track) => track.clips.length > 0);
+      for (const [index, track] of tracks.entries()) {
+        if (track.clips.length === 0) continue;
+        const buffer = await renderTrackStem(tracks, track.id, master, 48000);
+        const wav = encodeWav(exportBufferChannels(buffer), 48000, 24);
+        const trackName = slugify(track.name) || `track-${index + 1}`;
+        entries.push({
+          name: `${folder}/${base}-${trackName}.wav`,
+          data: new Uint8Array(await wav.arrayBuffer()),
+        });
+      }
+      downloadBlob(createZip(entries), `${folder}.zip`);
+      setExportOpen(false);
+      notify(
+        `Exported ${tracksWithClips.length === 1 ? '1 track' : `${tracksWithClips.length} tracks`} in ${folder}.zip. Check your downloads.`,
+        'success',
+      );
+    } catch (error) {
+      notify(errorText(error, 'Export failed. Please try again.'), 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleExportTrack = async (trackId: string) => {
+    if (exporting || autoBusy || isRecording) return;
+    const index = tracks.findIndex((track) => track.id === trackId);
+    const track = index >= 0 ? tracks[index] : undefined;
+    if (!track) return;
+    if (track.clips.length === 0) {
+      notify('Add audio to this track first, then export it.', 'default');
+      return;
+    }
+    setExporting(true);
+    try {
+      const buffer = await renderTrackStem(tracks, trackId, master, 48000);
+      const base = slugify(title) || 'halftone-session';
+      const trackName = slugify(track.name) || `track-${index + 1}`;
+      const name = `${base}-${trackName}.wav`;
+      downloadBlob(encodeWav(exportBufferChannels(buffer), 48000, 24), name);
+      notify(`Exported ${name}. Check your downloads.`, 'success');
     } catch (error) {
       notify(errorText(error, 'Export failed. Please try again.'), 'error');
     } finally {
@@ -2459,6 +2503,33 @@ export default function App() {
 
           <button
             type="button"
+            className="export-song-cta"
+            onClick={() => {
+              void handleExportSong();
+            }}
+            aria-label="Export song"
+            disabled={!hasAudio || autoBusy || exporting || isRecording}
+            title={
+              !hasAudio
+                ? 'Record or import audio first'
+                : isRecording
+                  ? 'Stop recording first'
+                  : 'Export every track as WAV files in one folder'
+            }
+          >
+            {exporting ? (
+              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+            ) : (
+              <FolderDown size={16} strokeWidth={2} aria-hidden="true" />
+            )}
+            <span className="export-song-label-full">Export song</span>
+            <span className="export-song-label-short" aria-hidden="true">
+              Song
+            </span>
+          </button>
+
+          <button
+            type="button"
             className="export-cta"
             onClick={openExport}
             aria-label="Export master"
@@ -2658,6 +2729,9 @@ export default function App() {
             onUpdateTrack={updateTrack}
             onDeleteTrack={handleDeleteTrack}
             onDuplicateTrack={handleDuplicateTrack}
+            onExportTrack={(trackId) => {
+              void handleExportTrack(trackId);
+            }}
             onMoveClip={handleMoveClip}
             onTrimClip={handleTrimClip}
             onUpdateClip={handleUpdateClip}
@@ -2957,7 +3031,6 @@ export default function App() {
           title={title.trim() || 'Untitled session'}
           filename={filename}
           clipCount={clipCount}
-          trackCount={tracks.filter((track) => track.clips.length > 0).length}
           duration={duration}
           target={target}
           metrics={metrics}
