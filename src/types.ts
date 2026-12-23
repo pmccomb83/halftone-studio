@@ -172,6 +172,7 @@ export type ExportOptions = {
   bitDepth: 16 | 24;
   sampleRate: 44100 | 48000;
   matchTarget: boolean;
+  mode: 'master' | 'stems';
 };
 
 export type RecordedTake = {

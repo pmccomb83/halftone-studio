@@ -7,6 +7,7 @@ type ExportModalProps = {
   title: string;
   filename: string;
   clipCount: number;
+  trackCount: number;
   duration: number;
   target: TargetLufs;
   metrics: MasterMetrics;
@@ -20,6 +21,7 @@ export function ExportModal({
   title,
   filename,
   clipCount,
+  trackCount,
   duration,
   target,
   metrics,
@@ -28,6 +30,7 @@ export function ExportModal({
   onClose,
   onExport,
 }: ExportModalProps) {
+  const [mode, setMode] = useState<ExportOptions['mode']>('master');
   const [bitDepth, setBitDepth] = useState<16 | 24>(24);
   const [sampleRate, setSampleRate] = useState<44100 | 48000>(48000);
   const [matchTarget, setMatchTarget] = useState(!bypassed);
@@ -47,7 +50,9 @@ export function ExportModal({
     };
   }, [exporting, onClose]);
 
-  const effectiveMatch = matchTarget && !bypassed;
+  const isStems = mode === 'stems';
+  const effectiveMatch = matchTarget && !bypassed && !isStems;
+  const stemFilename = filename.replace(/-master\.wav$/i, '-<track>.wav');
 
   return (
     <div
@@ -93,8 +98,17 @@ export function ExportModal({
         </div>
 
         <p className="export-copy">
-          A stereo WAV of <strong>{title}</strong>. Every track, clip and the master chain are rendered
-          together in your browser.
+          {isStems ? (
+            <>
+              One stereo WAV per track for <strong>{title}</strong>. Each track is rendered with its own
+              clips, effects, volume and pan, without the master chain.
+            </>
+          ) : (
+            <>
+              A stereo WAV of <strong>{title}</strong>. Every track, clip and the master chain are rendered
+              together in your browser.
+            </>
+          )}
         </p>
 
         <div className="export-summary">
@@ -117,6 +131,32 @@ export function ExportModal({
         </div>
 
         <div className="export-options">
+          <fieldset className="option-block">
+            <legend>What to export</legend>
+            <div className="segmented segmented-3">
+              <button
+                type="button"
+                className={mode === 'master' ? 'is-active' : ''}
+                onClick={() => setMode('master')}
+                aria-pressed={mode === 'master'}
+                disabled={exporting}
+              >
+                <strong>Master mix</strong>
+                <span>One finished file</span>
+              </button>
+              <button
+                type="button"
+                className={mode === 'stems' ? 'is-active' : ''}
+                onClick={() => setMode('stems')}
+                aria-pressed={mode === 'stems'}
+                disabled={exporting || trackCount === 0}
+              >
+                <strong>Each track</strong>
+                <span>{trackCount === 1 ? '1 WAV' : `${trackCount} WAVs`}</span>
+              </button>
+            </div>
+          </fieldset>
+
           <fieldset className="option-block">
             <legend>Bit depth</legend>
             <div className="segmented">
@@ -169,13 +209,15 @@ export function ExportModal({
             </div>
           </fieldset>
 
-          <div className={`match-row${bypassed ? ' is-disabled' : ''}`}>
+          <div className={`match-row${bypassed || isStems ? ' is-disabled' : ''}`}>
             <div>
               <strong>Auto-match loudness before export</strong>
               <span>
-                {bypassed
-                  ? 'The master chain is bypassed, so the export stays unmastered.'
-                  : `Trims output gain to reach −${Math.abs(target)} LUFS and holds peaks under your ceiling.`}
+                {isStems
+                  ? 'Track files skip the master chain, so loudness auto-match applies to the master mix only.'
+                  : bypassed
+                    ? 'The master chain is bypassed, so the export stays unmastered.'
+                    : `Trims output gain to reach −${Math.abs(target)} LUFS and holds peaks under your ceiling.`}
               </span>
             </div>
             <button
@@ -185,7 +227,7 @@ export function ExportModal({
               aria-label="Auto-match loudness before export"
               className={`switch${effectiveMatch ? ' is-on' : ''}`}
               onClick={() => setMatchTarget((value) => !value)}
-              disabled={bypassed || exporting}
+              disabled={bypassed || isStems || exporting}
             >
               <span />
             </button>
@@ -193,8 +235,8 @@ export function ExportModal({
         </div>
 
         <div className="export-footer">
-          <span className="export-filename" title={filename}>
-            {filename}
+          <span className="export-filename" title={isStems ? stemFilename : filename}>
+            {isStems ? stemFilename : filename}
           </span>
           <div className="export-buttons">
             <button type="button" className="ghost-btn" onClick={onClose} disabled={exporting}>
@@ -203,7 +245,7 @@ export function ExportModal({
             <button
               type="button"
               className="export-submit"
-              onClick={() => onExport({ bitDepth, sampleRate, matchTarget: effectiveMatch })}
+              onClick={() => onExport({ bitDepth, sampleRate, matchTarget: effectiveMatch, mode })}
               disabled={exporting}
             >
               {exporting ? (
@@ -214,7 +256,15 @@ export function ExportModal({
               ) : (
                 <>
                   <Download size={17} />
-                  <span>{effectiveMatch ? 'Master & export WAV' : 'Export WAV'}</span>
+                  <span>
+                    {isStems
+                      ? trackCount === 1
+                        ? 'Export track WAV'
+                        : `Export ${trackCount} track WAVs`
+                      : effectiveMatch
+                        ? 'Master & export WAV'
+                        : 'Export WAV'}
+                  </span>
                 </>
               )}
             </button>

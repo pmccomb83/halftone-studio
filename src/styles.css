@@ -4181,6 +4181,10 @@ input[type='range'] {
   gap: 6px;
 }
 
+.segmented.segmented-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
 .segmented button {
   display: flex;
   align-items: baseline;

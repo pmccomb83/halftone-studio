@@ -22,6 +22,7 @@ import {
   autoMaster,
   exportBufferChannels,
   renderMasteredMix,
+  renderTrackStems,
   StudioEngine,
   syncPluginDefinitions,
 } from './audio/engine';
@@ -2255,6 +2256,23 @@ export default function App() {
     if (exporting || clipCount === 0) return;
     setExporting(true);
     try {
+      if (options.mode === 'stems') {
+        const stems = await renderTrackStems(tracks, master, options.sampleRate);
+        const base = slugify(title) || 'halftone-session';
+        for (const [index, stem] of stems.entries()) {
+          const wav = encodeWav(exportBufferChannels(stem.buffer), options.sampleRate, options.bitDepth);
+          const trackName = slugify(stem.track.name) || `track-${index + 1}`;
+          downloadBlob(wav, `${base}-${trackName}.wav`);
+          // Space out downloads so the browser does not block them as a burst.
+          await new Promise((resolve) => window.setTimeout(resolve, 250));
+        }
+        setExportOpen(false);
+        notify(
+          `Exported ${stems.length === 1 ? '1 track WAV' : `${stems.length} track WAVs`}. Check your downloads.`,
+          'success',
+        );
+        return;
+      }
       let buffer: AudioBuffer;
       let matchedSettings: MasterSettings | null = null;
       if (options.matchTarget && !master.bypass) {
@@ -3027,6 +3045,7 @@ export default function App() {
           title={title.trim() || 'Untitled session'}
           filename={filename}
           clipCount={clipCount}
+          trackCount={tracks.filter((track) => track.clips.length > 0).length}
           duration={duration}
           target={target}
           metrics={metrics}
