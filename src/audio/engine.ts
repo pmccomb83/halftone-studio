@@ -557,32 +557,18 @@ export async function renderMasteredMix(
   return renderMix(tracks, master, sampleRate, { applyCeiling: true }, masterInserts);
 }
 
-export type TrackStem = {
-  track: Track;
-  buffer: AudioBuffer;
-};
-
 /**
- * Render every track with clips as its own stereo WAV buffer. Each stem keeps
- * the track's clips, inserts, volume and pan, but skips mute, solo and the
- * master chain. All stems share the full arrangement length so they line up.
+ * Render one track as a stereo WAV buffer with its clips, inserts, volume and
+ * pan, but without mute, solo or the master chain. The buffer keeps the full
+ * arrangement length so it lines up with the song.
  */
-export async function renderTrackStems(
+export async function renderTrackStem(
   tracks: Track[],
+  trackId: string,
   master: MasterSettings,
   sampleRate: number,
-): Promise<TrackStem[]> {
-  const duration = mixDuration(tracks);
-  if (tracks.length === 0 || duration <= 0) {
-    throw new Error('Record or import audio before rendering.');
-  }
-  const stems: TrackStem[] = [];
-  for (const track of tracks) {
-    if (track.clips.length === 0) continue;
-    const buffer = await renderMix(tracks, master, sampleRate, { flat: true, stemTrackId: track.id });
-    stems.push({ track, buffer });
-  }
-  return stems;
+): Promise<AudioBuffer> {
+  return renderMix(tracks, master, sampleRate, { flat: true, stemTrackId: trackId });
 }
 
 export function exportBufferChannels(buffer: AudioBuffer): Float32Array[] {

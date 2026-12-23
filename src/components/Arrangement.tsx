@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Copy,
+  Download,
   Drum,
+  EllipsisVertical,
   LoaderCircle,
   MousePointer2,
   Plus,
@@ -57,6 +60,7 @@ type ArrangementProps = {
   onUpdateTrack: (trackId: string, patch: Partial<Track>) => void;
   onDeleteTrack: (trackId: string) => void;
   onDuplicateTrack: (trackId: string) => void;
+  onExportTrack: (trackId: string) => void;
   onMoveClip: (trackId: string, clipId: string, start: number) => void;
   onTrimClip: (
     trackId: string,
@@ -131,6 +135,7 @@ type TrackHeaderProps = {
   onUpdate: (trackId: string, patch: Partial<Track>) => void;
   onDelete: (trackId: string) => void;
   onDuplicate: (trackId: string) => void;
+  onExport: (trackId: string) => void;
   onNewBeat: (trackId: string) => void;
 };
 
@@ -145,11 +150,53 @@ function TrackHeader({
   onUpdate,
   onDelete,
   onDuplicate,
+  onExport,
   onNewBeat,
 }: TrackHeaderProps) {
   const audible = !track.muted && (!anySolo || track.soloed);
   const volumeFill = `${Math.min(100, (track.volume / 1.5) * 100)}%`;
   const panFill = `${((track.pan + 1) / 2) * 100}%`;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (menuRef.current?.contains(target) || menuButtonRef.current?.contains(target)) return;
+      setMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        menuButtonRef.current?.focus();
+      }
+    };
+    const onDismiss = () => setMenuOpen(false);
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onDismiss);
+    window.addEventListener('scroll', onDismiss, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onDismiss);
+      window.removeEventListener('scroll', onDismiss, true);
+    };
+  }, [menuOpen]);
+
+  const toggleMenu = () => {
+    if (menuOpen) {
+      setMenuOpen(false);
+      return;
+    }
+    const rect = menuButtonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setMenuPos({ top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) });
+    setMenuOpen(true);
+  };
 
   return (
     <div
@@ -195,24 +242,68 @@ function TrackHeader({
         ) : null}
         <button
           type="button"
-          className="th-dup"
-          onClick={() => onDuplicate(track.id)}
+          className={`th-more${menuOpen ? ' is-open' : ''}`}
+          ref={menuButtonRef}
+          onClick={toggleMenu}
           disabled={disabled || isRecording}
-          aria-label={`Duplicate ${track.name}`}
-          title="Duplicate track"
+          aria-label={`Track options for ${track.name}`}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          title="Track options"
         >
-          <Copy size={13} strokeWidth={1.8} aria-hidden="true" />
+          <EllipsisVertical size={14} strokeWidth={1.9} aria-hidden="true" />
         </button>
-        <button
-          type="button"
-          className="th-delete"
-          onClick={() => onDelete(track.id)}
-          disabled={disabled || isRecording}
-          aria-label={`Delete ${track.name}`}
-          title="Delete track"
-        >
-          <Trash2 size={14} strokeWidth={1.8} aria-hidden="true" />
-        </button>
+        {menuOpen && menuPos
+          ? createPortal(
+              <div
+                className="track-menu"
+                role="menu"
+                aria-label={`Options for ${track.name}`}
+                ref={menuRef}
+                style={{ top: menuPos.top, right: menuPos.right }}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="track-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onExport(track.id);
+                  }}
+                  disabled={track.clips.length === 0}
+                  title={track.clips.length === 0 ? 'Add audio to this track first' : 'Export this track as a WAV'}
+                >
+                  <Download size={14} strokeWidth={1.8} aria-hidden="true" />
+                  <span>Export track</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="track-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onDuplicate(track.id);
+                  }}
+                >
+                  <Copy size={14} strokeWidth={1.8} aria-hidden="true" />
+                  <span>Duplicate</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="track-menu-item is-danger"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onDelete(track.id);
+                  }}
+                >
+                  <Trash2 size={14} strokeWidth={1.8} aria-hidden="true" />
+                  <span>Delete</span>
+                </button>
+              </div>,
+              document.body,
+            )
+          : null}
       </div>
 
       <div className="th-actions">
@@ -890,6 +981,7 @@ export function Arrangement({
   onUpdateTrack,
   onDeleteTrack,
   onDuplicateTrack,
+  onExportTrack,
   onMoveClip,
   onTrimClip,
   onUpdateClip,
@@ -1105,6 +1197,7 @@ export function Arrangement({
                 onUpdate={onUpdateTrack}
                 onDelete={onDeleteTrack}
                 onDuplicate={onDuplicateTrack}
+                onExport={onExportTrack}
                 onNewBeat={(trackId) => onOpenDrumEditor(trackId, null)}
               />
             ))}
