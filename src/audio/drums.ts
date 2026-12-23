@@ -3,6 +3,7 @@ import type {
   DrumKitId,
   DrumPattern,
   DrumPatternSection,
+  DrumTimeSignature,
   DrumVoiceGrid,
   DrumVoiceId,
 } from '../types';
@@ -16,6 +17,27 @@ import {
 export const DRUM_STEPS_PER_BAR = 16;
 export const DRUM_STEPS = DRUM_STEPS_PER_BAR;
 export const DRUM_BARS_OPTIONS: DrumBars[] = [1, 2, 4];
+export const DEFAULT_DRUM_TIME_SIG: DrumTimeSignature = '4/4';
+
+export type DrumTimeSigDef = {
+  id: DrumTimeSignature;
+  beats: number;
+  /** Note value of one beat: 4 is a quarter note, 8 is an eighth note. */
+  note: 4 | 8;
+};
+
+export const DRUM_TIME_SIGNATURES: DrumTimeSigDef[] = [
+  { id: '4/4', beats: 4, note: 4 },
+  { id: '3/4', beats: 3, note: 4 },
+  { id: '2/4', beats: 2, note: 4 },
+  { id: '5/4', beats: 5, note: 4 },
+  { id: '6/8', beats: 6, note: 8 },
+  { id: '7/8', beats: 7, note: 8 },
+];
+
+const TIME_SIG_BY_ID = new Map<DrumTimeSignature, DrumTimeSigDef>(
+  DRUM_TIME_SIGNATURES.map((sig) => [sig.id, sig]),
+);
 export const DRUM_MAX_PATTERNS = 26;
 export const DRUM_BPM_MIN = 60;
 export const DRUM_BPM_MAX = 200;
@@ -68,8 +90,6 @@ const VOICE_GAIN: Record<DrumVoiceId, number> = {
   cowbell: 0.46,
 };
 
-/** Voices shown by default for a kit, where the kit has samples for them. */
-const DEFAULT_VOICE_IDS: DrumVoiceId[] = ['kick', 'snare', 'clap', 'closedHat', 'openHat'];
 
 export type DrumKitSpec = {
   id: DrumKitId;
@@ -148,8 +168,32 @@ export function sanitizeDrumBars(input: unknown): DrumBars {
   return 1;
 }
 
-export function patternSteps(bars: DrumBars): number {
-  return bars * DRUM_STEPS_PER_BAR;
+export function sanitizeDrumTimeSig(input: unknown): DrumTimeSignature {
+  return typeof input === 'string' && TIME_SIG_BY_ID.has(input as DrumTimeSignature)
+    ? (input as DrumTimeSignature)
+    : DEFAULT_DRUM_TIME_SIG;
+}
+
+export function getTimeSig(id: DrumTimeSignature): DrumTimeSigDef {
+  return TIME_SIG_BY_ID.get(id) ?? DRUM_TIME_SIGNATURES[0];
+}
+
+/** Number of 16th-note steps in one beat of this time signature. */
+export function stepsPerBeat(timeSig: DrumTimeSignature = DEFAULT_DRUM_TIME_SIG): number {
+  return getTimeSig(timeSig).note === 8 ? 2 : 4;
+}
+
+/** Number of 16th-note steps in one bar of this time signature. */
+export function stepsPerBar(timeSig: DrumTimeSignature = DEFAULT_DRUM_TIME_SIG): number {
+  const sig = getTimeSig(timeSig);
+  return sig.beats * (sig.note === 8 ? 2 : 4);
+}
+
+export function patternSteps(
+  bars: DrumBars,
+  timeSig: DrumTimeSignature = DEFAULT_DRUM_TIME_SIG,
+): number {
+  return bars * stepsPerBar(timeSig);
 }
 
 // ---------------------------------------------------------------------------
@@ -241,11 +285,10 @@ function edgeFade(mix: Float32Array, sampleRate: number): void {
 // Voices and pattern helpers
 // ---------------------------------------------------------------------------
 
+/** Every voice the kit has samples for is shown and played by default. */
 export function defaultVoiceIds(kit: DrumKitId): DrumVoiceId[] {
   const available = kitVoices(kit);
-  const chosen = DEFAULT_VOICE_IDS.filter((id) => available.includes(id));
-  if (chosen.length > 0) return chosen;
-  return available.slice(0, 1);
+  return available.length > 0 ? available.slice() : DRUM_VOICES.slice(0, 1).map((v) => v.id);
 }
 
 function orderVoices(ids: Iterable<DrumVoiceId>): DrumVoiceId[] {
@@ -261,8 +304,11 @@ function emptyVoices(steps: number): DrumVoiceGrid {
   return voices;
 }
 
-export function emptyDrumSection(bars: DrumBars = 1): DrumPatternSection {
-  return { voices: emptyVoices(patternSteps(bars)) };
+export function emptyDrumSection(
+  bars: DrumBars = 1,
+  timeSig: DrumTimeSignature = DEFAULT_DRUM_TIME_SIG,
+): DrumPatternSection {
+  return { voices: emptyVoices(patternSteps(bars, timeSig)) };
 }
 
 function sanitizeVoices(raw: unknown, steps: number): DrumVoiceGrid {
@@ -309,53 +355,70 @@ export function emptyDrumPattern(
   bpm = DEFAULT_DRUM_BPM,
   kit: DrumKitId = DEFAULT_DRUM_KIT,
   bars: DrumBars = 1,
+  timeSig: DrumTimeSignature = DEFAULT_DRUM_TIME_SIG,
 ): DrumPattern {
   const safeKit = sanitizeDrumKit(kit);
   return {
     bpm: sanitizeTempo(bpm),
     bars,
+    timeSig,
     kit: safeKit,
     volume: DEFAULT_DRUM_VOLUME,
     active: 'A',
     voiceIds: defaultVoiceIds(safeKit),
-    patterns: { A: emptyDrumSection(bars) },
+    patterns: { A: emptyDrumSection(bars, timeSig) },
   };
 }
 
-/** A simple four-beat pattern to start from. Extra bars stay empty. */
+/** A simple beat to start from, built from the time signature. Extra bars stay empty. */
 export function defaultDrumSection(
   bars: DrumBars = 1,
   kit: DrumKitId = DEFAULT_DRUM_KIT,
+  timeSig: DrumTimeSignature = DEFAULT_DRUM_TIME_SIG,
 ): DrumPatternSection {
-  const section = emptyDrumSection(bars);
+  const section = emptyDrumSection(bars, timeSig);
   const { voices } = section;
   const available = new Set(kitVoices(kit));
-  const steps = patternSteps(bars);
+  const steps = patternSteps(bars, timeSig);
   const set = (voice: DrumVoiceId, step: number, velocity: number) => {
-    if (step < steps && available.has(voice)) voices[voice][step] = velocity;
+    if (step >= 0 && step < steps && available.has(voice)) voices[voice][step] = velocity;
   };
-  for (const step of [0, 6, 8, 10]) set('kick', step, 1);
-  for (const step of [4, 12]) set('snare', step, 1);
-  for (const step of [0, 2, 4, 6, 8, 10, 12]) set('closedHat', step, 0.85);
-  set('openHat', 14, 0.85);
+  if (timeSig === '4/4') {
+    for (const step of [0, 6, 8, 10]) set('kick', step, 1);
+    for (const step of [4, 12]) set('snare', step, 1);
+    for (const step of [0, 2, 4, 6, 8, 10, 12]) set('closedHat', step, 0.85);
+    set('openHat', 14, 0.85);
+    return section;
+  }
+  const sig = getTimeSig(timeSig);
+  const beatSteps = stepsPerBeat(timeSig);
+  for (let beat = 0; beat < sig.beats; beat += 1) {
+    const start = beat * beatSteps;
+    if (beat % 2 === 0) set('kick', start, 1);
+    else set('snare', start, 1);
+    set('closedHat', start, 0.85);
+    if (beatSteps === 4) set('closedHat', start + 2, 0.75);
+  }
   return section;
 }
 
-/** A simple four-beat pattern to start from. */
+/** A simple beat to start from. */
 export function defaultDrumPattern(
   bpm = DEFAULT_DRUM_BPM,
   kit: DrumKitId = DEFAULT_DRUM_KIT,
   bars: DrumBars = 1,
+  timeSig: DrumTimeSignature = DEFAULT_DRUM_TIME_SIG,
 ): DrumPattern {
   const safeKit = sanitizeDrumKit(kit);
   return {
     bpm: sanitizeTempo(bpm),
     bars,
+    timeSig,
     kit: safeKit,
     volume: DEFAULT_DRUM_VOLUME,
     active: 'A',
     voiceIds: defaultVoiceIds(safeKit),
-    patterns: { A: defaultDrumSection(bars, safeKit) },
+    patterns: { A: defaultDrumSection(bars, safeKit, timeSig) },
   };
 }
 
@@ -369,7 +432,8 @@ export function sanitizeDrumPattern(input: unknown): DrumPattern | undefined {
 
   if (raw.patterns && typeof raw.patterns === 'object') {
     const bars = sanitizeDrumBars(raw.bars ?? raw.steps);
-    const steps = patternSteps(bars);
+    const timeSig = sanitizeDrumTimeSig(raw.timeSig);
+    const steps = patternSteps(bars, timeSig);
     const patterns: Record<string, DrumPatternSection> = {};
     for (const [id, value] of Object.entries(raw.patterns as Record<string, unknown>)) {
       const key = id.trim().slice(0, 3).toUpperCase();
@@ -380,13 +444,14 @@ export function sanitizeDrumPattern(input: unknown): DrumPattern | undefined {
       if (Object.keys(patterns).length >= DRUM_MAX_PATTERNS) break;
     }
     const ids = Object.keys(patterns);
-    if (ids.length === 0) patterns.A = emptyDrumSection(bars);
+    if (ids.length === 0) patterns.A = emptyDrumSection(bars, timeSig);
     const firstId = Object.keys(patterns)[0];
     const active =
       typeof raw.active === 'string' && patterns[raw.active] ? raw.active : firstId;
     return {
       bpm,
       bars,
+      timeSig,
       kit,
       volume,
       active,
@@ -397,10 +462,12 @@ export function sanitizeDrumPattern(input: unknown): DrumPattern | undefined {
 
   // Old shape: one grid with 16, 32 or 64 steps.
   const bars = sanitizeDrumBars(raw.steps);
-  const voices = sanitizeVoices(raw.voices, patternSteps(bars));
+  const timeSig = sanitizeDrumTimeSig(raw.timeSig);
+  const voices = sanitizeVoices(raw.voices, patternSteps(bars, timeSig));
   return {
     bpm,
     bars,
+    timeSig,
     kit,
     volume,
     active: 'A',
@@ -417,7 +484,7 @@ export function activeDrumSection(pattern: DrumPattern): DrumPatternSection {
   return (
     pattern.patterns[pattern.active] ??
     pattern.patterns[patternIds(pattern)[0]] ??
-    emptyDrumSection(pattern.bars)
+    emptyDrumSection(pattern.bars, sanitizeDrumTimeSig(pattern.timeSig))
   );
 }
 
@@ -442,7 +509,10 @@ export function addDrumPattern(pattern: DrumPattern): DrumPattern {
   return {
     ...pattern,
     active: id,
-    patterns: { ...pattern.patterns, [id]: emptyDrumSection(pattern.bars) },
+    patterns: {
+      ...pattern.patterns,
+      [id]: emptyDrumSection(pattern.bars, sanitizeDrumTimeSig(pattern.timeSig)),
+    },
   };
 }
 
@@ -473,10 +543,42 @@ export function setActiveDrumVoices(pattern: DrumPattern, voices: DrumVoiceGrid)
   };
 }
 
-/** Resize every pattern in the bank and keep existing hits where they fit. */
-export function setDrumBars(pattern: DrumPattern, bars: DrumBars): DrumPattern {
-  if (bars === pattern.bars) return pattern;
-  const steps = patternSteps(bars);
+/**
+ * Vary the velocity of every hit in the active pattern so it sounds less
+ * mechanical. Beats get a small accent, off-beats a small cut, and each hit
+ * gets a random level change of up to `amount`.
+ */
+export function humanizeDrumPattern(pattern: DrumPattern, amount = 0.16): DrumPattern {
+  const timeSig = sanitizeDrumTimeSig(pattern.timeSig);
+  const beatSteps = stepsPerBeat(timeSig);
+  const barSteps = stepsPerBar(timeSig);
+  const section = activeDrumSection(pattern);
+  const voices = { ...section.voices } as DrumVoiceGrid;
+  for (const voice of DRUM_VOICES) {
+    const grid = section.voices[voice.id] ?? [];
+    let next: number[] | null = null;
+    for (let step = 0; step < grid.length; step += 1) {
+      const velocity = grid[step] ?? 0;
+      if (velocity <= 0) continue;
+      if (!next) next = grid.slice();
+      const inBar = step % barSteps;
+      const onBeat = inBar % beatSteps === 0;
+      const beat = Math.floor(inBar / beatSteps);
+      const accent = onBeat ? (beat === 0 ? 0.05 : 0.02) : -0.04;
+      const jitter = (Math.random() * 2 - 1) * amount;
+      next[step] = roundTo(clamp(velocity * (1 + jitter) + accent, 0.2, 1), 2);
+    }
+    if (next) voices[voice.id] = next;
+  }
+  return setActiveDrumVoices(pattern, voices);
+}
+
+function resizePattern(
+  pattern: DrumPattern,
+  bars: DrumBars,
+  timeSig: DrumTimeSignature,
+): DrumPattern {
+  const steps = patternSteps(bars, timeSig);
   const patterns: Record<string, DrumPatternSection> = {};
   for (const [id, section] of Object.entries(pattern.patterns)) {
     const voices = emptyVoices(steps);
@@ -488,7 +590,24 @@ export function setDrumBars(pattern: DrumPattern, bars: DrumBars): DrumPattern {
     }
     patterns[id] = { voices };
   }
-  return { ...pattern, bars, patterns };
+  return { ...pattern, bars, timeSig, patterns };
+}
+
+/** Resize every pattern in the bank and keep existing hits where they fit. */
+export function setDrumBars(pattern: DrumPattern, bars: DrumBars): DrumPattern {
+  const timeSig = sanitizeDrumTimeSig(pattern.timeSig);
+  if (bars === pattern.bars) return pattern;
+  return resizePattern(pattern, bars, timeSig);
+}
+
+/** Change the time signature of every pattern and keep existing hits where they fit. */
+export function setDrumTimeSignature(
+  pattern: DrumPattern,
+  timeSig: DrumTimeSignature,
+): DrumPattern {
+  const safe = sanitizeDrumTimeSig(timeSig);
+  if (safe === sanitizeDrumTimeSig(pattern.timeSig)) return pattern;
+  return resizePattern(pattern, pattern.bars, safe);
 }
 
 /** Add a voice to the grid if the kit has a sample for it. */
@@ -503,7 +622,10 @@ export function removeVoiceFromPattern(pattern: DrumPattern, voice: DrumVoiceId)
   if (!pattern.voiceIds.includes(voice) || pattern.voiceIds.length <= 1) return pattern;
   const patterns: Record<string, DrumPatternSection> = {};
   for (const [id, section] of Object.entries(pattern.patterns)) {
-    const voices = { ...section.voices, [voice]: new Array<number>(patternSteps(pattern.bars)).fill(0) };
+    const voices = {
+      ...section.voices,
+      [voice]: new Array<number>(patternSteps(pattern.bars, sanitizeDrumTimeSig(pattern.timeSig))).fill(0),
+    };
     patterns[id] = { voices };
   }
   return {
@@ -513,21 +635,17 @@ export function removeVoiceFromPattern(pattern: DrumPattern, voice: DrumVoiceId)
   };
 }
 
-/** Keep the visible voices valid after a kit change, and add its basic voices. */
+/** After a kit change, show every voice the new kit has samples for. */
 export function syncVoicesForKit(pattern: DrumPattern, kit: DrumKitId): DrumPattern {
   const safeKit = sanitizeDrumKit(kit);
-  const available = kitVoices(safeKit);
-  const kept = pattern.voiceIds.filter((voice) => available.includes(voice));
-  const defaults = defaultVoiceIds(safeKit).filter((voice) => !kept.includes(voice));
-  const merged = orderVoices([...kept, ...defaults]);
-  const voiceIds = merged.length > 0 ? merged : available.slice(0, 1);
-  return { ...pattern, kit: safeKit, voiceIds };
+  return { ...pattern, kit: safeKit, voiceIds: defaultVoiceIds(safeKit) };
 }
 
 /** Length of the active pattern in seconds. */
 export function drumPatternDuration(pattern: DrumPattern): number {
-  const steps = patternSteps(pattern.bars);
-  return roundTo((steps * 60) / pattern.bpm / 4, 3);
+  const timeSig = sanitizeDrumTimeSig(pattern.timeSig);
+  const steps = patternSteps(pattern.bars, timeSig);
+  return roundTo((steps * 60) / pattern.bpm / stepsPerBeat(timeSig), 3);
 }
 
 function resampleLinear(data: Float32Array, fromRate: number, toRate: number): Float32Array {
@@ -574,11 +692,12 @@ export function renderDrumPattern(
   pattern: DrumPattern,
   sampleRate = DRUM_SAMPLE_RATE,
 ): RenderedDrums {
-  const steps = patternSteps(pattern.bars);
-  const duration = (steps * 60) / pattern.bpm / 4;
+  const timeSig = sanitizeDrumTimeSig(pattern.timeSig);
+  const steps = patternSteps(pattern.bars, timeSig);
+  const stepSeconds = 60 / pattern.bpm / stepsPerBeat(timeSig);
+  const duration = steps * stepSeconds;
   const frames = Math.max(1, Math.round(duration * sampleRate));
   const mix = new Float32Array(frames);
-  const stepSeconds = 60 / pattern.bpm / 4;
   const kitId = sanitizeDrumKit(pattern.kit);
   const spec = getDrumKit(kitId);
   const voices = activeDrumVoices(pattern);

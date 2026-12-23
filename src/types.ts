@@ -104,8 +104,11 @@ export type DrumKitId =
   | 'indie'
   | 'crocell';
 
-/** Pattern length in bars. Each bar has 16 sixteenth-note steps. */
+/** Pattern length in bars. */
 export type DrumBars = 1 | 2 | 4;
+
+/** Time signature of a drum pattern, shown as beats per bar over note value. */
+export type DrumTimeSignature = '2/4' | '3/4' | '4/4' | '5/4' | '6/8' | '7/8';
 
 /** Step velocities for each voice. 0 is off, 1 is full velocity. */
 export type DrumVoiceGrid = Record<DrumVoiceId, number[]>;
@@ -119,6 +122,8 @@ export type DrumPattern = {
   bpm: number;
   /** Length of every pattern in the bank, in bars. */
   bars: DrumBars;
+  /** Time signature of every pattern in the bank. Defaults to 4/4. */
+  timeSig: DrumTimeSignature;
   /** Preset kit that sets the sound of each drum voice. */
   kit: DrumKitId;
   /** Preview volume from 0 to 1. */

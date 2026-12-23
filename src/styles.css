@@ -7272,59 +7272,13 @@ body {
 }
 
 .drum-voices {
-  gap: 8px 12px;
+  gap: 8px 10px;
 }
 
-.drum-voice-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.drum-voice-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 4px 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: #1c1f24;
-  color: var(--ink-soft);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.drum-voice-chip .drum-voice-dot {
-  width: 6px;
-  height: 6px;
-}
-
-.drum-voice-chip-x {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--muted);
-}
-
-.drum-voice-chip-x:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffb193;
-}
-
-.drum-add-voice {
-  margin-left: auto;
-}
-
-.drum-add-voice select {
+.drum-voices select {
   height: 28px;
-  max-width: 190px;
+  min-width: 170px;
+  max-width: 220px;
   padding: 0 8px;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
@@ -7335,7 +7289,7 @@ body {
   outline: none;
 }
 
-.drum-add-voice select:disabled {
+.drum-voices select:disabled {
   opacity: 0.5;
 }
 
@@ -7357,9 +7311,63 @@ body {
 }
 
 .drum-slider input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
   width: 120px;
-  accent-color: var(--orange);
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
   cursor: pointer;
+  --fill: 50%;
+}
+
+.drum-slider input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 99px;
+  background: linear-gradient(
+    90deg,
+    var(--orange-bright) 0 var(--fill),
+    rgba(247, 239, 228, 0.17) var(--fill) 100%
+  );
+}
+
+.drum-slider input[type='range']::-moz-range-track {
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(247, 239, 228, 0.17);
+}
+
+.drum-slider input[type='range']::-moz-range-progress {
+  height: 4px;
+  border-radius: 99px;
+  background: var(--orange-bright);
+}
+
+.drum-slider input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -4.5px;
+  border: 2px solid #1c1b18;
+  border-radius: 50%;
+  background: #fbf2e6;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+.drum-slider input[type='range']::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border: 2px solid #1c1b18;
+  border-radius: 50%;
+  background: #fbf2e6;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+.drum-slider input[type='range']:focus-visible {
+  border-radius: 99px;
+  outline: 2px solid var(--orange);
+  outline-offset: 3px;
 }
 
 .drum-slider em {
@@ -7436,7 +7444,7 @@ body {
 
 .drum-row {
   display: grid;
-  grid-template-columns: 104px repeat(var(--drum-steps, 16), minmax(0, 1fr));
+  grid-template-columns: 118px repeat(var(--drum-steps, 16), minmax(0, 1fr));
   gap: 4px;
   align-items: center;
 }
@@ -7490,12 +7498,21 @@ body {
   color: #ffb193;
 }
 
+.drum-voice-cell {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
 .drum-voice {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
   height: 36px;
-  padding: 0 8px;
+  padding: 0 6px 0 8px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: #1f2228;
@@ -7512,6 +7529,39 @@ body {
 .drum-voice:hover {
   border-color: var(--line-strong);
   background: #282c33;
+}
+
+.drum-voice-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.drum-voice-remove {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.drum-voice-remove:hover:not(:disabled) {
+  border-color: rgba(212, 78, 56, 0.5);
+  background: rgba(212, 78, 56, 0.12);
+  color: #ff9c8a;
+}
+
+.drum-voice-remove:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
 }
 
 .drum-voice-dot {
