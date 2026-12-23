@@ -600,9 +600,14 @@ export default function App() {
   const selectedClipRef = useRef<SelectedClip>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const pluginInputRef = useRef<HTMLInputElement>(null);
-  const keyboardActionsRef = useRef<{ togglePlay: () => void; deleteSelected: () => void }>({
+  const keyboardActionsRef = useRef<{
+    togglePlay: () => void;
+    deleteSelected: () => void;
+    resetPlayhead: () => void;
+  }>({
     togglePlay: () => undefined,
     deleteSelected: () => undefined,
+    resetPlayhead: () => undefined,
   });
   const isRecordingRef = useRef(false);
   const inputEndedHandlerRef = useRef<() => Promise<void>>(async () => undefined);
@@ -2669,6 +2674,9 @@ export default function App() {
       const selection = selectedClipRef.current;
       if (selection) handleDeleteClip(selection.trackId, selection.clipId);
     },
+    resetPlayhead: () => {
+      void handleSeek(0);
+    },
   };
   saveActionRef.current = () => {
     if (isRecordingRef.current) {
@@ -2692,6 +2700,11 @@ export default function App() {
       if (event.code === 'Space') {
         event.preventDefault();
         keyboardActionsRef.current.togglePlay();
+        return;
+      }
+      if (event.key === 'Home') {
+        event.preventDefault();
+        keyboardActionsRef.current.resetPlayhead();
         return;
       }
       if ((event.key === 'Delete' || event.key === 'Backspace') && selectedClipRef.current) {
@@ -3027,6 +3040,9 @@ export default function App() {
           onToggleSetup={() => setSetupOpen((open) => !open)}
           onPlayPause={() => {
             void handlePlayPause();
+          }}
+          onResetPlayhead={() => {
+            void handleSeek(0);
           }}
           onStop={() => {
             void handleStop();

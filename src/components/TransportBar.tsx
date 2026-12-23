@@ -6,6 +6,7 @@ import {
   LoaderCircle,
   Pause,
   Play,
+  SkipBack,
   SlidersHorizontal,
   Square,
   Timer,
@@ -38,6 +39,7 @@ type TransportBarProps = {
   setupOpen: boolean;
   onToggleSetup: () => void;
   onPlayPause: () => void;
+  onResetPlayhead: () => void;
   onStop: () => void;
   onRecordToggle: () => void;
   onTempoChange: (bpm: number) => void;
@@ -77,6 +79,7 @@ export function TransportBar({
   setupOpen,
   onToggleSetup,
   onPlayPause,
+  onResetPlayhead,
   onStop,
   onRecordToggle,
   onTempoChange,
@@ -133,6 +136,16 @@ export function TransportBar({
       aria-label="Transport and recording controls"
     >
       <div className="transport">
+        <button
+          type="button"
+          className="transport-btn"
+          onClick={onResetPlayhead}
+          disabled={isRecording || transportBusy || disabled || (!isPlaying && engine.getPosition() <= 0.001)}
+          aria-label="Reset playhead to the beginning"
+          title="Go to start (Home)"
+        >
+          <SkipBack size={15} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
+        </button>
         <button
           type="button"
           className={`transport-btn${isPlaying ? ' is-active' : ''}`}

@@ -106,6 +106,7 @@ PREVIEW_HOST=my-preview.example.com npm run preview
 | Key | Action |
 | --- | --- |
 | `Space` | Play or pause. |
+| `Home` | Reset the playhead to the beginning. |
 | `Delete` or `Backspace` | Delete the selected clip. |
 | `Ctrl+S` / `Cmd+S` | Save the current song. |
 | `Escape` | Close the open dialog or cancel a prompt. |
