@@ -6010,6 +6010,7 @@ body {
   background: #2b3038;
 }
 
+.console-transport .transport-tools .monitor-toggle.is-on,
 .monitor-toggle.is-on {
   border-color: rgba(242, 107, 69, 0.5);
   background: rgba(242, 107, 69, 0.16);
