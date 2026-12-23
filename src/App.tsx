@@ -26,10 +26,12 @@ import {
   syncPluginDefinitions,
 } from './audio/engine';
 import {
+  DEFAULT_DRUM_BPM,
   DRUM_SAMPLE_RATE,
   defaultDrumPattern,
   renderDrumPattern,
   sanitizeDrumPattern,
+  sanitizeTempo,
 } from './audio/drums';
 import { decodeAudioFile } from './audio/import';
 import { computePeaks } from './audio/peaks';
@@ -244,6 +246,51 @@ function stripTrack(track: Track): TrackMeta {
   };
 }
 
+/** Use the saved song tempo, or the tempo of the first drum clip in older songs. */
+function inferSongTempo(doc: LoadedStoredSession, tracks: Track[]): number {
+  if (isFiniteNumber(doc.tempo)) return sanitizeTempo(doc.tempo);
+  for (const track of tracks) {
+    for (const clip of track.clips) {
+      if (clip.drum) return sanitizeTempo(clip.drum.bpm);
+    }
+  }
+  return DEFAULT_DRUM_BPM;
+}
+
+/**
+ * Make every drum clip follow a song tempo. Each clip is rendered again at the
+ * new tempo, and its start time scales so it stays on the same musical beat.
+ */
+function retimeDrumTracks(tracks: Track[], nextTempo: number): { tracks: Track[]; changed: boolean } {
+  const target = sanitizeTempo(nextTempo);
+  let changed = false;
+  const next = tracks.map((track) => {
+    let trackChanged = false;
+    const clips = track.clips.map((clip) => {
+      if (!clip.drum) return clip;
+      const clipTempo = sanitizeTempo(clip.drum.bpm);
+      if (clipTempo === target) return clip;
+      const pattern: DrumPattern = { ...clip.drum, bpm: target };
+      const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
+      trackChanged = true;
+      changed = true;
+      return {
+        ...clip,
+        audioId: makeId(),
+        start: roundTo(clip.start * (clipTempo / target), 3),
+        offset: 0,
+        duration: rendered.duration,
+        sampleRate: DRUM_SAMPLE_RATE,
+        drum: pattern,
+        data: rendered.data,
+        peaks: rendered.peaks,
+      };
+    });
+    return trackChanged ? { ...track, clips } : track;
+  });
+  return { tracks: changed ? next : tracks, changed };
+}
+
 function overlapsClip(track: Track, start: number, duration: number): boolean {
   return track.clips.some(
     (clip) => start < clip.start + clip.duration - 0.01 && start + duration > clip.start + 0.01,
@@ -263,6 +310,7 @@ type SongDraftState = {
   title: string;
   tracks: Track[];
   armedTrackId: string | null;
+  tempo: number;
   master: MasterSettings;
   masterInserts: PluginInstance[];
   target: TargetLufs;
@@ -287,6 +335,7 @@ function makeSongDraft(id: string, state: SongDraftState): Omit<StoredSong, 'upd
     title: validTitle(state.title),
     tracks: state.tracks.map(stripTrack),
     armedTrackId: state.armedTrackId,
+    tempo: state.tempo,
     master: state.master,
     masterInserts: state.masterInserts,
     target: state.target,
@@ -299,6 +348,7 @@ function songSignature(draft: Omit<StoredSong, 'updatedAt'>): string {
     title: draft.title,
     tracks: draft.tracks,
     armedTrackId: draft.armedTrackId,
+    tempo: draft.tempo,
     master: draft.master,
     masterInserts: draft.masterInserts,
     target: draft.target,
@@ -438,6 +488,7 @@ export default function App() {
   const [openingSongId, setOpeningSongId] = useState<string | null>(null);
   const [title, setTitle] = useState('Untitled session');
   const [tracks, setTracks] = useState<Track[]>([]);
+  const [tempo, setTempo] = useState(DEFAULT_DRUM_BPM);
   const [master, setMaster] = useState<MasterSettings>(defaultMaster);
   const [masterInserts, setMasterInserts] = useState<PluginInstance[]>([]);
   const [plugins, setPlugins] = useState<PluginDefinition[]>([]);
@@ -463,6 +514,7 @@ export default function App() {
   );
   const [loopRange, setLoopRange] = useState<LoopRange | null>(null);
   const [loopEnabled, setLoopEnabled] = useState(false);
+  const [metronomeOn, setMetronomeOn] = useState(true);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -493,6 +545,7 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const monitorHintShownRef = useRef(false);
   const tracksRef = useRef<Track[]>([]);
+  const tempoRef = useRef(DEFAULT_DRUM_BPM);
   const armedTrackIdRef = useRef<string | null>(null);
   const selectedClipRef = useRef<SelectedClip>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -510,11 +563,12 @@ export default function App() {
     title,
     tracks,
     armedTrackId,
+    tempo,
     master,
     masterInserts,
     target,
   });
-  docStateRef.current = { title, tracks, armedTrackId, master, masterInserts, target };
+  docStateRef.current = { title, tracks, armedTrackId, tempo, master, masterInserts, target };
 
   const applyTracks = useCallback((updater: (previous: Track[]) => Track[]) => {
     setTracks((previous) => {
@@ -671,6 +725,8 @@ export default function App() {
         restoredArmed = restoredTracks[0].id;
       }
       const nextTitle = validTitle(doc.title);
+      const nextTempo = inferSongTempo(doc, restoredTracks);
+      restoredTracks = retimeDrumTracks(restoredTracks, nextTempo).tracks;
       const nextMaster = sanitizeMaster(doc.master);
       const nextInserts = sanitizeInserts(doc.masterInserts);
       const nextTarget = sanitizeTarget(doc.target);
@@ -678,6 +734,7 @@ export default function App() {
         title: nextTitle,
         tracks: restoredTracks,
         armedTrackId: restoredArmed,
+        tempo: nextTempo,
         master: nextMaster,
         masterInserts: nextInserts,
         target: nextTarget,
@@ -687,6 +744,8 @@ export default function App() {
       tracksRef.current = restoredTracks;
       setTracks(restoredTracks);
       setTitle(nextTitle);
+      tempoRef.current = nextTempo;
+      setTempo(nextTempo);
       setMaster(nextMaster);
       setMasterInserts(nextInserts);
       setFxTarget(restoredTracks[0]?.id ?? 'master');
@@ -724,6 +783,7 @@ export default function App() {
       title: 'Untitled session',
       tracks: [first],
       armedTrackId: first.id,
+      tempo: DEFAULT_DRUM_BPM,
       master: nextMaster,
       masterInserts: [],
       target: -14,
@@ -731,6 +791,8 @@ export default function App() {
     tracksRef.current = [first];
     setTracks([first]);
     setTitle('Untitled session');
+    tempoRef.current = DEFAULT_DRUM_BPM;
+    setTempo(DEFAULT_DRUM_BPM);
     setMaster(nextMaster);
     setMasterInserts([]);
     setFxTarget(first.id);
@@ -792,10 +854,13 @@ export default function App() {
           legacyArmed = first.id;
         }
         const id = makeId();
+        const legacyTempo = inferSongTempo(legacyDoc, legacyTracks);
+        legacyTracks = retimeDrumTracks(legacyTracks, legacyTempo).tracks;
         const draft = makeSongDraft(id, {
           title: validTitle(legacyDoc.title),
           tracks: legacyTracks,
           armedTrackId: legacyArmed,
+          tempo: legacyTempo,
           master: sanitizeMaster(legacyDoc.master),
           masterInserts: sanitizeInserts(legacyDoc.masterInserts),
           target: sanitizeTarget(legacyDoc.target),
@@ -961,6 +1026,10 @@ export default function App() {
     engine.setLoop(loopEnabled ? loopRange : null);
   }, [engine, loopRange, loopEnabled]);
 
+  useEffect(() => {
+    engine.setMetronome(metronomeOn, tempo);
+  }, [engine, metronomeOn, tempo]);
+
   useEffect(
     () => () => {
       engine.dispose();
@@ -987,7 +1056,7 @@ export default function App() {
     }, 450);
 
     return () => window.clearTimeout(timer);
-  }, [hydrated, songId, title, tracks, armedTrackId, master, masterInserts, target, persistSong]);
+  }, [hydrated, songId, title, tracks, armedTrackId, tempo, master, masterInserts, target, persistSong]);
 
   // Remember the audio routing and the open song between visits.
   useEffect(() => {
@@ -1337,6 +1406,7 @@ export default function App() {
         title: nextSongName(library),
         tracks: [first],
         armedTrackId: first.id,
+        tempo: DEFAULT_DRUM_BPM,
         master: defaultMaster(),
         masterInserts: [],
         target: -14,
@@ -1703,15 +1773,52 @@ export default function App() {
     setDrumEditor({ trackId: track.id, clipId: clip ? clip.id : null });
   };
 
+  const handleTempoChange = (value: number) => {
+    if (isRecording || transportBusy || autoBusy || exporting) return;
+    const next = sanitizeTempo(value);
+    const previous = tempoRef.current;
+    if (next === previous) return;
+    const result = retimeDrumTracks(tracksRef.current, next);
+    tempoRef.current = next;
+    setTempo(next);
+    if (!result.changed) return;
+
+    tracksRef.current = result.tracks;
+    setTracks(result.tracks);
+    const ratio = previous / next;
+    if (loopRange) {
+      setLoopRange({
+        start: roundTo(loopRange.start * ratio, 3),
+        end: roundTo(loopRange.end * ratio, 3),
+      });
+    }
+    if (!engine.isPlaying()) {
+      const nextPosition = roundTo(engine.getPosition() * ratio, 3);
+      engine.setPosition(nextPosition);
+      setPosition(nextPosition);
+    }
+  };
+
   const handleApplyDrum = (pattern: DrumPattern) => {
     if (!drumEditor) return;
+    const nextTempo = sanitizeTempo(pattern.bpm);
     const previous = tracksRef.current;
-    const track = previous.find((item) => item.id === drumEditor.trackId);
+    const baseTracks = retimeDrumTracks(previous, nextTempo).tracks;
+    if (nextTempo !== tempoRef.current) {
+      tempoRef.current = nextTempo;
+      setTempo(nextTempo);
+    }
+    const nextPattern: DrumPattern = { ...pattern, bpm: nextTempo };
+    const track = baseTracks.find((item) => item.id === drumEditor.trackId);
     if (!track) {
+      if (baseTracks !== previous) {
+        tracksRef.current = baseTracks;
+        setTracks(baseTracks);
+      }
       setDrumEditor(null);
       return;
     }
-    const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
+    const rendered = renderDrumPattern(nextPattern, DRUM_SAMPLE_RATE);
     setArmedTrackId(track.id);
     armedTrackIdRef.current = track.id;
 
@@ -1726,11 +1833,11 @@ export default function App() {
         audioId: makeId(),
         offset: 0,
         duration: rendered.duration,
-        drum: pattern,
+        drum: nextPattern,
         data: rendered.data,
         peaks: rendered.peaks,
       };
-      const nextTracks = previous.map((item) =>
+      const nextTracks = baseTracks.map((item) =>
         item.id === track.id
           ? { ...item, clips: item.clips.map((clip) => (clip.id === updated.id ? updated : clip)) }
           : item,
@@ -1754,11 +1861,11 @@ export default function App() {
       duration: rendered.duration,
       gainDb: 0,
       sampleRate: DRUM_SAMPLE_RATE,
-      drum: pattern,
+      drum: nextPattern,
       data: rendered.data,
       peaks: rendered.peaks,
     };
-    const nextTracks = previous.map((item) =>
+    const nextTracks = baseTracks.map((item) =>
       item.id === track.id ? { ...item, clips: [...item.clips, clip] } : item,
     );
     tracksRef.current = nextTracks;
@@ -2466,6 +2573,9 @@ export default function App() {
           hasAudio={hasAudio}
           armedTrackName={armedTrack?.name.trim() ?? ''}
           totalDuration={duration}
+          tempo={tempo}
+          tempoDisabled={isRecording || transportBusy || autoBusy || exporting}
+          metronomeOn={metronomeOn}
           inputGainDb={inputGainDb}
           monitorOn={monitorOn}
           inputOpen={inputOpen}
@@ -2481,6 +2591,8 @@ export default function App() {
           onRecordToggle={() => {
             void handleRecordToggle();
           }}
+          onTempoChange={handleTempoChange}
+          onMetronomeToggle={() => setMetronomeOn((on) => !on)}
           onInputGainChange={setInputGainDb}
           onMonitorToggle={() => {
             void handleMonitorToggle();
@@ -2927,7 +3039,11 @@ export default function App() {
           key={`${drumEditor.trackId}:${drumEditor.clipId ?? 'new'}`}
           engine={engine}
           trackName={drumEditorTrack.name.trim() || 'Drum track'}
-          initialPattern={drumEditorClip?.drum ?? defaultDrumPattern()}
+          initialPattern={
+            drumEditorClip?.drum
+              ? { ...drumEditorClip.drum, bpm: tempo }
+              : defaultDrumPattern(tempo)
+          }
           mode={drumEditorClip ? 'edit' : 'create'}
           onClose={closeDrumEditor}
           onApply={handleApplyDrum}

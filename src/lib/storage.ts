@@ -23,6 +23,8 @@ export type StoredSong = {
   title: string;
   tracks: TrackMeta[];
   armedTrackId: string | null;
+  /** Song tempo in beats per minute. Drum clips follow it. */
+  tempo: number;
   master: MasterSettings;
   masterInserts: PluginInstance[];
   target: TargetLufs;
@@ -45,6 +47,7 @@ export type LoadedStoredSession = {
   title?: unknown;
   tracks?: unknown;
   armedTrackId?: unknown;
+  tempo?: unknown;
   master?: unknown;
   masterInserts?: unknown;
   target?: unknown;

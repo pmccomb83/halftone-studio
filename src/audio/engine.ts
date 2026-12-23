@@ -606,6 +606,17 @@ export class StudioEngine {
   private loopRange: LoopRange | null = null;
   private loopNextBoundaryCtx = 0;
 
+  private metronomeEnabled = false;
+  private metronomeTempo = 100;
+  private metronomeTimer: number | null = null;
+  private metronomeSources: AudioBufferSourceNode[] = [];
+  private metronomeClickCtx: BaseAudioContext | null = null;
+  private metronomeAccentBuffer: AudioBuffer | null = null;
+  private metronomeBeatBuffer: AudioBuffer | null = null;
+  private metronomeKeys = new Set<string>();
+  private metronomeCycle = 0;
+  private metronomeLastPos = 0;
+
   private inputMeterBuf: Float32Array<ArrayBuffer> | null = null;
   private outputMeterBuf: Float32Array<ArrayBuffer> | null = null;
 
@@ -1034,6 +1045,7 @@ export class StudioEngine {
     this.recordStartCtxTime = ctx.currentTime;
     this.recording = true;
     if (!this.playing) this.currentPosition = this.recordOffset;
+    if (!this.playing) this.restartMetronome();
     node.port.postMessage({ type: 'start' });
 
     return { offset: this.recordOffset, sampleRate: ctx.sampleRate };
@@ -1061,6 +1073,7 @@ export class StudioEngine {
     await done;
 
     this.recording = false;
+    if (!this.playing) this.stopMetronome();
     try {
       this.inputGain?.disconnect(node);
       node.disconnect();
@@ -1307,6 +1320,7 @@ export class StudioEngine {
     this.startAtCtxTime = when;
     this.startFrom = startFrom;
     this.currentPosition = startFrom;
+    this.restartMetronome();
 
     if (loop) {
       this.scheduleSegment(ctx, tracks, startFrom, loop.end, when, token, bufferCache);
@@ -1344,6 +1358,8 @@ export class StudioEngine {
     this.currentPosition = finalPosition ?? this.mixDuration;
     this.stopSources();
     this.callbacks.onPlaybackEnd?.();
+    // A take can run past the end of the arrangement. Keep the click going.
+    if (this.recording) this.restartMetronome();
   }
 
   getPosition(): number {
@@ -1400,6 +1416,7 @@ export class StudioEngine {
   }
 
   private stopSources(): void {
+    this.stopMetronome();
     if (this.endTimer !== null) {
       window.clearTimeout(this.endTimer);
       this.endTimer = null;
@@ -1451,6 +1468,178 @@ export class StudioEngine {
   }
 
   /** Audition a short sample through the master chain without touching the transport. */
+  /** Turn the metronome on or off and set the tempo it follows. */
+  setMetronome(enabled: boolean, tempo: number): void {
+    const nextTempo = clamp(Math.round(Number.isFinite(tempo) ? tempo : 100), 30, 300);
+    const changed = this.metronomeEnabled !== enabled || this.metronomeTempo !== nextTempo;
+    this.metronomeEnabled = enabled;
+    this.metronomeTempo = nextTempo;
+    if (!changed) return;
+    if (!enabled) {
+      this.stopMetronome();
+    } else if (this.playing || this.recording) {
+      this.restartMetronome();
+    }
+  }
+
+  private stopMetronome(): void {
+    if (this.metronomeTimer !== null) {
+      window.clearInterval(this.metronomeTimer);
+      this.metronomeTimer = null;
+    }
+    for (const source of this.metronomeSources) {
+      try {
+        source.onended = null;
+        source.stop();
+        source.disconnect();
+      } catch {
+        // The click already ended or was never started.
+      }
+    }
+    this.metronomeSources = [];
+    this.metronomeKeys.clear();
+  }
+
+  private restartMetronome(): void {
+    this.stopMetronome();
+    if (!this.metronomeEnabled || !this.ctx) return;
+    if (!this.playing && !this.recording) return;
+    this.metronomeCycle = 0;
+    this.metronomeLastPos = -1;
+    this.tickMetronome();
+    this.metronomeTimer = window.setInterval(() => this.tickMetronome(), 25);
+  }
+
+  private metronomeBuffer(ctx: BaseAudioContext, frequency: number, level: number): AudioBuffer {
+    const sampleRate = ctx.sampleRate;
+    const frames = Math.max(1, Math.round(sampleRate * 0.035));
+    const buffer = ctx.createBuffer(1, frames, sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < frames; i += 1) {
+      const t = i / sampleRate;
+      const attack = Math.min(1, t / 0.0015);
+      const envelope = Math.exp(-t * 135) * attack;
+      const tone = Math.sin(2 * Math.PI * frequency * t);
+      data[i] = tone * envelope * level;
+    }
+    return buffer;
+  }
+
+  private ensureMetronomeBuffers(ctx: BaseAudioContext): void {
+    if (this.metronomeClickCtx === ctx && this.metronomeAccentBuffer && this.metronomeBeatBuffer) {
+      return;
+    }
+    this.metronomeClickCtx = ctx;
+    this.metronomeAccentBuffer = this.metronomeBuffer(ctx, 1760, 0.5);
+    this.metronomeBeatBuffer = this.metronomeBuffer(ctx, 1175, 0.36);
+  }
+
+  private scheduleMetronomeClick(
+    ctx: BaseAudioContext,
+    when: number,
+    beatIndex: number,
+  ): void {
+    this.ensureMetronomeBuffers(ctx);
+    const accent = beatIndex % 4 === 0;
+    const buffer = accent ? this.metronomeAccentBuffer : this.metronomeBeatBuffer;
+    if (!buffer) return;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.onended = () => {
+      const index = this.metronomeSources.indexOf(source);
+      if (index >= 0) this.metronomeSources.splice(index, 1);
+      try {
+        source.disconnect();
+      } catch {
+        // The graph may already be torn down.
+      }
+    };
+    this.metronomeSources.push(source);
+    source.start(Math.max(when, ctx.currentTime));
+  }
+
+  /** Schedule clicks a short time ahead on the audio clock, including loop wraps. */
+  private tickMetronome(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.metronomeEnabled || (!this.playing && !this.recording)) {
+      this.stopMetronome();
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const lookahead = 0.16;
+    let baseCtx = now;
+    let basePos: number;
+    let livePos: number;
+    if (this.playing) {
+      livePos = this.getPosition();
+      if (now < this.startAtCtxTime) {
+        baseCtx = this.startAtCtxTime;
+        basePos = this.startFrom;
+      } else {
+        basePos = livePos;
+      }
+    } else {
+      basePos = this.recordOffset + Math.max(0, now - this.recordStartCtxTime);
+      livePos = basePos;
+    }
+
+    const loop = this.playing ? this.effectiveLoop(this.mixDuration) : null;
+    if (loop && livePos >= loop.start && livePos < loop.end) {
+      if (this.metronomeLastPos >= 0 && livePos < this.metronomeLastPos - 0.05) {
+        this.metronomeCycle += 1;
+        for (const key of this.metronomeKeys) {
+          const cycle = Number(key.split(':')[0]);
+          if (cycle < this.metronomeCycle - 1) this.metronomeKeys.delete(key);
+        }
+      }
+    }
+    this.metronomeLastPos = livePos;
+
+    const horizon = now + lookahead;
+    if (horizon <= baseCtx) return;
+    const beatSeconds = 60 / this.metronomeTempo;
+    const segments: { start: number; end: number; ctxStart: number; cycle: number }[] = [];
+    let end = basePos + (horizon - baseCtx);
+    if (this.playing && !this.recording && !loop) {
+      end = Math.min(end, this.mixDuration);
+    }
+    if (loop && basePos >= loop.start - 0.001 && basePos < loop.end - 0.001) {
+      if (end > loop.end) {
+        segments.push({ start: basePos, end: loop.end, ctxStart: baseCtx, cycle: this.metronomeCycle });
+        const overflow = end - loop.end;
+        segments.push({
+          start: loop.start,
+          end: Math.min(loop.end, loop.start + overflow),
+          ctxStart: baseCtx + (loop.end - basePos),
+          cycle: this.metronomeCycle + 1,
+        });
+      } else {
+        segments.push({ start: basePos, end, ctxStart: baseCtx, cycle: this.metronomeCycle });
+      }
+    } else {
+      segments.push({ start: basePos, end, ctxStart: baseCtx, cycle: this.metronomeCycle });
+    }
+
+    for (const segment of segments) {
+      let beatIndex = Math.ceil((segment.start - 0.0001) / beatSeconds);
+      let beatTime = beatIndex * beatSeconds;
+      while (beatTime < segment.end - 0.0001) {
+        const key = `${segment.cycle}:${beatIndex}`;
+        if (!this.metronomeKeys.has(key)) {
+          const when = segment.ctxStart + (beatTime - segment.start);
+          if (when >= now - 0.005) {
+            this.metronomeKeys.add(key);
+            this.scheduleMetronomeClick(ctx, when, beatIndex);
+          }
+        }
+        beatIndex += 1;
+        beatTime = beatIndex * beatSeconds;
+      }
+    }
+  }
+
   async previewSample(data: Float32Array, sampleRate: number): Promise<void> {
     if (data.length === 0 || sampleRate <= 0) return;
     const ctx = await this.ensureContext();
@@ -1491,6 +1680,9 @@ export class StudioEngine {
       }
       this.masterBus = null;
     }
+    this.metronomeClickCtx = null;
+    this.metronomeAccentBuffer = null;
+    this.metronomeBeatBuffer = null;
     if (this.ctx) {
       void this.ctx.close().catch(() => undefined);
       this.ctx = null;
