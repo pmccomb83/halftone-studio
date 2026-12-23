@@ -8297,6 +8297,302 @@ body {
   color: #ffc7b3;
 }
 
+/* Metronome split button and settings menu. */
+
+.metronome-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.metronome-control .metronome-toggle {
+  border-radius: 6px 0 0 6px;
+  border-right-color: transparent;
+}
+
+.metronome-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-left-color: rgba(255, 255, 255, 0.07);
+  border-radius: 0 6px 6px 0;
+  background: #22262c;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.metronome-caret:hover,
+.metronome-control.is-open .metronome-caret {
+  background: #2b3038;
+}
+
+.metronome-control.is-on .metronome-caret {
+  border-color: rgba(242, 107, 69, 0.5);
+  border-left-color: rgba(255, 255, 255, 0.07);
+  background: rgba(242, 107, 69, 0.16);
+  color: #ffc7b3;
+}
+
+.metronome-menu {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  width: 272px;
+  padding: 15px;
+  border: 1px solid var(--line-strong, #3a4048);
+  border-radius: 12px;
+  background: #1a1d22;
+  color: var(--ink);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.5);
+}
+
+.metronome-menu::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  right: 22px;
+  width: 10px;
+  height: 10px;
+  border-top: 1px solid var(--line-strong, #3a4048);
+  border-left: 1px solid var(--line-strong, #3a4048);
+  background: #1a1d22;
+  transform: rotate(45deg);
+}
+
+.metro-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.metro-title {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.metro-note {
+  color: var(--muted-2, #8a9099);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.metro-tap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: #121418;
+}
+
+.metro-tap-range {
+  width: 100%;
+}
+
+.metro-tap-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.metro-tap-field {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  gap: 5px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #22262c;
+}
+
+.metro-tap-field:focus-within {
+  border-color: var(--orange);
+  box-shadow: 0 0 0 2px rgba(242, 107, 69, 0.18);
+}
+
+.metro-tap-field input {
+  width: 48px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: right;
+  outline: none;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.metro-tap-field input::-webkit-outer-spin-button,
+.metro-tap-field input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.metro-tap-field input:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.metro-tap-field span {
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+
+.metro-tap-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid var(--line-strong, #3a4048);
+  border-radius: 8px;
+  background: #2b3038;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.metro-tap-btn:hover:not(:disabled) {
+  border-color: rgba(242, 107, 69, 0.5);
+  background: rgba(242, 107, 69, 0.16);
+  color: #ffc7b3;
+}
+
+.metro-tap-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.metro-sound-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.metro-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #22262c;
+  color: var(--ink);
+  font-size: 12px;
+  outline: none;
+}
+
+.metro-select:focus {
+  border-color: var(--orange);
+}
+
+.metro-play-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: #22262c;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.metro-play-btn:hover {
+  background: #2b3038;
+  color: var(--ink);
+}
+
+.metro-play-btn.is-playing {
+  border-color: rgba(242, 107, 69, 0.55);
+  background: rgba(242, 107, 69, 0.18);
+  color: #ffc7b3;
+}
+
+.metro-volume-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink-soft);
+}
+
+.metro-volume-range {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.metro-volume-value {
+  flex: 0 0 auto;
+  min-width: 52px;
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-align: right;
+}
+
+.metro-segmented {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #121418;
+}
+
+.metro-segment {
+  flex: 1 1 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.metro-segment:hover:not(.is-active) {
+  color: var(--ink-soft);
+}
+
+.metro-segment.is-active {
+  border-color: var(--line-strong, #3a4048);
+  background: #3a4048;
+  color: #fff;
+}
+
+@media (max-width: 640px) {
+  .metronome-menu {
+    right: -44px;
+  }
+}
+
 /* --------------------------------------------------------------------------
    Manual save, version history, and unsaved changes prompt
    -------------------------------------------------------------------------- */

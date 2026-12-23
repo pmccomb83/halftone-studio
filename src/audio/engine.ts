@@ -26,6 +26,21 @@ type SinkAudioContext = AudioContext & {
   setSinkId?: (sinkId: string) => Promise<void>;
 };
 
+export type MetronomeSound = 'default' | 'bright' | 'soft';
+
+type MetronomeSoundSpec = {
+  accentFrequency: number;
+  accentLevel: number;
+  beatFrequency: number;
+  beatLevel: number;
+};
+
+const METRONOME_SOUNDS: Record<MetronomeSound, MetronomeSoundSpec> = {
+  default: { accentFrequency: 1760, accentLevel: 0.5, beatFrequency: 1175, beatLevel: 0.36 },
+  bright: { accentFrequency: 2217, accentLevel: 0.48, beatFrequency: 1568, beatLevel: 0.36 },
+  soft: { accentFrequency: 1175, accentLevel: 0.42, beatFrequency: 880, beatLevel: 0.3 },
+};
+
 type MasterChain = {
   input: GainNode;
   lowShelf: BiquadFilterNode;
@@ -648,14 +663,22 @@ export class StudioEngine {
 
   private metronomeEnabled = false;
   private metronomeTempo = 100;
+  private metronomeVolume = 0.8;
+  private metronomeSound: MetronomeSound = 'default';
+  private metronomeGain: GainNode | null = null;
   private metronomeTimer: number | null = null;
   private metronomeSources: AudioBufferSourceNode[] = [];
-  private metronomeClickCtx: BaseAudioContext | null = null;
-  private metronomeAccentBuffer: AudioBuffer | null = null;
-  private metronomeBeatBuffer: AudioBuffer | null = null;
+  private metronomeBufferCtx: BaseAudioContext | null = null;
+  private metronomeBank = new Map<MetronomeSound, { accent: AudioBuffer; beat: AudioBuffer }>();
   private metronomeKeys = new Set<string>();
   private metronomeCycle = 0;
   private metronomeLastPos = 0;
+  private metronomeAuditionTimer: number | null = null;
+  private metronomeAuditionStartCtx = 0;
+  private metronomeAuditionBeat = 0;
+  private metronomeAuditionSources: AudioBufferSourceNode[] = [];
+  private countInTimer: number | null = null;
+  private countInResolve: (() => void) | null = null;
 
   private inputMeterBuf: Float32Array<ArrayBuffer> | null = null;
   private outputMeterBuf: Float32Array<ArrayBuffer> | null = null;
@@ -1606,7 +1629,6 @@ export class StudioEngine {
     return this.readLevel(node.analyser, node.meterBuf);
   }
 
-  /** Audition a short sample through the master chain without touching the transport. */
   /** Turn the metronome on or off and set the tempo it follows. */
   setMetronome(enabled: boolean, tempo: number): void {
     const nextTempo = clamp(Math.round(Number.isFinite(tempo) ? tempo : 100), 30, 300);
@@ -1621,12 +1643,110 @@ export class StudioEngine {
     }
   }
 
+  /** Set the metronome click level, from 0 (silent) to 1 (full). */
+  setMetronomeVolume(volume: number): void {
+    const next = clamp(Number.isFinite(volume) ? volume : 0.8, 0, 1);
+    if (next === this.metronomeVolume) return;
+    this.metronomeVolume = next;
+    if (this.metronomeGain && this.ctx && this.metronomeGain.context === this.ctx) {
+      this.metronomeGain.gain.setTargetAtTime(next, this.ctx.currentTime, 0.02);
+    }
+  }
+
+  /** Choose the click sound of the metronome. */
+  setMetronomeSound(sound: MetronomeSound): void {
+    this.metronomeSound = sound;
+  }
+
+  /** True while the menu preview click is running. */
+  isMetronomeAuditioning(): boolean {
+    return this.metronomeAuditionTimer !== null;
+  }
+
+  /** Play the metronome click on its own, with no transport running. */
+  async startMetronomeAudition(): Promise<void> {
+    const ctx = await this.ensureContext();
+    await this.resume();
+    this.stopMetronomeAudition();
+    this.metronomeAuditionStartCtx = ctx.currentTime + 0.05;
+    this.metronomeAuditionBeat = 0;
+    this.pumpMetronomeAudition();
+    this.metronomeAuditionTimer = window.setInterval(() => this.pumpMetronomeAudition(), 40);
+  }
+
+  stopMetronomeAudition(): void {
+    if (this.metronomeAuditionTimer !== null) {
+      window.clearInterval(this.metronomeAuditionTimer);
+      this.metronomeAuditionTimer = null;
+    }
+    this.stopClickSources(this.metronomeAuditionSources);
+  }
+
+  private pumpMetronomeAudition(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const beatSeconds = 60 / this.metronomeTempo;
+    const horizon = ctx.currentTime + 0.18;
+    while (this.metronomeAuditionStartCtx + this.metronomeAuditionBeat * beatSeconds < horizon) {
+      const when = this.metronomeAuditionStartCtx + this.metronomeAuditionBeat * beatSeconds;
+      if (when >= ctx.currentTime - 0.005) {
+        this.scheduleClick(ctx, when, this.metronomeAuditionBeat, this.metronomeAuditionSources);
+      }
+      this.metronomeAuditionBeat += 1;
+    }
+  }
+
+  /** Play a count-in of whole bars of metronome clicks. Resolves when it ends or is cancelled. */
+  async playCountIn(bars: number, tempo: number): Promise<void> {
+    const ctx = await this.ensureContext();
+    await this.resume();
+    this.cancelCountIn();
+    const safeBars = clamp(Math.round(bars), 0, 8);
+    if (safeBars <= 0) return;
+    const nextTempo = clamp(Math.round(Number.isFinite(tempo) ? tempo : this.metronomeTempo), 30, 300);
+    const beatSeconds = 60 / nextTempo;
+    const beats = safeBars * 4;
+    const startAt = ctx.currentTime + 0.08;
+    for (let beat = 0; beat < beats; beat += 1) {
+      this.scheduleClick(ctx, startAt + beat * beatSeconds, beat, this.metronomeSources);
+    }
+    const endAt = startAt + beats * beatSeconds;
+    await new Promise<void>((resolve) => {
+      this.countInResolve = resolve;
+      this.countInTimer = window.setTimeout(
+        () => {
+          this.countInTimer = null;
+          this.countInResolve = null;
+          resolve();
+        },
+        Math.max(0, (endAt - ctx.currentTime) * 1000),
+      );
+    });
+  }
+
+  /** Stop a count-in that is still running and resolve its promise. */
+  cancelCountIn(): void {
+    if (this.countInTimer !== null) {
+      window.clearTimeout(this.countInTimer);
+      this.countInTimer = null;
+    }
+    const resolve = this.countInResolve;
+    this.countInResolve = null;
+    this.stopMetronome();
+    resolve?.();
+  }
+
   private stopMetronome(): void {
     if (this.metronomeTimer !== null) {
       window.clearInterval(this.metronomeTimer);
       this.metronomeTimer = null;
     }
-    for (const source of this.metronomeSources) {
+    this.stopClickSources(this.metronomeSources);
+    this.metronomeKeys.clear();
+  }
+
+  private stopClickSources(sources: AudioBufferSourceNode[]): void {
+    for (const source of sources) {
       try {
         source.onended = null;
         source.stop();
@@ -1635,8 +1755,7 @@ export class StudioEngine {
         // The click already ended or was never started.
       }
     }
-    this.metronomeSources = [];
-    this.metronomeKeys.clear();
+    sources.length = 0;
   }
 
   private restartMetronome(): void {
@@ -1665,12 +1784,24 @@ export class StudioEngine {
   }
 
   private ensureMetronomeBuffers(ctx: BaseAudioContext): void {
-    if (this.metronomeClickCtx === ctx && this.metronomeAccentBuffer && this.metronomeBeatBuffer) {
-      return;
+    if (this.metronomeBufferCtx === ctx && this.metronomeBank.size > 0) return;
+    this.metronomeBufferCtx = ctx;
+    this.metronomeBank.clear();
+    for (const [sound, spec] of Object.entries(METRONOME_SOUNDS) as Array<[MetronomeSound, MetronomeSoundSpec]>) {
+      this.metronomeBank.set(sound, {
+        accent: this.metronomeBuffer(ctx, spec.accentFrequency, spec.accentLevel),
+        beat: this.metronomeBuffer(ctx, spec.beatFrequency, spec.beatLevel),
+      });
     }
-    this.metronomeClickCtx = ctx;
-    this.metronomeAccentBuffer = this.metronomeBuffer(ctx, 1760, 0.5);
-    this.metronomeBeatBuffer = this.metronomeBuffer(ctx, 1175, 0.36);
+  }
+
+  private ensureMetronomeGain(ctx: BaseAudioContext): GainNode {
+    if (!this.metronomeGain || this.metronomeGain.context !== ctx) {
+      this.metronomeGain = ctx.createGain();
+      this.metronomeGain.gain.value = this.metronomeVolume;
+      this.metronomeGain.connect(ctx.destination);
+    }
+    return this.metronomeGain;
   }
 
   private scheduleMetronomeClick(
@@ -1678,23 +1809,32 @@ export class StudioEngine {
     when: number,
     beatIndex: number,
   ): void {
+    this.scheduleClick(ctx, when, beatIndex, this.metronomeSources);
+  }
+
+  private scheduleClick(
+    ctx: BaseAudioContext,
+    when: number,
+    beatIndex: number,
+    bucket: AudioBufferSourceNode[],
+  ): void {
     this.ensureMetronomeBuffers(ctx);
-    const accent = beatIndex % 4 === 0;
-    const buffer = accent ? this.metronomeAccentBuffer : this.metronomeBeatBuffer;
+    const bank = this.metronomeBank.get(this.metronomeSound) ?? this.metronomeBank.get('default');
+    const buffer = bank ? (beatIndex % 4 === 0 ? bank.accent : bank.beat) : undefined;
     if (!buffer) return;
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    source.connect(ctx.destination);
+    source.connect(this.ensureMetronomeGain(ctx));
     source.onended = () => {
-      const index = this.metronomeSources.indexOf(source);
-      if (index >= 0) this.metronomeSources.splice(index, 1);
+      const index = bucket.indexOf(source);
+      if (index >= 0) bucket.splice(index, 1);
       try {
         source.disconnect();
       } catch {
         // The graph may already be torn down.
       }
     };
-    this.metronomeSources.push(source);
+    bucket.push(source);
     source.start(Math.max(when, ctx.currentTime));
   }
 
@@ -1965,9 +2105,11 @@ export class StudioEngine {
       }
       this.masterBus = null;
     }
-    this.metronomeClickCtx = null;
-    this.metronomeAccentBuffer = null;
-    this.metronomeBeatBuffer = null;
+    this.stopMetronomeAudition();
+    this.cancelCountIn();
+    this.metronomeBufferCtx = null;
+    this.metronomeBank.clear();
+    this.metronomeGain = null;
     if (this.ctx) {
       void this.ctx.close().catch(() => undefined);
       this.ctx = null;

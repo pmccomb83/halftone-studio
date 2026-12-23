@@ -28,6 +28,7 @@ import {
   renderTrackStem,
   StudioEngine,
   syncPluginDefinitions,
+  type MetronomeSound,
 } from './audio/engine';
 import {
   DEFAULT_DRUM_BPM,
@@ -559,6 +560,12 @@ export default function App() {
   const [loopRange, setLoopRange] = useState<LoopRange | null>(null);
   const [loopEnabled, setLoopEnabled] = useState(false);
   const [metronomeOn, setMetronomeOn] = useState(true);
+  const [metronomeVolume, setMetronomeVolume] = useState(0.8);
+  const [metronomeSound, setMetronomeSound] = useState<MetronomeSound>('default');
+  const [metronomeMenuOpen, setMetronomeMenuOpen] = useState(false);
+  const [metronomePreviewing, setMetronomePreviewing] = useState(false);
+  const [countInBars, setCountInBars] = useState<0 | 1 | 2>(0);
+  const [countingIn, setCountingIn] = useState(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -610,6 +617,8 @@ export default function App() {
     resetPlayhead: () => undefined,
   });
   const isRecordingRef = useRef(false);
+  const countingInRef = useRef(false);
+  const countInCancelRef = useRef(false);
   const inputEndedHandlerRef = useRef<() => Promise<void>>(async () => undefined);
   const songIdRef = useRef<string | null>(null);
   const busySwitchRef = useRef(false);
@@ -1194,6 +1203,23 @@ export default function App() {
     engine.setMetronome(metronomeOn, tempo);
   }, [engine, metronomeOn, tempo]);
 
+  useEffect(() => {
+    engine.setMetronomeVolume(metronomeVolume);
+  }, [engine, metronomeVolume]);
+
+  useEffect(() => {
+    engine.setMetronomeSound(metronomeSound);
+  }, [engine, metronomeSound]);
+
+  // The menu preview plays only while the settings menu is open.
+  useEffect(() => {
+    if (metronomePreviewing && metronomeMenuOpen) {
+      void engine.startMetronomeAudition();
+    } else {
+      engine.stopMetronomeAudition();
+    }
+  }, [engine, metronomePreviewing, metronomeMenuOpen]);
+
   useEffect(
     () => () => {
       engine.dispose();
@@ -1375,6 +1401,20 @@ export default function App() {
         armedTrackIdRef.current = targetTrack.id;
       }
 
+      // Count in with the metronome before the take and playback start.
+      if (metronomeOn && countInBars > 0) {
+        engine.stopMetronomeAudition();
+        setMetronomePreviewing(false);
+        countInCancelRef.current = false;
+        countingInRef.current = true;
+        setCountingIn(true);
+        await engine.playCountIn(countInBars, tempoRef.current);
+        const cancelled = countInCancelRef.current;
+        countingInRef.current = false;
+        setCountingIn(false);
+        if (cancelled) return;
+      }
+
       let startPos = Math.max(0, engine.getPosition());
       const total = mixDuration(existing);
       if (!engine.isPlaying() && total > startPos + 0.01) {
@@ -1401,7 +1441,7 @@ export default function App() {
     } finally {
       setTransportBusy(false);
     }
-  }, [engine, notify, openInput, selectedInputId]);
+  }, [engine, notify, openInput, selectedInputId, metronomeOn, countInBars]);
 
   useEffect(() => {
     engine.callbacks.onPlaybackEnd = () => {
@@ -1530,6 +1570,11 @@ export default function App() {
   };
 
   const handleStop = async () => {
+    if (countingInRef.current) {
+      countInCancelRef.current = true;
+      engine.cancelCountIn();
+      return;
+    }
     if (transportBusy) return;
     if (isRecording) {
       setTransportBusy(true);
@@ -3030,6 +3075,12 @@ export default function App() {
           tempo={tempo}
           tempoDisabled={isRecording || transportBusy || autoBusy || exporting}
           metronomeOn={metronomeOn}
+          metronomeVolume={metronomeVolume}
+          metronomeSound={metronomeSound}
+          metronomePreviewing={metronomePreviewing}
+          metronomeMenuOpen={metronomeMenuOpen}
+          countInBars={countInBars}
+          countingIn={countingIn}
           inputGainDb={inputGainDb}
           inputAutoGain={inputAutoGain}
           inputGainEffectiveDb={inputGainEffectiveDb}
@@ -3052,6 +3103,14 @@ export default function App() {
           }}
           onTempoChange={handleTempoChange}
           onMetronomeToggle={() => setMetronomeOn((on) => !on)}
+          onMetronomeMenuChange={(open) => {
+            setMetronomeMenuOpen(open);
+            if (!open) setMetronomePreviewing(false);
+          }}
+          onMetronomeVolumeChange={setMetronomeVolume}
+          onMetronomeSoundChange={setMetronomeSound}
+          onMetronomePreviewToggle={() => setMetronomePreviewing((on) => !on)}
+          onCountInChange={setCountInBars}
           onInputGainChange={setInputGainDb}
           onInputAutoGainToggle={() => setInputAutoGain((on) => !on)}
           onMonitorToggle={() => {
