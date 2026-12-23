@@ -1658,6 +1658,89 @@ export class StudioEngine {
     }
   }
 
+  private previewLoopSource: AudioBufferSourceNode | null = null;
+  private previewLoopGain: GainNode | null = null;
+  private previewLoopDuration = 0;
+  private previewLoopStartedAt = 0;
+  private previewLoopOffset = 0;
+  private previewLoopToken = 0;
+
+  private stopPreviewLoopNodes(): void {
+    const source = this.previewLoopSource;
+    const gain = this.previewLoopGain;
+    this.previewLoopSource = null;
+    this.previewLoopGain = null;
+    if (source) {
+      try {
+        source.stop();
+      } catch {
+        // Already stopped.
+      }
+      try {
+        source.disconnect();
+      } catch {
+        // Already disconnected.
+      }
+    }
+    if (gain) {
+      try {
+        gain.disconnect();
+      } catch {
+        // Already disconnected.
+      }
+    }
+  }
+
+  private startPreviewLoopAt(data: Float32Array, sampleRate: number, offsetSeconds: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const buffer = ctx.createBuffer(1, data.length, sampleRate);
+    buffer.getChannelData(0).set(data);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.9;
+    source.connect(gain).connect(this.masterBus ?? this.masterChain!.input);
+    const duration = buffer.duration;
+    const offset = duration > 0 ? Math.max(0, offsetSeconds) % duration : 0;
+    source.start(0, offset);
+    this.previewLoopDuration = duration;
+    this.previewLoopStartedAt = ctx.currentTime;
+    this.previewLoopOffset = offset;
+    this.previewLoopSource = source;
+    this.previewLoopGain = gain;
+  }
+
+  /** Start a looping preview of the given audio. */
+  async startPreviewLoop(data: Float32Array, sampleRate: number): Promise<void> {
+    if (data.length === 0 || sampleRate <= 0) return;
+    const token = ++this.previewLoopToken;
+    await this.ensureContext();
+    if (token !== this.previewLoopToken) return;
+    this.stopPreviewLoopNodes();
+    this.startPreviewLoopAt(data, sampleRate, 0);
+  }
+
+  /** Swap the audio of a running preview loop and keep the same musical position. */
+  updatePreviewLoop(data: Float32Array, sampleRate: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.previewLoopSource || data.length === 0 || sampleRate <= 0) return;
+    const oldDuration = this.previewLoopDuration;
+    let fraction = 0;
+    if (oldDuration > 0) {
+      const elapsed = (ctx.currentTime - this.previewLoopStartedAt + this.previewLoopOffset) % oldDuration;
+      fraction = elapsed / oldDuration;
+    }
+    this.stopPreviewLoopNodes();
+    this.startPreviewLoopAt(data, sampleRate, fraction * (data.length / sampleRate));
+  }
+
+  stopPreviewLoop(): void {
+    this.previewLoopToken += 1;
+    this.stopPreviewLoopNodes();
+  }
+
   async previewSample(data: Float32Array, sampleRate: number): Promise<void> {
     if (data.length === 0 || sampleRate <= 0) return;
     const ctx = await this.ensureContext();
@@ -1680,6 +1763,7 @@ export class StudioEngine {
   }
 
   dispose(): void {
+    this.stopPreviewLoop();
     this.stopPlayback();
     this.releaseInput();
     for (const item of this.masterInsertNodes) {

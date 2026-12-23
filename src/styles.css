@@ -7140,6 +7140,12 @@ body {
   background: rgba(242, 107, 69, 0.24);
 }
 
+.drum-play-btn.is-playing {
+  border-color: rgba(242, 107, 69, 0.75);
+  background: rgba(242, 107, 69, 0.3);
+  color: #fff0e8;
+}
+
 .drum-kits {
   display: flex;
   align-items: center;

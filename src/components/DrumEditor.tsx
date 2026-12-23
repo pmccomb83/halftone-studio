@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Drum, Play, RotateCcw, Trash2, X } from 'lucide-react';
+import { Drum, Play, RotateCcw, Square, Trash2, X } from 'lucide-react';
 import type { StudioEngine } from '../audio/engine';
 import {
   DEFAULT_DRUM_BPM,
@@ -57,6 +57,7 @@ export function DrumEditor({
 }: DrumEditorProps) {
   const [pattern, setPattern] = useState<DrumPattern>(() => clonePattern(initialPattern));
   const [bpmText, setBpmText] = useState(String(initialPattern.bpm));
+  const [looping, setLooping] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
 
   const hitSamples = useMemo(() => {
@@ -87,9 +88,29 @@ export function DrumEditor({
     void engine.previewSample(hitSamples[voice], DRUM_SAMPLE_RATE).catch(() => undefined);
   };
 
-  const auditionBeat = () => {
+  useEffect(() => {
+    return () => {
+      engine.stopPreviewLoop();
+    };
+  }, [engine]);
+
+  // Re-render the loop when the pattern or tempo changes, so edits and tempo
+  // changes are heard straight away.
+  useEffect(() => {
+    if (!looping) return;
     const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
-    void engine.previewSample(rendered.data, DRUM_SAMPLE_RATE).catch(() => undefined);
+    engine.updatePreviewLoop(rendered.data, DRUM_SAMPLE_RATE);
+  }, [looping, pattern, engine]);
+
+  const toggleBeatLoop = () => {
+    if (looping) {
+      engine.stopPreviewLoop();
+      setLooping(false);
+      return;
+    }
+    const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
+    setLooping(true);
+    void engine.startPreviewLoop(rendered.data, DRUM_SAMPLE_RATE).catch(() => setLooping(false));
   };
 
   const selectKit = (kit: DrumKitId) => {
@@ -202,9 +223,18 @@ export function DrumEditor({
               <RotateCcw size={13} strokeWidth={1.9} aria-hidden="true" />
               <span>Default</span>
             </button>
-            <button type="button" className="drum-play-btn" onClick={auditionBeat}>
-              <Play size={14} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
-              <span>Play beat</span>
+            <button
+              type="button"
+              className={`drum-play-btn${looping ? ' is-playing' : ''}`}
+              aria-pressed={looping}
+              onClick={toggleBeatLoop}
+            >
+              {looping ? (
+                <Square size={13} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
+              ) : (
+                <Play size={14} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
+              )}
+              <span>{looping ? 'Stop beat' : 'Play beat'}</span>
             </button>
           </div>
         </div>
