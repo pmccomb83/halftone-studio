@@ -379,6 +379,8 @@ function fadeOutBuffer(buffer: AudioBuffer, seconds = 0.006): void {
 export type RenderOptions = {
   flat?: boolean;
   applyCeiling?: boolean;
+  /** Render only this track, ignoring mute and solo, for individual track export. */
+  stemTrackId?: string;
 };
 
 /**
@@ -413,10 +415,12 @@ export async function renderMix(
     }
   }
 
+  const stemTrackId = options.stemTrackId;
   const anySolo = tracks.some((track) => track.soloed);
   const bufferCache = new Map<string, AudioBuffer>();
   for (const track of tracks) {
-    const gainValue = effectiveGain(track, anySolo);
+    if (stemTrackId !== undefined && track.id !== stemTrackId) continue;
+    const gainValue = stemTrackId !== undefined ? clamp(track.volume, 0, 2) : effectiveGain(track, anySolo);
     if (gainValue <= 0 || track.clips.length === 0) continue;
     const trackGain = ctx.createGain();
     trackGain.gain.value = gainValue;
@@ -551,6 +555,20 @@ export async function renderMasteredMix(
   masterInserts: PluginInstance[] = [],
 ): Promise<AudioBuffer> {
   return renderMix(tracks, master, sampleRate, { applyCeiling: true }, masterInserts);
+}
+
+/**
+ * Render one track as a stereo WAV buffer with its clips, inserts, volume and
+ * pan, but without mute, solo or the master chain. The buffer keeps the full
+ * arrangement length so it lines up with the song.
+ */
+export async function renderTrackStem(
+  tracks: Track[],
+  trackId: string,
+  master: MasterSettings,
+  sampleRate: number,
+): Promise<AudioBuffer> {
+  return renderMix(tracks, master, sampleRate, { flat: true, stemTrackId: trackId });
 }
 
 export function exportBufferChannels(buffer: AudioBuffer): Float32Array[] {
