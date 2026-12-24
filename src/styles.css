@@ -8911,3 +8911,35 @@ body {
 }
 
 
+
+/* --------------------------------------------------------------------------
+   Song pages — real links for the library, new song, and Studio back link
+   -------------------------------------------------------------------------- */
+
+a.library-link,
+a.library-new,
+a.song-studio,
+a.song-title-link {
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.song-title-link {
+  color: inherit;
+}
+
+.song-title-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.library-new[aria-disabled='true'],
+.song-studio[aria-disabled='true'] {
+  opacity: 0.45;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.song-title-link[aria-disabled='true'] {
+  pointer-events: none;
+}

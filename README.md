@@ -89,7 +89,7 @@ PREVIEW_HOST=my-preview.example.com npm run preview
 
 ## How to use the app
 
-1. **Start a song.** On the Library page, select **New song**. To edit a saved song, open it from the library list.
+1. **Start a song.** On the Library page, select **New song**. To edit a saved song, open it from the library list. Each page has its own URL: the library is `/`, a new song is `/new`, and each saved song is `/songs/<song-id>`. The browser Back and Forward buttons move between pages.
 2. **Set up audio.** In the Studio, open the input and output setup. Choose your microphone and select **Enable input**. The browser asks for microphone permission the first time. Choose your output device if you want a specific speaker or headphones.
 3. **Record a take.** Arm a track, then select Record on the transport bar. Select Stop to finish the take. The take is added to the armed track.
 4. **Import audio.** Select the import button on a track to add an audio file.
@@ -150,7 +150,7 @@ Knobs support keyboard input. Focus a knob and use the arrow keys to change its 
     ├── styles.css             # App styles
     ├── audio/                 # Audio engine, drums, import, loudness, WAV, ZIP, peaks
     ├── components/            # UI components (arrangement, transport, drums, FX, ...)
-    └── lib/                   # Presets, device mapping, IndexedDB storage
+    └── lib/                   # Presets, device mapping, IndexedDB storage, URL routes
 ```
 
 ## Development notes

@@ -55,6 +55,7 @@ import { TransportBar, type InputStatus } from './components/TransportBar';
 import { VersionHistory } from './components/VersionHistory';
 import { Meter } from './components/Meter';
 import { mapDevices } from './lib/devices';
+import { parseRoute, pushRoute, replaceRoute, routePath } from './lib/router';
 import {
   PRESETS,
   SONG_KEY_GROUPS,
@@ -626,6 +627,8 @@ export default function App() {
   const countInCancelRef = useRef(false);
   const inputEndedHandlerRef = useRef<() => Promise<void>>(async () => undefined);
   const songIdRef = useRef<string | null>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const busySwitchRef = useRef(false);
   const baselineRef = useRef(baseline);
   baselineRef.current = baseline;
@@ -836,6 +839,7 @@ export default function App() {
         pendingSongIdRef.current = null;
         songIdRef.current = id;
         setSongId(id);
+        replaceRoute({ name: 'song', songId: id });
       }
       baselineRef.current = { sig: signature, revision };
       setBaseline({ sig: signature, revision });
@@ -1077,7 +1081,24 @@ export default function App() {
         }
       }
 
-      if (!migratedLegacy && settings) {
+      // Deep links go straight to the song page, or to a new song page.
+      const initialRoute = parseRoute(window.location.pathname);
+      if (initialRoute) replaceRoute(initialRoute);
+      else replaceRoute({ name: 'library' });
+      let missingRouteSong = false;
+      if (initialRoute?.name === 'song') {
+        loadedSong = null;
+        if (songs.some((song) => song.id === initialRoute.songId)) {
+          const loaded = await loadSong(initialRoute.songId);
+          if (cancelled) return;
+          if (loaded.session && (loaded.session.version === 3 || loaded.session.version === 2)) {
+            loadedSong = { id: initialRoute.songId, doc: loaded.session, audio: loaded.audio };
+          }
+        }
+        if (!loadedSong) missingRouteSong = true;
+      } else if (initialRoute?.name === 'new') {
+        loadedSong = null;
+      } else if (!migratedLegacy && settings) {
         const activeId = typeof settings.activeSongId === 'string' ? settings.activeSongId : null;
         if (activeId && songs.some((song) => song.id === activeId)) {
           const loaded = await loadSong(activeId);
@@ -1109,11 +1130,21 @@ export default function App() {
       engine.setInputGain(savedGain);
       setLibrary(songs);
 
-      if (loadedSong) {
+      if (missingRouteSong) {
+        replaceRoute({ name: 'library' });
+        applyBlankDraft('Untitled session');
+        setView('library');
+        notify('That song could not be found on this device.', 'error');
+      } else if (initialRoute?.name === 'new') {
+        applyBlankDraft(nextSongName(songs));
+        setView('studio');
+      } else if (loadedSong) {
         applyLoadedSong(loadedSong.id, loadedSong.doc, loadedSong.audio);
+        setView(initialRoute?.name === 'song' ? 'studio' : 'library');
       } else {
         // No open song yet: keep a blank draft in memory until a song is opened or created.
         applyBlankDraft('Untitled session');
+        setView('library');
       }
 
       setSaveStatus('saved');
@@ -1123,7 +1154,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [engine, applyLoadedSong, applyBlankDraft]);
+  }, [engine, applyLoadedSong, applyBlankDraft, notify]);
 
   // After restore: list devices and open the input automatically if access was granted before.
   useEffect(() => {
@@ -1675,17 +1706,36 @@ export default function App() {
     }
   };
 
-  const handleNewSong = async () => {
-    if (busySwitchRef.current) return;
+  // Put the address bar back on the open page when a back/forward move is stopped.
+  const restoreCurrentRoute = useCallback(() => {
+    const id = songIdRef.current;
+    if (viewRef.current === 'studio') {
+      replaceRoute(id ? { name: 'song', songId: id } : { name: 'new' });
+    } else {
+      replaceRoute({ name: 'library' });
+    }
+  }, []);
+
+  const handleNewSong = async (fromHistory = false) => {
+    if (busySwitchRef.current) {
+      if (fromHistory) restoreCurrentRoute();
+      return;
+    }
     if (isRecordingRef.current) {
+      if (fromHistory) restoreCurrentRoute();
       notify('Stop recording before you start a new song.', 'default');
       return;
     }
     busySwitchRef.current = true;
     setOpeningSongId('new');
     try {
-      if (!(await confirmLeave())) return;
+      if (!(await confirmLeave())) {
+        if (fromHistory) restoreCurrentRoute();
+        return;
+      }
       applyBlankDraft(nextSongName(library));
+      if (fromHistory) replaceRoute({ name: 'new' });
+      else pushRoute({ name: 'new' });
       setView('studio');
     } finally {
       busySwitchRef.current = false;
@@ -1693,38 +1743,52 @@ export default function App() {
     }
   };
 
-  const handleOpenSong = async (targetId: string) => {
-    if (busySwitchRef.current || isRecordingRef.current) return;
+  const handleOpenSong = async (targetId: string, fromHistory = false) => {
+    if (busySwitchRef.current || isRecordingRef.current) {
+      if (fromHistory) restoreCurrentRoute();
+      return;
+    }
     if (songIdRef.current === targetId) {
+      if (fromHistory) replaceRoute({ name: 'song', songId: targetId });
+      else pushRoute({ name: 'song', songId: targetId });
       setView('studio');
       return;
     }
     busySwitchRef.current = true;
     setOpeningSongId(targetId);
     try {
-      if (!(await confirmLeave())) return;
+      if (!(await confirmLeave())) {
+        if (fromHistory) restoreCurrentRoute();
+        return;
+      }
       engine.stopPlayback();
       setIsPlaying(false);
       const loaded = await loadSong(targetId);
       if (!loaded.session || (loaded.session.version !== 3 && loaded.session.version !== 2)) {
         setLibrary((previous) => previous.filter((song) => song.id !== targetId));
         notify('That song could not be found on this device.', 'error');
+        if (fromHistory) restoreCurrentRoute();
         return;
       }
       applyLoadedSong(targetId, loaded.session, loaded.audio);
       setSaveStatus('saved');
+      if (fromHistory) replaceRoute({ name: 'song', songId: targetId });
+      else pushRoute({ name: 'song', songId: targetId });
       setView('studio');
     } catch (error) {
       notify(errorText(error, 'Could not open that song.'), 'error');
+      if (fromHistory) restoreCurrentRoute();
     } finally {
       busySwitchRef.current = false;
       setOpeningSongId(null);
     }
   };
 
-  const handleGoLibrary = async () => {
-    if (busySwitchRef.current) return;
-    if (savingRef.current) return;
+  const handleGoLibrary = async (fromHistory = false) => {
+    if (busySwitchRef.current || savingRef.current) {
+      if (fromHistory) restoreCurrentRoute();
+      return;
+    }
     busySwitchRef.current = true;
     try {
       if (isRecordingRef.current) {
@@ -1733,7 +1797,10 @@ export default function App() {
         setTransportBusy(false);
         if (done) notify(describeAddedClip(done), 'success');
       }
-      if (!(await confirmLeave())) return;
+      if (!(await confirmLeave())) {
+        if (fromHistory) restoreCurrentRoute();
+        return;
+      }
       if (isDirtyNow()) {
         // The user chose to discard: reload the last save, or clear a new draft.
         await discardUnsavedChanges();
@@ -1747,9 +1814,12 @@ export default function App() {
       selectedClipRef.current = null;
       setSelectedClip(null);
       setDrumEditor(null);
+      if (fromHistory) replaceRoute({ name: 'library' });
+      else pushRoute({ name: 'library' });
       setView('library');
     } catch (error) {
       notify(errorText(error, 'Could not open the song library.'), 'error');
+      if (fromHistory) restoreCurrentRoute();
     } finally {
       busySwitchRef.current = false;
     }
@@ -2824,6 +2894,23 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [leavePrompt, answerLeavePrompt]);
 
+  // Browser back and forward move between the library and song pages.
+  useEffect(() => {
+    if (!hydrated) return;
+    const onPopState = () => {
+      const route = parseRoute(window.location.pathname);
+      if (!route) {
+        restoreCurrentRoute();
+        return;
+      }
+      if (route.name === 'library') void handleGoLibrary(true);
+      else if (route.name === 'new') void handleNewSong(true);
+      else void handleOpenSong(route.songId, true);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [hydrated, handleGoLibrary, handleNewSong, handleOpenSong, restoreCurrentRoute]);
+
   const loudnessDelta = metrics.lufs !== null ? metrics.lufs - target : null;
   const targetStatus = metrics.analyzing
     ? 'Measuring…'
@@ -2929,10 +3016,12 @@ export default function App() {
           </span>
         </div>
 
-        <button
-          type="button"
+        <a
           className="library-link"
-          onClick={() => {
+          href={routePath({ name: 'library' })}
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+            event.preventDefault();
             void handleGoLibrary();
           }}
           aria-label="Back to song library"
@@ -2940,7 +3029,7 @@ export default function App() {
         >
           <ChevronLeft size={15} strokeWidth={2.1} aria-hidden="true" />
           <span>Library</span>
-        </button>
+        </a>
 
         <div className="project">
           <input
