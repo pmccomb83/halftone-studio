@@ -7,7 +7,7 @@ The app is an installable Progressive Web App (PWA). After the first visit, it w
 ## Features
 
 - **Song library** — Create, open, and delete songs. Each song is saved on its own in the library.
-- **Multitrack recording** — Arm a track, pick an input device, monitor through headphones, and record takes. A metronome and a loop region help you stay in time.
+- **Multitrack recording** — Arm a track, pick an input device, monitor through headphones, and record takes. A metronome and a loop region help you stay in time. The metronome on/off state is saved with each song.
 - **Audio import** — Add WAV, MP3, M4A, OGG, or FLAC files to a track.
 - **Arrangement** — Move, trim, split, duplicate, and delete clips on a timeline. Set track volume, pan, mute, and solo.
 - **Song key and tempo** — Set a song key to transpose audio clips. Set a tempo that keeps drum clips on the beat.
