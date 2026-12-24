@@ -328,6 +328,7 @@ type SongDraftState = {
   tracks: Track[];
   armedTrackId: string | null;
   tempo: number;
+  metronomeOn: boolean;
   master: MasterSettings;
   masterInserts: PluginInstance[];
   target: TargetLufs;
@@ -356,6 +357,7 @@ function makeSongDraft(id: string, state: SongDraftState): SongDraft {
     tracks: state.tracks.map(stripTrack),
     armedTrackId: state.armedTrackId,
     tempo: state.tempo,
+    metronomeOn: state.metronomeOn,
     master: state.master,
     masterInserts: state.masterInserts,
     target: state.target,
@@ -376,6 +378,7 @@ function blankSongState(title = 'Untitled session'): SongDraftState {
     tracks: [first],
     armedTrackId: first.id,
     tempo: DEFAULT_DRUM_BPM,
+    metronomeOn: false,
     master: defaultMaster(),
     masterInserts: [],
     target: -14,
@@ -390,6 +393,7 @@ function songSignature(draft: SongDraft): string {
     tracks: draft.tracks,
     armedTrackId: draft.armedTrackId,
     tempo: draft.tempo,
+    metronomeOn: draft.metronomeOn,
     master: draft.master,
     masterInserts: draft.masterInserts,
     target: draft.target,
@@ -560,7 +564,7 @@ export default function App() {
   const [loopRange, setLoopRange] = useState<LoopRange | null>(null);
   const [loopEnabled, setLoopEnabled] = useState(false);
   const [loopWholeSong, setLoopWholeSong] = useState(false);
-  const [metronomeOn, setMetronomeOn] = useState(true);
+  const [metronomeOn, setMetronomeOn] = useState(false);
   const [metronomeVolume, setMetronomeVolume] = useState(0.8);
   const [metronomeSound, setMetronomeSound] = useState<MetronomeSound>('default');
   const [metronomeMenuOpen, setMetronomeMenuOpen] = useState(false);
@@ -635,6 +639,7 @@ export default function App() {
     tracks,
     armedTrackId,
     tempo,
+    metronomeOn,
     master,
     masterInserts,
     target,
@@ -645,6 +650,7 @@ export default function App() {
     tracks,
     armedTrackId,
     tempo,
+    metronomeOn,
     master,
     masterInserts,
     target,
@@ -873,6 +879,7 @@ export default function App() {
       }
       const nextTitle = validTitle(doc.title);
       const nextTempo = inferSongTempo(doc, restoredTracks);
+      const nextMetronomeOn = doc.metronomeOn === true;
       restoredTracks = retimeDrumTracks(restoredTracks, nextTempo).tracks;
       const nextKey = sanitizeSongKey(doc.key);
       const nextMaster = sanitizeMaster(doc.master);
@@ -884,6 +891,7 @@ export default function App() {
         tracks: restoredTracks,
         armedTrackId: restoredArmed,
         tempo: nextTempo,
+        metronomeOn: nextMetronomeOn,
         master: nextMaster,
         masterInserts: nextInserts,
         target: nextTarget,
@@ -895,6 +903,7 @@ export default function App() {
       setTitle(nextTitle);
       tempoRef.current = nextTempo;
       setTempo(nextTempo);
+      setMetronomeOn(nextMetronomeOn);
       setSongKey(nextKey);
       setMaster(nextMaster);
       setMasterInserts(nextInserts);
@@ -943,6 +952,7 @@ export default function App() {
       setSongKey(blank.key);
       tempoRef.current = blank.tempo;
       setTempo(blank.tempo);
+      setMetronomeOn(blank.metronomeOn);
       setMaster(blank.master);
       setMasterInserts(blank.masterInserts);
       setFxTarget(blank.tracks[0]?.id ?? 'master');
@@ -1031,6 +1041,7 @@ export default function App() {
           tracks: legacyTracks,
           armedTrackId: legacyArmed,
           tempo: legacyTempo,
+          metronomeOn: legacyDoc.metronomeOn === true,
           master: sanitizeMaster(legacyDoc.master),
           masterInserts: sanitizeInserts(legacyDoc.masterInserts),
           target: sanitizeTarget(legacyDoc.target),
@@ -1249,6 +1260,7 @@ export default function App() {
           tracks,
           armedTrackId,
           tempo,
+          metronomeOn,
           master,
           masterInserts,
           target,
@@ -1262,6 +1274,7 @@ export default function App() {
       tracks,
       armedTrackId,
       tempo,
+      metronomeOn,
       master,
       masterInserts,
       target,
