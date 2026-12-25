@@ -24,6 +24,8 @@ export type StoredSong = {
   version: 3;
   id: string;
   title: string;
+  /** Notes or lyrics for the song. Missing on songs saved before notes were added. */
+  notes?: string;
   key: SongKey;
   tracks: TrackMeta[];
   armedTrackId: string | null;
@@ -64,6 +66,7 @@ export type LoadedStoredSession = {
   id?: unknown;
   activeSongId?: unknown;
   title?: unknown;
+  notes?: unknown;
   key?: unknown;
   tracks?: unknown;
   armedTrackId?: unknown;

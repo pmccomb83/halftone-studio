@@ -16,6 +16,7 @@ import {
   Save,
   Smartphone,
   Sparkles,
+  StickyNote,
   TriangleAlert,
   WifiOff,
   X,
@@ -51,6 +52,7 @@ import { ExportModal } from './components/ExportModal';
 import { FxRack } from './components/FxRack';
 import { Knob } from './components/Knob';
 import { Library } from './components/Library';
+import { NotesPanel } from './components/NotesPanel';
 import { TransportBar, type InputStatus } from './components/TransportBar';
 import { VersionHistory } from './components/VersionHistory';
 import { Meter } from './components/Meter';
@@ -131,6 +133,7 @@ import type {
 } from './types';
 
 const MAX_TITLE = 56;
+const MAX_NOTES = 20000;
 const ZERO_METRICS: MasterMetrics = { lufs: null, peak: null, before: null, analyzing: false };
 
 type SaveStatus = 'loading' | 'saving' | 'saved' | 'error';
@@ -325,6 +328,7 @@ function placeClipStart(track: Track, preferred: number, duration: number): numb
 /** Content of the open song while it is being edited. */
 type SongDraftState = {
   title: string;
+  notes: string;
   key: SongKey;
   tracks: Track[];
   armedTrackId: string | null;
@@ -341,6 +345,11 @@ function validTitle(value: unknown): string {
     : 'Untitled session';
 }
 
+/** Keep notes or lyrics as text, capped at the size limit. */
+function sanitizeNotes(value: unknown): string {
+  return typeof value === 'string' ? value.slice(0, MAX_NOTES) : '';
+}
+
 function pickArmedTrack(tracks: Track[], rawArmed: unknown): string | null {
   const armed = typeof rawArmed === 'string' ? rawArmed : null;
   if (armed && tracks.some((track) => track.id === armed)) return armed;
@@ -354,6 +363,7 @@ function makeSongDraft(id: string, state: SongDraftState): SongDraft {
     version: 3,
     id,
     title: validTitle(state.title),
+    notes: sanitizeNotes(state.notes),
     key: sanitizeSongKey(state.key),
     tracks: state.tracks.map(stripTrack),
     armedTrackId: state.armedTrackId,
@@ -375,6 +385,7 @@ function blankSongState(title = 'Untitled session'): SongDraftState {
   const first = createDefaultTrack([]);
   return {
     title,
+    notes: '',
     key: '',
     tracks: [first],
     armedTrackId: first.id,
@@ -390,6 +401,7 @@ function blankSongState(title = 'Untitled session'): SongDraftState {
 function songSignature(draft: SongDraft): string {
   return JSON.stringify({
     title: draft.title,
+    notes: draft.notes,
     key: draft.key,
     tracks: draft.tracks,
     armedTrackId: draft.armedTrackId,
@@ -533,6 +545,7 @@ export default function App() {
   const [library, setLibrary] = useState<LibrarySong[]>([]);
   const [openingSongId, setOpeningSongId] = useState<string | null>(null);
   const [title, setTitle] = useState('Untitled session');
+  const [notes, setNotes] = useState('');
   const [songKey, setSongKey] = useState<SongKey>('');
   const [tracks, setTracks] = useState<Track[]>([]);
   const [tempo, setTempo] = useState(DEFAULT_DRUM_BPM);
@@ -596,6 +609,7 @@ export default function App() {
     revision: 0,
   });
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [leavePrompt, setLeavePrompt] = useState(false);
 
@@ -638,6 +652,7 @@ export default function App() {
   const saveActionRef = useRef<() => void>(() => undefined);
   const docStateRef = useRef<SongDraftState>({
     title,
+    notes,
     key: songKey,
     tracks,
     armedTrackId,
@@ -649,6 +664,7 @@ export default function App() {
   });
   docStateRef.current = {
     title,
+    notes,
     key: songKey,
     tracks,
     armedTrackId,
@@ -882,6 +898,7 @@ export default function App() {
         restoredArmed = restoredTracks[0].id;
       }
       const nextTitle = validTitle(doc.title);
+      const nextNotes = sanitizeNotes(doc.notes);
       const nextTempo = inferSongTempo(doc, restoredTracks);
       const nextMetronomeOn = doc.metronomeOn === true;
       restoredTracks = retimeDrumTracks(restoredTracks, nextTempo).tracks;
@@ -891,6 +908,7 @@ export default function App() {
       const nextTarget = sanitizeTarget(doc.target);
       const restoredState: SongDraftState = {
         title: nextTitle,
+        notes: nextNotes,
         key: nextKey,
         tracks: restoredTracks,
         armedTrackId: restoredArmed,
@@ -905,6 +923,7 @@ export default function App() {
       tracksRef.current = restoredTracks;
       setTracks(restoredTracks);
       setTitle(nextTitle);
+      setNotes(nextNotes);
       tempoRef.current = nextTempo;
       setTempo(nextTempo);
       setMetronomeOn(nextMetronomeOn);
@@ -922,6 +941,7 @@ export default function App() {
       setLoopRange(null);
       setLoopEnabled(false);
       setLoopWholeSong(false);
+      setNotesOpen(false);
       audioSavedIdsRef.current = new Set(audioRecords.keys());
       if (!options.keepBaseline) {
         const sig = songSignature(makeSongDraft(id, restoredState));
@@ -953,6 +973,7 @@ export default function App() {
       tracksRef.current = blank.tracks;
       setTracks(blank.tracks);
       setTitle(blank.title);
+      setNotes(blank.notes);
       setSongKey(blank.key);
       tempoRef.current = blank.tempo;
       setTempo(blank.tempo);
@@ -970,6 +991,7 @@ export default function App() {
       setLoopRange(null);
       setLoopEnabled(false);
       setLoopWholeSong(false);
+      setNotesOpen(false);
       audioSavedIdsRef.current = new Set();
       songIdRef.current = null;
       setSongId(null);
@@ -1041,6 +1063,7 @@ export default function App() {
         legacyTracks = retimeDrumTracks(legacyTracks, legacyTempo).tracks;
         const draft = makeSongDraft(id, {
           title: validTitle(legacyDoc.title),
+          notes: sanitizeNotes(legacyDoc.notes),
           key: sanitizeSongKey(legacyDoc.key),
           tracks: legacyTracks,
           armedTrackId: legacyArmed,
@@ -1287,6 +1310,7 @@ export default function App() {
       songSignature(
         makeSongDraft(songId ?? 'draft', {
           title,
+          notes,
           key: songKey,
           tracks,
           armedTrackId,
@@ -1301,6 +1325,7 @@ export default function App() {
       hydrated,
       songId,
       title,
+      notes,
       songKey,
       tracks,
       armedTrackId,
@@ -2903,7 +2928,7 @@ export default function App() {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 's') return;
       event.preventDefault();
       if (event.repeat) return;
-      if (document.querySelector('.modal-backdrop')) return;
+      if (document.querySelector('.modal-backdrop:not(.notes-backdrop)')) return;
       saveActionRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
@@ -3118,6 +3143,17 @@ export default function App() {
               )}
               <span>{saveText}</span>
             </div>
+            <button
+              type="button"
+              className="history-btn notes-btn"
+              onClick={() => setNotesOpen(true)}
+              title="Notes and lyrics"
+              aria-label="Open notes and lyrics"
+            >
+              <StickyNote size={15} strokeWidth={1.9} aria-hidden="true" />
+              <span className="history-btn-label">Notes</span>
+              {notes.trim() ? <span className="notes-dot" aria-hidden="true" /> : null}
+            </button>
             <button
               type="button"
               className="history-btn"
@@ -3734,6 +3770,16 @@ export default function App() {
           mode={drumEditorClip ? 'edit' : 'create'}
           onClose={closeDrumEditor}
           onApply={handleApplyDrum}
+        />
+      ) : null}
+
+      {notesOpen ? (
+        <NotesPanel
+          songTitle={title.trim() || 'Untitled session'}
+          value={notes}
+          maxLength={MAX_NOTES}
+          onChange={setNotes}
+          onClose={() => setNotesOpen(false)}
         />
       ) : null}
 
