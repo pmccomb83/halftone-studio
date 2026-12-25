@@ -1659,6 +1659,11 @@ button:disabled {
   opacity: 0.55;
 }
 
+.daw-lane.is-clip-target {
+  background-color: rgba(242, 92, 51, 0.09);
+  box-shadow: inset 0 0 0 2px rgba(242, 92, 51, 0.45);
+}
+
 .track-header.is-drop-before::after,
 .track-header.is-drop-after::after,
 .daw-lane.is-drop-before::after,
