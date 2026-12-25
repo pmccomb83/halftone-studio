@@ -10,6 +10,7 @@ The app is an installable Progressive Web App (PWA). After the first visit, it w
 - **Multitrack recording** — Arm a track, pick an input device, monitor through headphones, and record takes. A metronome and a loop region help you stay in time.
 - **Audio import** — Add WAV, MP3, M4A, OGG, or FLAC files to a track.
 - **Arrangement** — Move, trim, split, duplicate, and delete clips on a timeline. Set track volume, pan, mute, and solo.
+- **Notes and lyrics** — Open Notes to write lyrics, chord ideas, or session notes. Notes save with the song and in its versions.
 - **Song key and tempo** — Set a song key to transpose audio clips. Set a tempo that keeps drum clips on the beat.
 - **Drum machine** — Build beats with a step grid. Choose from 12 drum kits, set bars, time signature, and patterns (A, B, C, ...). Add fills and humanize the timing.
 - **Insert effects (FX rack)** — Add insert effects to any track or the master bus. Import your own Web Audio plug-ins (`.js` AudioWorklet files). Native VST/VST3 plug-ins cannot run in a browser.

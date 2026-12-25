@@ -8911,3 +8911,71 @@ body {
 }
 
 
+
+/* --------------------------------------------------------------------------
+   Notes and lyrics
+   -------------------------------------------------------------------------- */
+
+.notes-btn {
+  position: relative;
+}
+
+.notes-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--orange-bright);
+}
+
+.notes-modal {
+  width: min(620px, 100%);
+}
+
+.notes-badge {
+  color: #ffd08a;
+}
+
+.notes-field {
+  display: block;
+  margin-top: 14px;
+}
+
+.notes-field textarea {
+  display: block;
+  width: 100%;
+  min-height: 240px;
+  max-height: 52svh;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #16181c;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.55;
+  resize: vertical;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.notes-field textarea::placeholder {
+  color: var(--muted-2);
+}
+
+.notes-field textarea:focus {
+  outline: none;
+  border-color: rgba(242, 107, 69, 0.6);
+  box-shadow: 0 0 0 3px rgba(242, 107, 69, 0.14);
+}
+
+.notes-modal .export-footer {
+  align-items: center;
+}
+
+.song-notes-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--gold);
+}

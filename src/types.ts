@@ -184,6 +184,8 @@ export type TrackMeta = Omit<Track, 'clips'> & {
 export type LibrarySong = {
   id: string;
   title: string;
+  /** True when the song has notes or lyrics. */
+  hasNotes: boolean;
   key: SongKey;
   trackCount: number;
   clipCount: number;

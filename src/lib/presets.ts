@@ -234,6 +234,7 @@ export function nextSongName(songs: LibrarySong[]): string {
 export function summarizeSong(doc: {
   id?: unknown;
   title?: unknown;
+  notes?: unknown;
   key?: unknown;
   tracks?: unknown;
   updatedAt?: unknown;
@@ -264,6 +265,7 @@ export function summarizeSong(doc: {
       typeof doc.title === 'string' && doc.title.trim()
         ? doc.title.trim().slice(0, 56)
         : 'Untitled session',
+    hasNotes: typeof doc.notes === 'string' && doc.notes.trim().length > 0,
     key: sanitizeSongKey(doc.key),
     trackCount,
     clipCount,

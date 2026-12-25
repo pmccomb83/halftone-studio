@@ -5,6 +5,7 @@ import {
   LoaderCircle,
   Plus,
   SlidersHorizontal,
+  StickyNote,
   Trash2,
   Waves,
 } from 'lucide-react';
@@ -125,6 +126,15 @@ export function Library({ songs, loading, openingId, onOpenSong, onNewSong, onDe
                       <span>{plural(song.clipCount, 'clip')}</span>
                       <span className="dot-sep" aria-hidden="true" />
                       <span>{formatDuration(song.duration)}</span>
+                      {song.hasNotes ? (
+                        <>
+                          <span className="dot-sep" aria-hidden="true" />
+                          <span className="song-notes-tag" title="Has notes or lyrics">
+                            <StickyNote size={11} strokeWidth={1.9} aria-hidden="true" />
+                            Notes
+                          </span>
+                        </>
+                      ) : null}
                       {song.key ? (
                         <>
                           <span className="dot-sep" aria-hidden="true" />
