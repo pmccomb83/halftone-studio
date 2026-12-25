@@ -2333,6 +2333,31 @@ export default function App() {
     });
   };
 
+  const handleReorderTrack = (trackId: string, toIndex: number) => {
+    if (isRecording || transportBusy || autoBusy || exporting) return;
+    const previous = tracksRef.current;
+    const fromIndex = previous.findIndex((track) => track.id === trackId);
+    if (fromIndex < 0) return;
+    const targetIndex = clamp(Math.round(toIndex), 0, previous.length - 1);
+    if (targetIndex === fromIndex) return;
+    const next = [...previous];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(targetIndex, 0, moved);
+    tracksRef.current = next;
+    setTracks(next);
+    notify(`Track “${moved.name.trim() || `Track ${targetIndex + 1}`}” moved to position ${targetIndex + 1}.`, 'default', {
+      label: 'Undo',
+      run: () => {
+        const current = tracksRef.current;
+        if (current.length !== previous.length) return;
+        const currentIds = new Set(current.map((track) => track.id));
+        if (!previous.every((track) => currentIds.has(track.id))) return;
+        tracksRef.current = previous;
+        setTracks(previous);
+      },
+    });
+  };
+
   const handleDeleteTrack = (trackId: string) => {
     if (isRecording || autoBusy || exporting) return;
     if (drumEditor?.trackId === trackId) setDrumEditor(null);
@@ -3403,6 +3428,7 @@ export default function App() {
             onUpdateTrack={updateTrack}
             onDeleteTrack={handleDeleteTrack}
             onDuplicateTrack={handleDuplicateTrack}
+            onReorderTrack={handleReorderTrack}
             onExportTrack={(trackId) => {
               void handleExportTrack(trackId);
             }}
