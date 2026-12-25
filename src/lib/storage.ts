@@ -31,6 +31,8 @@ export type StoredSong = {
   armedTrackId: string | null;
   /** Song tempo in beats per minute. Drum clips follow it. */
   tempo: number;
+  /** Metronome on or off for this song. Songs saved before this setting start off. */
+  metronomeOn?: boolean;
   master: MasterSettings;
   masterInserts: PluginInstance[];
   target: TargetLufs;
@@ -69,6 +71,7 @@ export type LoadedStoredSession = {
   tracks?: unknown;
   armedTrackId?: unknown;
   tempo?: unknown;
+  metronomeOn?: unknown;
   master?: unknown;
   masterInserts?: unknown;
   target?: unknown;

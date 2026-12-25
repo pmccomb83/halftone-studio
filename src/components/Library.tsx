@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties, type MouseEvent } from 'react';
 import {
   ArrowRight,
   LibraryBig,
@@ -10,6 +10,7 @@ import {
   Waves,
 } from 'lucide-react';
 import { formatDuration, formatRelativeTime } from '../lib/presets';
+import { routePath } from '../lib/router';
 import type { LibrarySong } from '../types';
 
 type Props = {
@@ -25,9 +26,14 @@ function plural(count: number, word: string): string {
   return `${count} ${count === 1 ? word : `${word}s`}`;
 }
 
+function isPlainClick(event: MouseEvent): boolean {
+  return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
+}
+
 export function Library({ songs, loading, openingId, onOpenSong, onNewSong, onDeleteSong }: Props) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const busy = openingId !== null;
+  const newSongDisabled = busy || loading;
 
   // Drop a pending delete prompt when its song leaves the list.
   useEffect(() => {
@@ -62,16 +68,21 @@ export function Library({ songs, loading, openingId, onOpenSong, onNewSong, onDe
               device.
             </p>
           </div>
-          <button
-            type="button"
+          <a
             className="library-new"
-            onClick={onNewSong}
-            disabled={busy || loading}
+            href={routePath({ name: 'new' })}
+            onClick={(event) => {
+              if (!isPlainClick(event)) return;
+              event.preventDefault();
+              if (newSongDisabled) return;
+              onNewSong();
+            }}
+            aria-disabled={newSongDisabled || undefined}
             title="Start a new song in the Studio"
           >
             <Plus size={17} strokeWidth={2.2} aria-hidden="true" />
             <span>New song</span>
-          </button>
+          </a>
         </section>
 
         {loading ? (
@@ -89,15 +100,20 @@ export function Library({ songs, loading, openingId, onOpenSong, onNewSong, onDe
               Start a new song, then record a take or import audio. Each song you make shows up
               here, ready for the Studio.
             </p>
-            <button
-              type="button"
+            <a
               className="library-new library-new-solid"
-              onClick={onNewSong}
-              disabled={busy}
+              href={routePath({ name: 'new' })}
+              onClick={(event) => {
+                if (!isPlainClick(event)) return;
+                event.preventDefault();
+                if (busy) return;
+                onNewSong();
+              }}
+              aria-disabled={busy || undefined}
             >
               <Plus size={17} strokeWidth={2.2} aria-hidden="true" />
               <span>Create your first song</span>
-            </button>
+            </a>
           </section>
         ) : (
           <ul className="song-list" aria-label="Saved songs">
@@ -116,7 +132,21 @@ export function Library({ songs, loading, openingId, onOpenSong, onNewSong, onDe
                   </span>
 
                   <div className="song-info">
-                    <h3 className="song-title">{song.title}</h3>
+                    <h3 className="song-title">
+                      <a
+                        className="song-title-link"
+                        href={routePath({ name: 'song', songId: song.id })}
+                        onClick={(event) => {
+                          if (!isPlainClick(event)) return;
+                          event.preventDefault();
+                          if (busy) return;
+                          onOpenSong(song.id);
+                        }}
+                        aria-disabled={busy || undefined}
+                      >
+                        {song.title}
+                      </a>
+                    </h3>
                     <div
                       className="song-meta"
                       aria-label={`${plural(song.trackCount, 'track')}, ${plural(song.clipCount, 'clip')}, ${formatDuration(song.duration)} long${keyMeta}, ${formatRelativeTime(song.updatedAt)}`}
@@ -187,11 +217,16 @@ export function Library({ songs, loading, openingId, onOpenSong, onNewSong, onDe
                         >
                           <Trash2 size={15} strokeWidth={1.9} aria-hidden="true" />
                         </button>
-                        <button
-                          type="button"
+                        <a
                           className="song-studio"
-                          onClick={() => onOpenSong(song.id)}
-                          disabled={busy}
+                          href={routePath({ name: 'song', songId: song.id })}
+                          onClick={(event) => {
+                            if (!isPlainClick(event)) return;
+                            event.preventDefault();
+                            if (busy) return;
+                            onOpenSong(song.id);
+                          }}
+                          aria-disabled={busy || undefined}
                           aria-label={`Open ${song.title} in the Studio`}
                         >
                           {opening ? (
@@ -201,7 +236,7 @@ export function Library({ songs, loading, openingId, onOpenSong, onNewSong, onDe
                           )}
                           <span>Studio</span>
                           <ArrowRight size={14} strokeWidth={2} aria-hidden="true" />
-                        </button>
+                        </a>
                       </>
                     )}
                   </div>

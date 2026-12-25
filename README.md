@@ -7,7 +7,7 @@ The app is an installable Progressive Web App (PWA). After the first visit, it w
 ## Features
 
 - **Song library** — Create, open, and delete songs. Each song is saved on its own in the library.
-- **Multitrack recording** — Arm a track, pick an input device, monitor through headphones, and record takes. A metronome and a loop region help you stay in time.
+- **Multitrack recording** — Arm a track, pick an input device, monitor through headphones, and record takes. A metronome and a loop region help you stay in time. The metronome on/off state is saved with each song.
 - **Audio import** — Add WAV, MP3, M4A, OGG, or FLAC files to a track.
 - **Arrangement** — Move, trim, split, duplicate, and delete clips on a timeline. Set track volume, pan, mute, and solo.
 - **Notes and lyrics** — Open Notes to write lyrics, chord ideas, or session notes. Notes save with the song and in its versions.
@@ -90,7 +90,7 @@ PREVIEW_HOST=my-preview.example.com npm run preview
 
 ## How to use the app
 
-1. **Start a song.** On the Library page, select **New song**. To edit a saved song, open it from the library list.
+1. **Start a song.** On the Library page, select **New song**. To edit a saved song, open it from the library list. Each page has its own URL: the library is `/`, a new song is `/new`, and each saved song is `/songs/<song-id>`. The browser Back and Forward buttons move between pages.
 2. **Set up audio.** In the Studio, open the input and output setup. Choose your microphone and select **Enable input**. The browser asks for microphone permission the first time. Choose your output device if you want a specific speaker or headphones.
 3. **Record a take.** Arm a track, then select Record on the transport bar. Select Stop to finish the take. The take is added to the armed track.
 4. **Import audio.** Select the import button on a track to add an audio file.
@@ -151,7 +151,7 @@ Knobs support keyboard input. Focus a knob and use the arrow keys to change its 
     ├── styles.css             # App styles
     ├── audio/                 # Audio engine, drums, import, loudness, WAV, ZIP, peaks
     ├── components/            # UI components (arrangement, transport, drums, FX, ...)
-    └── lib/                   # Presets, device mapping, IndexedDB storage
+    └── lib/                   # Presets, device mapping, IndexedDB storage, URL routes
 ```
 
 ## Development notes
