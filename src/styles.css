@@ -1664,6 +1664,16 @@ button:disabled {
   box-shadow: inset 0 0 0 2px rgba(242, 92, 51, 0.45);
 }
 
+.daw-lane.is-clip-dragging {
+  z-index: 3;
+  overflow: visible;
+}
+
+.daw-lane.is-clip-dragging .clip.is-selected {
+  z-index: 7;
+  box-shadow: 0 16px 26px -12px rgba(28, 27, 24, 0.55);
+}
+
 .track-header.is-drop-before::after,
 .track-header.is-drop-after::after,
 .daw-lane.is-drop-before::after,

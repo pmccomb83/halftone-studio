@@ -118,6 +118,7 @@ type DragState = {
   lastDuration: number;
   targetTrackId: string | null;
   targetLane: HTMLElement | null;
+  originLane: HTMLElement;
   moved: boolean;
   el: HTMLDivElement;
 };
@@ -468,10 +469,11 @@ function ClipView({
     }
     onSelect();
     const el = clipRef.current;
-    const lane = el?.closest('.daw-lane');
+    const lane = el?.closest<HTMLElement>('.daw-lane');
     if (!el || !lane) return;
     const rect = lane.getBoundingClientRect();
     if (rect.width <= 0) return;
+    if (mode === 'move') lane.classList.add('is-clip-dragging');
     dragRef.current = {
       mode,
       pointerId: event.pointerId,
@@ -486,6 +488,7 @@ function ClipView({
       lastDuration: clip.duration,
       targetTrackId: null,
       targetLane: null,
+      originLane: lane,
       moved: false,
       el,
     };
@@ -511,7 +514,7 @@ function ClipView({
       const maxStart = Math.max(0, visibleDuration - drag.origDuration);
       const snapped = roundTo(Math.round((drag.origStart + dxSeconds) / MOVE_SNAP) * MOVE_SNAP, 3);
       drag.lastStart = clamp(snapped, 0, maxStart);
-      drag.el.style.transform = `translateX(${(drag.lastStart - drag.origStart) * drag.pxPerSec}px)`;
+      drag.el.style.transform = `translate(${(drag.lastStart - drag.origStart) * drag.pxPerSec}px, ${dy}px)`;
       const hit = resolveDropTrack(event.clientY);
       const nextTrackId = hit && hit.trackId !== track.id ? hit.trackId : null;
       const nextLane = nextTrackId ? hit?.lane ?? null : null;
@@ -559,6 +562,7 @@ function ClipView({
     drag.el.style.transform = '';
     drag.el.style.left = left;
     drag.el.style.width = width;
+    drag.originLane.classList.remove('is-clip-dragging');
   };
 
   const finishDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -577,6 +581,7 @@ function ClipView({
     }
     if (drag.mode === 'move') {
       drag.targetLane?.classList.remove('is-clip-target');
+      drag.originLane.classList.remove('is-clip-dragging');
       const targetTrackId = drag.targetTrackId;
       drag.targetTrackId = null;
       drag.targetLane = null;
@@ -604,7 +609,10 @@ function ClipView({
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
     drag.targetLane?.classList.remove('is-clip-target');
-    resetDragStyles(drag);
+    drag.el.style.transform = '';
+    drag.el.style.left = left;
+    drag.el.style.width = width;
+    drag.originLane.classList.remove('is-clip-dragging');
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
