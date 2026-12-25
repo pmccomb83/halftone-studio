@@ -6,6 +6,7 @@ import {
   Download,
   Drum,
   EllipsisVertical,
+  GripVertical,
   LoaderCircle,
   MousePointer2,
   Plus,
@@ -59,6 +60,7 @@ type ArrangementProps = {
   onUpdateTrack: (trackId: string, patch: Partial<Track>) => void;
   onDeleteTrack: (trackId: string) => void;
   onDuplicateTrack: (trackId: string) => void;
+  onReorderTrack: (trackId: string, toIndex: number) => void;
   onExportTrack: (trackId: string) => void;
   onMoveClip: (trackId: string, clipId: string, start: number) => void;
   onTrimClip: (
@@ -142,12 +144,17 @@ type TrackHeaderProps = {
   anySolo: boolean;
   isRecording: boolean;
   disabled: boolean;
+  dragging: boolean;
+  dropHint: 'before' | 'after' | null;
+  canReorder: boolean;
   onArm: (trackId: string) => void;
   onUpdate: (trackId: string, patch: Partial<Track>) => void;
   onDelete: (trackId: string) => void;
   onDuplicate: (trackId: string) => void;
   onExport: (trackId: string) => void;
   onNewBeat: (trackId: string) => void;
+  onReorderStart: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onReorderKey: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
 };
 
 function TrackHeader({
@@ -157,12 +164,17 @@ function TrackHeader({
   anySolo,
   isRecording,
   disabled,
+  dragging,
+  dropHint,
+  canReorder,
   onArm,
   onUpdate,
   onDelete,
   onDuplicate,
   onExport,
   onNewBeat,
+  onReorderStart,
+  onReorderKey,
 }: TrackHeaderProps) {
   const audible = !track.muted && (!anySolo || track.soloed);
   const volumeFill = `${Math.min(100, (track.volume / 1.5) * 100)}%`;
@@ -211,11 +223,22 @@ function TrackHeader({
 
   return (
     <div
-      className={`track-header${audible ? '' : ' is-silent'}${armed ? ' is-armed' : ''}${track.kind === 'drum' ? ' is-drum' : ''}`}
+      className={`track-header${audible ? '' : ' is-silent'}${armed ? ' is-armed' : ''}${track.kind === 'drum' ? ' is-drum' : ''}${dragging ? ' is-dragging' : ''}${dropHint ? ` is-drop-${dropHint}` : ''}`}
       style={{ '--track-color': track.color } as CSSProperties}
       data-track-id={track.id}
     >
       <div className="th-top">
+        <button
+          type="button"
+          className="th-grip"
+          onPointerDown={onReorderStart}
+          onKeyDown={onReorderKey}
+          disabled={!canReorder}
+          aria-label={`Reorder ${track.name.trim() || `track ${index + 1}`}. Drag, or press Up or Down arrow.`}
+          title="Drag to reorder track"
+        >
+          <GripVertical size={14} strokeWidth={1.9} aria-hidden="true" />
+        </button>
         <span className="th-index" aria-hidden="true">
           {String(index + 1).padStart(2, '0')}
         </span>
@@ -992,6 +1015,7 @@ export function Arrangement({
   onUpdateTrack,
   onDeleteTrack,
   onDuplicateTrack,
+  onReorderTrack,
   onExportTrack,
   onMoveClip,
   onTrimClip,
@@ -1016,6 +1040,11 @@ export function Arrangement({
   const draftRangeRef = useRef<LoopRange | null>(null);
   const rangeDragRef = useRef<RangeDrag | null>(null);
   const rulerRef = useRef<HTMLDivElement | null>(null);
+  const headerListRef = useRef<HTMLDivElement | null>(null);
+  const trackDragRef = useRef<{ pointerId: number; trackId: string } | null>(null);
+  const [draggingTrackId, setDraggingTrackId] = useState<string | null>(null);
+  const [trackDropIndex, setTrackDropIndex] = useState<number | null>(null);
+  const canReorderTracks = !disabled && !isRecording && !transportBusy;
   const shownLoopRange = draftRange ?? loopRange;
   const loopStateClass = draftRange ? ' is-draft' : loopEnabled ? ' is-active' : ' is-off';
   const selectedTrack = selectedClip ? tracks.find((track) => track.id === selectedClip.trackId) : null;
@@ -1197,6 +1226,85 @@ export function Arrangement({
     });
   };
 
+  const trackDropIndexAt = useCallback((clientY: number): number => {
+    const headers = headerListRef.current?.querySelectorAll<HTMLElement>('.track-header');
+    if (!headers || headers.length === 0) return 0;
+    for (let i = 0; i < headers.length; i += 1) {
+      const rect = headers[i].getBoundingClientRect();
+      if (clientY < rect.top + rect.height / 2) return i;
+    }
+    return headers.length;
+  }, []);
+
+  const cancelTrackDrag = useCallback(() => {
+    trackDragRef.current = null;
+    setDraggingTrackId(null);
+    setTrackDropIndex(null);
+  }, []);
+
+  useEffect(() => {
+    if (!draggingTrackId) return;
+    const onMove = (event: PointerEvent) => {
+      const drag = trackDragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      event.preventDefault();
+      setTrackDropIndex(trackDropIndexAt(event.clientY));
+    };
+    const finish = (event: PointerEvent) => {
+      const drag = trackDragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      trackDragRef.current = null;
+      setDraggingTrackId(null);
+      setTrackDropIndex(null);
+      if (event.type === 'pointercancel') return;
+      const fromIndex = tracks.findIndex((track) => track.id === drag.trackId);
+      if (fromIndex < 0) return;
+      const slot = trackDropIndexAt(event.clientY);
+      const toIndex = clamp(slot > fromIndex ? slot - 1 : slot, 0, tracks.length - 1);
+      if (toIndex !== fromIndex) onReorderTrack(drag.trackId, toIndex);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') cancelTrackDrag();
+    };
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [cancelTrackDrag, draggingTrackId, onReorderTrack, trackDropIndexAt, tracks]);
+
+  const handleTrackReorderStart = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    trackId: string,
+  ) => {
+    if (event.button !== 0 || !canReorderTracks) return;
+    event.preventDefault();
+    event.stopPropagation();
+    trackDragRef.current = { pointerId: event.pointerId, trackId };
+    setDraggingTrackId(trackId);
+    const index = tracks.findIndex((track) => track.id === trackId);
+    setTrackDropIndex(index >= 0 ? index : null);
+  };
+
+  const handleTrackReorderKey = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    trackId: string,
+  ) => {
+    if (!canReorderTracks) return;
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    const fromIndex = tracks.findIndex((track) => track.id === trackId);
+    if (fromIndex < 0) return;
+    const toIndex = fromIndex + (event.key === 'ArrowUp' ? -1 : 1);
+    if (toIndex < 0 || toIndex >= tracks.length) return;
+    onReorderTrack(trackId, toIndex);
+  };
+
   const handleLanePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || event.button !== 0) return;
     if (isRecording || transportBusy) return;
@@ -1208,6 +1316,21 @@ export function Arrangement({
     0,
     Math.min(recordingElapsed, visibleDuration - recordStartOffset),
   );
+
+  const draggedTrackIndex = draggingTrackId
+    ? tracks.findIndex((track) => track.id === draggingTrackId)
+    : -1;
+  const showTrackDrop =
+    draggingTrackId !== null &&
+    trackDropIndex !== null &&
+    trackDropIndex !== draggedTrackIndex &&
+    trackDropIndex !== draggedTrackIndex + 1;
+  const dropHintFor = (index: number): 'before' | 'after' | null => {
+    if (!showTrackDrop) return null;
+    if (trackDropIndex === index) return 'before';
+    if (trackDropIndex === tracks.length && index === tracks.length - 1) return 'after';
+    return null;
+  };
 
   return (
     <section className="arrangement-panel" aria-label="Arrangement" data-armed-track={armedTrackId ?? ''}>
@@ -1284,7 +1407,7 @@ export function Arrangement({
 
       <div className="daw-scroll">
         <div className="daw">
-          <div className="daw-left">
+          <div className="daw-left" ref={headerListRef}>
             <div className="daw-corner">
               <span className="panel-label light">Tracks</span>
               <span className="count-badge" aria-label={`${tracks.length} tracks`}>
@@ -1300,12 +1423,17 @@ export function Arrangement({
                 anySolo={anySolo}
                 isRecording={isRecording}
                 disabled={disabled}
+                dragging={track.id === draggingTrackId}
+                dropHint={dropHintFor(index)}
+                canReorder={canReorderTracks}
                 onArm={onArmTrack}
                 onUpdate={onUpdateTrack}
                 onDelete={onDeleteTrack}
                 onDuplicate={onDuplicateTrack}
                 onExport={onExportTrack}
                 onNewBeat={(trackId) => onOpenDrumEditor(trackId, null)}
+                onReorderStart={(event) => handleTrackReorderStart(event, track.id)}
+                onReorderKey={(event) => handleTrackReorderKey(event, track.id)}
               />
             ))}
           </div>
@@ -1369,13 +1497,14 @@ export function Arrangement({
             </div>
 
             <div className="daw-lanes">
-              {tracks.map((track) => {
+              {tracks.map((track, index) => {
                 const audible = !track.muted && (!anySolo || track.soloed);
                 const recordingHere = isRecording && track.id === armedTrackId;
+                const dropHint = dropHintFor(index);
                 return (
                   <div
                     key={track.id}
-                    className={`daw-lane${audible ? '' : ' is-silent'}`}
+                    className={`daw-lane${audible ? '' : ' is-silent'}${track.id === draggingTrackId ? ' is-dragging' : ''}${dropHint ? ` is-drop-${dropHint}` : ''}`}
                     data-track-id={track.id}
                     style={{ backgroundSize: `${gridStep} 100%` }}
                     onPointerDown={handleLanePointerDown}
