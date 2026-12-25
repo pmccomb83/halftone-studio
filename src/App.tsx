@@ -2500,7 +2500,12 @@ export default function App() {
     });
   };
 
-  const handleMoveClipToTrack = (fromTrackId: string, clipId: string, toTrackId: string) => {
+  const handleMoveClipToTrack = (
+    fromTrackId: string,
+    clipId: string,
+    toTrackId: string,
+    start?: number,
+  ) => {
     if (isRecording || autoBusy || exporting || fromTrackId === toTrackId) return;
     const previous = tracksRef.current;
     const fromTrack = previous.find((track) => track.id === fromTrackId);
@@ -2508,9 +2513,11 @@ export default function App() {
     const toTrack = previous.find((track) => track.id === toTrackId);
     if (!fromTrack || !clip || !toTrack) return;
     if (clip.drum && toTrack.kind !== 'drum') return;
+    const movedClip =
+      start !== undefined && Number.isFinite(start) ? { ...clip, start: Math.max(0, roundTo(start, 3)) } : clip;
     const next = previous.map((track) => {
       if (track.id === fromTrackId) return { ...track, clips: track.clips.filter((item) => item.id !== clipId) };
-      if (track.id === toTrackId) return { ...track, clips: [...track.clips, clip] };
+      if (track.id === toTrackId) return { ...track, clips: [...track.clips, movedClip] };
       return track;
     });
     tracksRef.current = next;

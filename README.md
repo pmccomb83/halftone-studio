@@ -94,7 +94,7 @@ PREVIEW_HOST=my-preview.example.com npm run preview
 2. **Set up audio.** In the Studio, open the input and output setup. Choose your microphone and select **Enable input**. The browser asks for microphone permission the first time. Choose your output device if you want a specific speaker or headphones.
 3. **Record a take.** Arm a track, then select Record on the transport bar. Select Stop to finish the take. The take is added to the armed track.
 4. **Import audio.** Select the import button on a track to add an audio file.
-5. **Arrange.** Drag clips on the timeline to move them. Drag clip edges to trim. Use the clip inspector to split, duplicate, set gain, or delete a clip. Drag the grip on a track header to reorder tracks. Focus the grip and use the Up or Down arrow keys to move a track by keyboard.
+5. **Arrange.** Drag clips on the timeline to move them, or drag them onto another track. Drag clip edges to trim. Use the clip inspector to split, duplicate, set gain, or delete a clip. Drag the grip on a track header to reorder tracks. Focus the grip and use the Up or Down arrow keys to move a track by keyboard.
 6. **Add drums.** Select **Add drum track**, then open the drum editor. Place hits on the step grid, choose a kit, and set the tempo. Select Apply to render the beat into a clip.
 7. **Add effects.** Use the FX rack to add insert effects to a track or the master bus. Select **Import plug-in (.js)** to load your own AudioWorklet plug-in.
 8. **Master.** Use the Master panel to pick a preset, turn the knobs, and set a loudness target and ceiling. Select **Auto master** to match the target loudness.

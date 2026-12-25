@@ -73,7 +73,12 @@ type ArrangementProps = {
     clipId: string,
     patch: Partial<Pick<AudioClip, 'name' | 'start' | 'duration' | 'gainDb'>>,
   ) => void;
-  onMoveClipToTrack: (fromTrackId: string, clipId: string, toTrackId: string) => void;
+  onMoveClipToTrack: (
+    fromTrackId: string,
+    clipId: string,
+    toTrackId: string,
+    start?: number,
+  ) => void;
   onDeleteClip: (trackId: string, clipId: string) => void;
   onDuplicateClip: (trackId: string, clipId: string) => void;
   onSplitClip: (trackId: string, clipId: string) => void;
@@ -103,6 +108,7 @@ type DragState = {
   mode: DragMode;
   pointerId: number;
   startX: number;
+  startY: number;
   pxPerSec: number;
   origStart: number;
   origOffset: number;
@@ -110,6 +116,9 @@ type DragState = {
   lastStart: number;
   lastOffset: number;
   lastDuration: number;
+  targetTrackId: string | null;
+  targetLane: HTMLElement | null;
+  originLane: HTMLElement;
   moved: boolean;
   el: HTMLDivElement;
 };
@@ -423,6 +432,8 @@ type ClipViewProps = {
   onSelect: () => void;
   onMove: (start: number) => void;
   onTrim: (patch: { start: number; offset: number; duration: number }) => void;
+  resolveDropTrack: (clientY: number) => { trackId: string; lane: HTMLElement } | null;
+  onDropOnTrack: (toTrackId: string, start: number) => void;
   onOpenDrum?: () => void;
 };
 
@@ -435,6 +446,8 @@ function ClipView({
   onSelect,
   onMove,
   onTrim,
+  resolveDropTrack,
+  onDropOnTrack,
   onOpenDrum,
 }: ClipViewProps) {
   const clipRef = useRef<HTMLDivElement>(null);
@@ -456,14 +469,16 @@ function ClipView({
     }
     onSelect();
     const el = clipRef.current;
-    const lane = el?.closest('.daw-lane');
+    const lane = el?.closest<HTMLElement>('.daw-lane');
     if (!el || !lane) return;
     const rect = lane.getBoundingClientRect();
     if (rect.width <= 0) return;
+    if (mode === 'move') lane.classList.add('is-clip-dragging');
     dragRef.current = {
       mode,
       pointerId: event.pointerId,
       startX: event.clientX,
+      startY: event.clientY,
       pxPerSec: rect.width / visibleDuration,
       origStart: clip.start,
       origOffset: clip.offset,
@@ -471,6 +486,9 @@ function ClipView({
       lastStart: clip.start,
       lastOffset: clip.offset,
       lastDuration: clip.duration,
+      targetTrackId: null,
+      targetLane: null,
+      originLane: lane,
       moved: false,
       el,
     };
@@ -487,7 +505,8 @@ function ClipView({
     if (!drag || drag.pointerId !== event.pointerId) return;
     event.stopPropagation();
     const dx = event.clientX - drag.startX;
-    if (!drag.moved && Math.abs(dx) < 3) return;
+    const dy = event.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) < 3) return;
     drag.moved = true;
     const dxSeconds = dx / drag.pxPerSec;
 
@@ -495,7 +514,16 @@ function ClipView({
       const maxStart = Math.max(0, visibleDuration - drag.origDuration);
       const snapped = roundTo(Math.round((drag.origStart + dxSeconds) / MOVE_SNAP) * MOVE_SNAP, 3);
       drag.lastStart = clamp(snapped, 0, maxStart);
-      drag.el.style.transform = `translateX(${(drag.lastStart - drag.origStart) * drag.pxPerSec}px)`;
+      drag.el.style.transform = `translate(${(drag.lastStart - drag.origStart) * drag.pxPerSec}px, ${dy}px)`;
+      const hit = resolveDropTrack(event.clientY);
+      const nextTrackId = hit && hit.trackId !== track.id ? hit.trackId : null;
+      const nextLane = nextTrackId ? hit?.lane ?? null : null;
+      if (nextLane !== drag.targetLane) {
+        drag.targetLane?.classList.remove('is-clip-target');
+        nextLane?.classList.add('is-clip-target');
+        drag.targetLane = nextLane;
+        drag.targetTrackId = nextTrackId;
+      }
       return;
     }
 
@@ -534,6 +562,7 @@ function ClipView({
     drag.el.style.transform = '';
     drag.el.style.left = left;
     drag.el.style.width = width;
+    drag.originLane.classList.remove('is-clip-dragging');
   };
 
   const finishDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -551,8 +580,17 @@ function ClipView({
       return;
     }
     if (drag.mode === 'move') {
+      drag.targetLane?.classList.remove('is-clip-target');
+      drag.originLane.classList.remove('is-clip-dragging');
+      const targetTrackId = drag.targetTrackId;
+      drag.targetTrackId = null;
+      drag.targetLane = null;
       drag.el.style.transform = '';
       drag.el.style.left = `${clamp(drag.lastStart / visibleDuration, 0, 1) * 100}%`;
+      if (targetTrackId) {
+        onDropOnTrack(targetTrackId, drag.lastStart);
+        return;
+      }
       if (Math.abs(drag.lastStart - drag.origStart) > 0.001) onMove(drag.lastStart);
       return;
     }
@@ -570,7 +608,11 @@ function ClipView({
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
-    resetDragStyles(drag);
+    drag.targetLane?.classList.remove('is-clip-target');
+    drag.el.style.transform = '';
+    drag.el.style.left = left;
+    drag.el.style.width = width;
+    drag.originLane.classList.remove('is-clip-dragging');
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -1040,6 +1082,7 @@ export function Arrangement({
   const draftRangeRef = useRef<LoopRange | null>(null);
   const rangeDragRef = useRef<RangeDrag | null>(null);
   const rulerRef = useRef<HTMLDivElement | null>(null);
+  const lanesRef = useRef<HTMLDivElement | null>(null);
   const headerListRef = useRef<HTMLDivElement | null>(null);
   const trackDragRef = useRef<{ pointerId: number; trackId: string } | null>(null);
   const [draggingTrackId, setDraggingTrackId] = useState<string | null>(null);
@@ -1305,6 +1348,24 @@ export function Arrangement({
     onReorderTrack(trackId, toIndex);
   };
 
+  const resolveDropTrack = useCallback(
+    (clientY: number, clip: AudioClip): { trackId: string; lane: HTMLElement } | null => {
+      const lanes = lanesRef.current?.querySelectorAll<HTMLElement>('.daw-lane');
+      if (!lanes) return null;
+      for (const lane of lanes) {
+        const rect = lane.getBoundingClientRect();
+        if (clientY < rect.top || clientY > rect.bottom) continue;
+        const trackId = lane.dataset.trackId;
+        const target = tracks.find((item) => item.id === trackId);
+        if (!target || !trackId) return null;
+        if (clip.drum && target.kind !== 'drum') return null;
+        return { trackId, lane };
+      }
+      return null;
+    },
+    [tracks],
+  );
+
   const handleLanePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || event.button !== 0) return;
     if (isRecording || transportBusy) return;
@@ -1496,7 +1557,7 @@ export function Arrangement({
               ))}
             </div>
 
-            <div className="daw-lanes">
+            <div className="daw-lanes" ref={lanesRef}>
               {tracks.map((track, index) => {
                 const audible = !track.muted && (!anySolo || track.soloed);
                 const recordingHere = isRecording && track.id === armedTrackId;
@@ -1520,6 +1581,10 @@ export function Arrangement({
                         onSelect={() => onSelectClip({ trackId: track.id, clipId: clip.id })}
                         onMove={(start) => onMoveClip(track.id, clip.id, start)}
                         onTrim={(patch) => onTrimClip(track.id, clip.id, patch)}
+                        resolveDropTrack={(clientY) => resolveDropTrack(clientY, clip)}
+                        onDropOnTrack={(toTrackId, start) =>
+                          onMoveClipToTrack(track.id, clip.id, toTrackId, start)
+                        }
                         onOpenDrum={
                           clip.drum ? () => onOpenDrumEditor(track.id, clip.id) : undefined
                         }
@@ -1599,8 +1664,9 @@ export function Arrangement({
           <div className="clip-hint">
             <MousePointer2 size={16} strokeWidth={1.8} aria-hidden="true" />
             <span>
-              <strong>Select a clip</strong> to split, duplicate, or delete it. Drag a clip to move it.
-              Drag the edges of a selected clip to trim it. Drag the ruler to set a loop range.
+              <strong>Select a clip</strong> to split, duplicate, or delete it. Drag a clip to move
+              it, or drag it onto another track. Drag the edges of a selected clip to trim it. Drag
+              the ruler to set a loop range.
             </span>
             <span className="clip-hint-keys" aria-hidden="true">
               <kbd>Space</kbd> play <kbd>Delete</kbd> remove clip
