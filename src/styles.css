@@ -1640,6 +1640,7 @@ button:disabled {
 }
 
 .track-header {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1648,7 +1649,40 @@ button:disabled {
   padding: 9px 12px 8px;
   border-bottom: 1px solid var(--line);
   box-shadow: inset 3px 0 0 transparent;
-  transition: background 0.15s;
+  transition:
+    background 0.15s,
+    opacity 0.15s;
+}
+
+.track-header.is-dragging,
+.daw-lane.is-dragging {
+  opacity: 0.55;
+}
+
+.track-header.is-drop-before::after,
+.track-header.is-drop-after::after,
+.daw-lane.is-drop-before::after,
+.daw-lane.is-drop-after::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 4;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--orange);
+  box-shadow: 0 0 0 2px rgba(242, 92, 51, 0.25);
+  pointer-events: none;
+}
+
+.track-header.is-drop-before::after,
+.daw-lane.is-drop-before::after {
+  top: 0;
+}
+
+.track-header.is-drop-after::after,
+.daw-lane.is-drop-after::after {
+  bottom: 0;
 }
 
 .track-header.is-armed {
@@ -1712,6 +1746,45 @@ button:disabled {
   border-color: var(--line-strong);
   background: var(--surface-strong);
   box-shadow: 0 0 0 2px rgba(242, 92, 51, 0.12);
+}
+
+.th-grip {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 24px;
+  margin-left: -3px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-2);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.th-grip:hover:not(:disabled) {
+  background: rgba(28, 27, 24, 0.07);
+  color: var(--ink);
+}
+
+.th-grip:active:not(:disabled) {
+  cursor: grabbing;
+}
+
+.th-grip:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 1px;
+}
+
+.th-grip:disabled {
+  opacity: 0.3;
+  cursor: default;
 }
 
 .th-delete,
@@ -6422,6 +6495,15 @@ body {
 
 .th-more:disabled {
   opacity: 0.3;
+}
+
+.th-grip {
+  color: var(--muted);
+}
+
+.th-grip:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
 }
 
 .track-menu {
