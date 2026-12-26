@@ -47,6 +47,8 @@ export type StoredVersion = {
   songId: string;
   revision: number;
   savedAt: number;
+  /** Optional note from the user about this saved version. */
+  comment?: string;
   doc: StoredSong;
 };
 

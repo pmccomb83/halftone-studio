@@ -110,8 +110,9 @@ export function VersionHistory({
         </div>
 
         <p className="export-copy">
-          Each save makes a new version. Restore a version to load it into the Studio. The song
-          changes only when you press Save.
+          Each save makes a new version. Add an optional comment when you save to describe the
+          version. Restore a version to load it into the Studio. The song changes only when you
+          press Save.
         </p>
 
         {!songId ? (
@@ -151,6 +152,9 @@ export function VersionHistory({
                         ? ` · ${plural(summary.trackCount, 'track')} · ${plural(summary.clipCount, 'clip')} · ${formatDuration(summary.duration)}`
                         : ''}
                     </span>
+                    {version.comment ? (
+                      <p className="version-comment">{version.comment}</p>
+                    ) : null}
                   </div>
                   <button
                     type="button"
