@@ -1,0 +1,35 @@
+name: Build desktop installers
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/desktop.yml'
+      - 'electron/**'
+      - 'electron-builder.yml'
+      - 'build/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/desktop-dev.mjs'
+      - 'vite.config.ts'
+
+jobs:
+  mac:
+    name: macOS installer
+    runs-on: macos-latest
+    env:
+      # Builds are not code-signed yet.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run desktop:dist -- --mac --x64 --arm64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: halftone-studio-mac
+          path: release/*.dmg
+          if-no-files-found: error

@@ -107,6 +107,8 @@ npm run desktop:dist
 
 `desktop:dist` writes the output to `release/`. Run it on each operating system you want to ship to: it makes an NSIS installer for Windows, a DMG and ZIP for macOS, and an AppImage for Linux. The macOS build includes the microphone usage description for the system permission prompt. The builds are not code-signed, so Windows and macOS may warn you the first time you open them.
 
+A DMG can only be made on macOS. The `Build desktop installers` GitHub Actions workflow builds macOS DMG files for Intel and Apple Silicon from a macOS runner and uploads them as the `halftone-studio-mac` artifact. Run it from the Actions tab, or let it run when a pull request changes the desktop files.
+
 ## Available scripts
 
 | Command | What it does |
