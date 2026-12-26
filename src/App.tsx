@@ -53,6 +53,7 @@ import { FxRack } from './components/FxRack';
 import { Knob } from './components/Knob';
 import { Library } from './components/Library';
 import { NotesPanel } from './components/NotesPanel';
+import { SaveCommentDialog } from './components/SaveCommentDialog';
 import { TransportBar, type InputStatus } from './components/TransportBar';
 import { VersionHistory } from './components/VersionHistory';
 import { Meter } from './components/Meter';
@@ -136,6 +137,7 @@ import type {
 
 const MAX_TITLE = 56;
 const MAX_NOTES = 20000;
+const MAX_COMMENT = 200;
 const ZERO_METRICS: MasterMetrics = { lufs: null, peak: null, before: null, analyzing: false };
 
 type SaveStatus = 'loading' | 'saving' | 'saved' | 'error';
@@ -350,6 +352,11 @@ function validTitle(value: unknown): string {
 /** Keep notes or lyrics as text, capped at the size limit. */
 function sanitizeNotes(value: unknown): string {
   return typeof value === 'string' ? value.slice(0, MAX_NOTES) : '';
+}
+
+/** Keep a version comment as trimmed text, capped at the size limit. */
+function sanitizeComment(value: unknown): string {
+  return typeof value === 'string' ? value.trim().slice(0, MAX_COMMENT) : '';
 }
 
 function pickArmedTrack(tracks: Track[], rawArmed: unknown): string | null {
@@ -814,6 +821,7 @@ async function importSongFromZip(file: File): Promise<ImportedSong> {
   const parsedVersions: Array<{
     revision: number;
     savedAt: number;
+    comment: string;
     doc: Record<string, unknown>;
   }> = [];
   const seenRevisions = new Set<number>();
@@ -840,6 +848,7 @@ async function importSongFromZip(file: File): Promise<ImportedSong> {
       parsedVersions.push({
         revision,
         savedAt: isFiniteNumber(raw.savedAt) ? raw.savedAt : Date.now(),
+        comment: sanitizeComment(raw.comment),
         doc: docRaw,
       });
     } catch (error) {
@@ -875,6 +884,7 @@ async function importSongFromZip(file: File): Promise<ImportedSong> {
       songId,
       revision: item.revision,
       savedAt: item.savedAt,
+      ...(item.comment ? { comment: item.comment } : {}),
       doc: versionDoc,
     });
   }
@@ -987,6 +997,8 @@ export default function App() {
     revision: 0,
   });
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [saveCommentOpen, setSaveCommentOpen] = useState(false);
+  const [saveComment, setSaveComment] = useState('');
   const [notesOpen, setNotesOpen] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [leavePrompt, setLeavePrompt] = useState(false);
@@ -1027,6 +1039,7 @@ export default function App() {
   const savingRef = useRef(false);
   const pendingSongIdRef = useRef<string | null>(null);
   const leaveResolverRef = useRef<((choice: LeaveChoice) => void) | null>(null);
+  const saveCommentResolverRef = useRef<((comment: string | null) => void) | null>(null);
   const saveActionRef = useRef<() => void>(() => undefined);
   const docStateRef = useRef<SongDraftState>({
     title,
@@ -1191,7 +1204,7 @@ export default function App() {
   );
 
   // Save the open song only when the user asks. Each save adds a version snapshot.
-  const handleSave = useCallback(async (): Promise<boolean> => {
+  const handleSave = useCallback(async (comment = ''): Promise<boolean> => {
     if (savingRef.current) return false;
     const state = docStateRef.current;
     const signature = currentDraftSignature();
@@ -1226,7 +1239,15 @@ export default function App() {
       const savedAt = Date.now();
       const doc: StoredSong = { ...draft, revision, updatedAt: savedAt };
       await saveSong(doc);
-      await saveVersion({ id: `${id}:${revision}`, songId: id, revision, savedAt, doc });
+      const note = sanitizeComment(comment);
+      await saveVersion({
+        id: `${id}:${revision}`,
+        songId: id,
+        revision,
+        savedAt,
+        ...(note ? { comment: note } : {}),
+        doc,
+      });
 
       for (const audioId of writtenAudio) audioSavedIdsRef.current.add(audioId);
       if (!existingId) {
@@ -1256,6 +1277,45 @@ export default function App() {
       savingRef.current = false;
     }
   }, [currentDraftSignature, notify]);
+
+  // Ask for an optional comment, then save the song as a new version.
+  const askSaveComment = useCallback(
+    () =>
+      new Promise<string | null>((resolve) => {
+        saveCommentResolverRef.current = resolve;
+        setSaveComment('');
+        setSaveCommentOpen(true);
+      }),
+    [],
+  );
+
+  const closeSaveComment = useCallback((comment: string | null) => {
+    const resolve = saveCommentResolverRef.current;
+    saveCommentResolverRef.current = null;
+    setSaveCommentOpen(false);
+    setSaveComment('');
+    resolve?.(comment);
+  }, []);
+
+  const submitSaveComment = useCallback(() => {
+    closeSaveComment(saveComment);
+  }, [closeSaveComment, saveComment]);
+
+  const cancelSaveComment = useCallback(() => {
+    closeSaveComment(null);
+  }, [closeSaveComment]);
+
+  const requestSave = useCallback(() => {
+    if (savingRef.current) return;
+    if (songIdRef.current && !isDirtyNow()) {
+      void handleSave();
+      return;
+    }
+    void askSaveComment().then((comment) => {
+      if (comment === null) return;
+      void handleSave(comment);
+    });
+  }, [askSaveComment, handleSave, isDirtyNow]);
 
   // Load a song document into the Studio and make it the open song.
   // keepBaseline is for version restore: the saved baseline stays on the latest save.
@@ -2063,9 +2123,13 @@ export default function App() {
       setLeavePrompt(true);
     });
     if (choice === 'cancel') return false;
-    if (choice === 'save') return handleSave();
+    if (choice === 'save') {
+      const comment = await askSaveComment();
+      if (comment === null) return false;
+      return handleSave(comment);
+    }
     return true;
-  }, [handleSave, isDirtyNow]);
+  }, [askSaveComment, handleSave, isDirtyNow]);
 
   // Drop unsaved edits and put the last saved song back into the Studio.
   const discardUnsavedChanges = useCallback(async () => {
@@ -3234,6 +3298,7 @@ export default function App() {
       const versionFiles = versions.map((version) => ({
         revision: version.revision,
         savedAt: version.savedAt,
+        ...(version.comment ? { comment: version.comment } : {}),
         file: `${folder}/versions/version-${version.revision}.json`,
       }));
       for (let index = 0; index < versions.length; index += 1) {
@@ -3243,7 +3308,12 @@ export default function App() {
           data: new Uint8Array(
             encoder.encode(
               JSON.stringify(
-                { revision: version.revision, savedAt: version.savedAt, doc: version.doc },
+                {
+                  revision: version.revision,
+                  savedAt: version.savedAt,
+                  ...(version.comment ? { comment: version.comment } : {}),
+                  doc: version.doc,
+                },
                 null,
                 2,
               ),
@@ -3377,7 +3447,7 @@ export default function App() {
       notify('Stop recording before you save.', 'default');
       return;
     }
-    void handleSave();
+    requestSave();
   };
 
   useEffect(() => {
@@ -3665,7 +3735,7 @@ export default function App() {
               type="button"
               className="save-btn"
               onClick={() => {
-                void handleSave();
+                requestSave();
               }}
               disabled={saveDisabled}
               title={
@@ -4302,6 +4372,18 @@ export default function App() {
           onRestore={(version) => {
             void handleRestoreVersion(version);
           }}
+        />
+      ) : null}
+
+      {saveCommentOpen ? (
+        <SaveCommentDialog
+          songTitle={title.trim() || 'Untitled session'}
+          nextRevision={baseline.revision + 1}
+          comment={saveComment}
+          maxLength={MAX_COMMENT}
+          onCommentChange={setSaveComment}
+          onSubmit={submitSaveComment}
+          onCancel={cancelSaveComment}
         />
       ) : null}
 

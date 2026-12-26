@@ -8972,6 +8972,67 @@ body {
   font-size: 10.5px;
 }
 
+.version-comment {
+  margin: 3px 0 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.save-comment-modal {
+  width: min(480px, 100%);
+}
+
+.save-comment-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.save-comment-field span {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.save-comment-field input {
+  width: 100%;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #16181c;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.save-comment-field input::placeholder {
+  color: var(--muted-2);
+}
+
+.save-comment-field input:focus {
+  outline: none;
+  border-color: rgba(242, 107, 69, 0.6);
+  box-shadow: 0 0 0 3px rgba(242, 107, 69, 0.14);
+}
+
+.save-comment-modal .export-footer {
+  align-items: center;
+}
+
+.save-comment-modal .version-note {
+  flex: 1 1 auto;
+}
+
 .version-modal .export-footer,
 .leave-modal .export-footer {
   align-items: center;
