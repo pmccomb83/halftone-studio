@@ -44,7 +44,7 @@ import { decodeAudioFile } from './audio/import';
 import { computePeaks } from './audio/peaks';
 import { transposeAudio } from './audio/transpose';
 import { downloadBlob, encodeWav } from './audio/wav';
-import { createZip, type ZipEntry } from './audio/zip';
+import { createZip, readZip, type ZipEntry } from './audio/zip';
 import { Arrangement, type SelectedClip } from './components/Arrangement';
 import { DeviceSelect } from './components/DeviceSelect';
 import { DrumEditor } from './components/DrumEditor';
@@ -111,6 +111,7 @@ import {
 import type {
   AudioClip,
   AudioDeviceInfo,
+  ClipMeta,
   BeforeInstallPromptEvent,
   DrumPattern,
   ExportOptions,
@@ -533,6 +534,382 @@ function restoreTracksFromSession(
     );
   }
   return restoredTracks;
+}
+
+type ImportedSong = {
+  doc: StoredSong;
+  versions: StoredVersion[];
+  audio: Map<string, { data: Float32Array; sampleRate: number }>;
+};
+
+/** Find a file in a ZIP by its path, or by its file name when the folder moved. */
+function zipEntryByPath(entries: ZipEntry[], path: string): ZipEntry | undefined {
+  const clean = path.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\//, '');
+  const exact = entries.find((entry) => entry.name.replace(/\\/g, '/') === clean);
+  if (exact) return exact;
+  const base = clean.split('/').pop();
+  if (!base) return undefined;
+  return entries.find((entry) => entry.name.replace(/\\/g, '/').split('/').pop() === base);
+}
+
+/** Decode a WAV stem from a song export to mono audio. */
+async function decodeZipAudio(entry: ZipEntry): Promise<{ data: Float32Array; sampleRate: number }> {
+  const name = entry.name.split('/').pop() || 'stem.wav';
+  const file = new File([entry.data], name, { type: 'audio/wav' });
+  const decoded = await decodeAudioFile(file);
+  return { data: decoded.data, sampleRate: decoded.sampleRate };
+}
+
+function tempoFromImportedDoc(rawTempo: unknown, tracks: TrackMeta[]): number {
+  if (isFiniteNumber(rawTempo)) return sanitizeTempo(rawTempo);
+  for (const track of tracks) {
+    for (const clip of track.clips) {
+      if (clip.drum) return sanitizeTempo(clip.drum.bpm);
+    }
+  }
+  return DEFAULT_DRUM_BPM;
+}
+
+/**
+ * Read a song export ZIP: project.json, the WAV track stems, notes.txt and
+ * versions/version-<n>.json. The stems are the rendered mix of each track, so
+ * every audio clip reads its part of the stem at the same timeline position.
+ * Drum tracks with a saved pattern render their pattern again instead.
+ */
+async function importSongFromZip(file: File): Promise<ImportedSong> {
+  const entries = await readZip(await file.arrayBuffer());
+  const projectEntry = entries
+    .filter((entry) => entry.name.split('/').pop() === 'project.json')
+    .sort((a, b) => a.name.length - b.name.length)[0];
+  if (!projectEntry) {
+    throw new Error(
+      'That ZIP has no song project. Export a song from Halftone Studio and import that ZIP.',
+    );
+  }
+  let project: Record<string, unknown>;
+  try {
+    project = JSON.parse(new TextDecoder().decode(projectEntry.data)) as Record<string, unknown>;
+  } catch {
+    throw new Error('The song project in this ZIP is not valid JSON.');
+  }
+  if (!project || typeof project !== 'object' || !Array.isArray(project.tracks)) {
+    throw new Error('The song project in this ZIP is not a Halftone Studio export.');
+  }
+  if (project.tracks.length === 0) {
+    throw new Error('The song project in this ZIP has no tracks.');
+  }
+
+  const slash = projectEntry.name.lastIndexOf('/');
+  const folder = slash >= 0 ? projectEntry.name.slice(0, slash) : '';
+  const notesPath = folder ? `${folder}/notes.txt` : 'notes.txt';
+  const notesEntry = zipEntryByPath(entries, notesPath);
+  const notesFallback = notesEntry
+    ? sanitizeNotes(new TextDecoder().decode(notesEntry.data))
+    : '';
+
+  // Each track stem is listed in project.json. Fall back to a matching file name.
+  const stemEntries = new Map<string, ZipEntry>();
+  for (const rawStem of Array.isArray(project.stems) ? project.stems : []) {
+    if (!rawStem || typeof rawStem !== 'object') continue;
+    const stem = rawStem as Record<string, unknown>;
+    if (typeof stem.trackId !== 'string' || !stem.trackId || typeof stem.file !== 'string') continue;
+    const entry = zipEntryByPath(entries, stem.file);
+    if (entry) stemEntries.set(stem.trackId, entry);
+  }
+
+  const songId = makeId();
+  const trackIds = new Map<string, string>();
+  const clipIds = new Map<string, string>();
+  const audio = new Map<string, { data: Float32Array; sampleRate: number }>();
+  const stemAudioIds = new Map<string, string>();
+  const stemCache = new Map<
+    string,
+    Promise<{ data: Float32Array; sampleRate: number } | null>
+  >();
+  let stemRequested = false;
+  let stemDecoded = 0;
+
+  const mapTrackId = (oldId: string): string => {
+    let id = trackIds.get(oldId);
+    if (!id) {
+      id = makeId();
+      trackIds.set(oldId, id);
+    }
+    return id;
+  };
+  const mapClipId = (oldId: string): string => {
+    let id = clipIds.get(oldId);
+    if (!id) {
+      id = makeId();
+      clipIds.set(oldId, id);
+    }
+    return id;
+  };
+
+  const loadStem = (oldTrackId: string) => {
+    if (!stemCache.has(oldTrackId)) {
+      stemRequested = true;
+      const entry = stemEntries.get(oldTrackId);
+      stemCache.set(
+        oldTrackId,
+        entry
+          ? decodeZipAudio(entry)
+              .then((decoded) => {
+                stemDecoded += 1;
+                return decoded;
+              })
+              .catch((error) => {
+                console.warn('Could not decode a track stem.', error);
+                return null;
+              })
+          : Promise.resolve(null),
+      );
+    }
+    return stemCache.get(oldTrackId) ?? Promise.resolve(null);
+  };
+
+  const ensureStemAudio = async (
+    oldTrackId: string,
+  ): Promise<{ audioId: string; sourceSeconds: number; sampleRate: number } | null> => {
+    if (!stemEntries.has(oldTrackId)) return null;
+    const decoded = await loadStem(oldTrackId);
+    if (!decoded || decoded.data.length === 0 || decoded.sampleRate <= 0) return null;
+    let audioId = stemAudioIds.get(oldTrackId);
+    if (!audioId) {
+      audioId = makeId();
+      stemAudioIds.set(oldTrackId, audioId);
+      audio.set(audioId, decoded);
+    }
+    return {
+      audioId,
+      sourceSeconds: decoded.data.length / decoded.sampleRate,
+      sampleRate: decoded.sampleRate,
+    };
+  };
+
+  const buildTracks = async (rawTracks: unknown): Promise<TrackMeta[]> => {
+    if (!Array.isArray(rawTracks)) return [];
+    const built: TrackMeta[] = [];
+    for (let index = 0; index < rawTracks.length; index += 1) {
+      const rawTrack = rawTracks[index];
+      if (!rawTrack || typeof rawTrack !== 'object') continue;
+      const record = rawTrack as Record<string, unknown>;
+      const oldTrackId =
+        typeof record.id === 'string' && record.id ? record.id : `__track-${index}`;
+      const rawClips = Array.isArray(record.clips) ? (record.clips as unknown[]) : [];
+      const candidates: Array<{
+        oldClipId: string;
+        name: string;
+        start: number;
+        duration: number;
+        gainDb: number;
+        drum?: DrumPattern;
+      }> = [];
+      for (const rawClip of rawClips) {
+        if (!rawClip || typeof rawClip !== 'object') continue;
+        const clip = rawClip as Record<string, unknown>;
+        if (typeof clip.id !== 'string' || !clip.id) continue;
+        candidates.push({
+          oldClipId: clip.id,
+          name:
+            typeof clip.name === 'string' && clip.name.trim()
+              ? clip.name.trim().slice(0, 40)
+              : `Clip ${candidates.length + 1}`,
+          start: isFiniteNumber(clip.start) ? Math.max(0, clip.start) : 0,
+          duration: isFiniteNumber(clip.duration) ? Math.max(0.05, clip.duration) : 0,
+          gainDb: isFiniteNumber(clip.gainDb) ? clamp(clip.gainDb, -12, 12) : 0,
+          drum: sanitizeDrumPattern(clip.drum),
+        });
+      }
+
+      const clips: ClipMeta[] = [];
+      const allDrums = candidates.length > 0 && candidates.every((clip) => clip.drum);
+      if (allDrums) {
+        for (const candidate of candidates) {
+          const pattern = candidate.drum;
+          if (!pattern) continue;
+          const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
+          const audioId = makeId();
+          audio.set(audioId, { data: rendered.data, sampleRate: DRUM_SAMPLE_RATE });
+          clips.push({
+            id: mapClipId(candidate.oldClipId),
+            audioId,
+            name: candidate.name,
+            start: candidate.start,
+            offset: 0,
+            duration: candidate.duration || rendered.duration,
+            gainDb: candidate.gainDb,
+            sampleRate: DRUM_SAMPLE_RATE,
+            drum: pattern,
+          });
+        }
+      } else if (candidates.length > 0) {
+        const stem = await ensureStemAudio(oldTrackId);
+        if (stem) {
+          for (const candidate of candidates) {
+            const offset = clamp(candidate.start, 0, Math.max(0, stem.sourceSeconds - 0.05));
+            const maxDuration = Math.max(0.05, stem.sourceSeconds - offset);
+            clips.push({
+              id: mapClipId(candidate.oldClipId),
+              audioId: stem.audioId,
+              name: candidate.name,
+              start: candidate.start,
+              offset,
+              duration: clamp(candidate.duration || maxDuration, 0.05, maxDuration),
+              gainDb: candidate.gainDb,
+              sampleRate: stem.sampleRate,
+            });
+          }
+        }
+      }
+
+      built.push({
+        id: mapTrackId(oldTrackId),
+        name:
+          typeof record.name === 'string' && record.name.trim()
+            ? record.name.slice(0, 28)
+            : `Track ${String(index + 1).padStart(2, '0')}`,
+        kind: record.kind === 'drum' ? 'drum' : 'audio',
+        color:
+          typeof record.color === 'string' && record.color
+            ? record.color
+            : nextTrackColor(index),
+        volume: isFiniteNumber(record.volume) ? clamp(record.volume, 0, 1.5) : 1,
+        pan: isFiniteNumber(record.pan) ? clamp(record.pan, -1, 1) : 0,
+        muted: Boolean(record.muted),
+        soloed: Boolean(record.soloed),
+        clips,
+        inserts: sanitizeInserts(record.inserts),
+      });
+    }
+    return built;
+  };
+
+  const tracks = await buildTracks(project.tracks);
+  if (stemRequested && stemDecoded === 0 && tracks.every((track) => track.clips.length === 0)) {
+    throw new Error('Could not decode the track audio in this ZIP.');
+  }
+
+  const projectNotes = sanitizeNotes(project.notes);
+  const armedOldId = typeof project.armedTrackId === 'string' ? project.armedTrackId : '';
+  const armedTrackId = (armedOldId && trackIds.get(armedOldId)) || tracks[0]?.id || null;
+
+  // Saved versions stay in the same import so History can restore them later.
+  const versionEntries = new Map<string, ZipEntry>();
+  const versionPrefix = folder ? `${folder}/versions/` : 'versions/';
+  for (const entry of entries) {
+    const name = entry.name.replace(/\\/g, '/');
+    if (name.startsWith(versionPrefix) && name.toLowerCase().endsWith('.json')) {
+      versionEntries.set(name, entry);
+    }
+  }
+  for (const rawVersion of Array.isArray(project.versions) ? project.versions : []) {
+    if (!rawVersion || typeof rawVersion !== 'object') continue;
+    const file = (rawVersion as Record<string, unknown>).file;
+    if (typeof file !== 'string') continue;
+    const entry = zipEntryByPath(entries, file);
+    if (entry) versionEntries.set(entry.name, entry);
+  }
+
+  const parsedVersions: Array<{
+    revision: number;
+    savedAt: number;
+    doc: Record<string, unknown>;
+  }> = [];
+  const seenRevisions = new Set<number>();
+  const orderedVersionEntries = [...versionEntries.values()].sort((a, b) =>
+    a.name.localeCompare(b.name, 'en', { numeric: true }),
+  );
+  for (const entry of orderedVersionEntries) {
+    try {
+      const raw = JSON.parse(new TextDecoder().decode(entry.data)) as Record<string, unknown>;
+      if (!raw || typeof raw !== 'object') continue;
+      const docRaw =
+        raw.doc && typeof raw.doc === 'object' && !Array.isArray(raw.doc)
+          ? (raw.doc as Record<string, unknown>)
+          : raw;
+      if (!Array.isArray(docRaw.tracks)) continue;
+      const rawRevision = isFiniteNumber(raw.revision)
+        ? raw.revision
+        : isFiniteNumber(docRaw.revision)
+          ? docRaw.revision
+          : 0;
+      const revision = Math.floor(rawRevision);
+      if (revision <= 0 || seenRevisions.has(revision)) continue;
+      seenRevisions.add(revision);
+      parsedVersions.push({
+        revision,
+        savedAt: isFiniteNumber(raw.savedAt) ? raw.savedAt : Date.now(),
+        doc: docRaw,
+      });
+    } catch (error) {
+      console.warn('Skipped an unreadable version file in the song ZIP.', error);
+    }
+  }
+  parsedVersions.sort((a, b) => a.revision - b.revision);
+
+  const versions: StoredVersion[] = [];
+  for (const item of parsedVersions) {
+    const versionTracks = await buildTracks(item.doc.tracks);
+    const versionArmedOld =
+      typeof item.doc.armedTrackId === 'string' ? item.doc.armedTrackId : '';
+    const versionDoc: StoredSong = {
+      version: 3,
+      id: songId,
+      title: validTitle(item.doc.title ?? project.title),
+      notes: sanitizeNotes(item.doc.notes),
+      key: sanitizeSongKey(item.doc.key ?? project.key),
+      tracks: versionTracks,
+      armedTrackId:
+        (versionArmedOld && trackIds.get(versionArmedOld)) || versionTracks[0]?.id || null,
+      tempo: tempoFromImportedDoc(item.doc.tempo, versionTracks),
+      metronomeOn: item.doc.metronomeOn === true,
+      master: sanitizeMaster(item.doc.master),
+      masterInserts: sanitizeInserts(item.doc.masterInserts),
+      target: sanitizeTarget(item.doc.target),
+      revision: item.revision,
+      updatedAt: item.savedAt,
+    };
+    versions.push({
+      id: `${songId}:${item.revision}`,
+      songId,
+      revision: item.revision,
+      savedAt: item.savedAt,
+      doc: versionDoc,
+    });
+  }
+
+  const exportedRevision =
+    isFiniteNumber(project.revision) && project.revision > 0 ? Math.floor(project.revision) : 0;
+  const revision = Math.max(exportedRevision, ...versions.map((version) => version.revision), 1);
+  const updatedAt = Date.now();
+  const doc: StoredSong = {
+    version: 3,
+    id: songId,
+    title: validTitle(project.title),
+    notes: projectNotes || notesFallback,
+    key: sanitizeSongKey(project.key),
+    tracks,
+    armedTrackId,
+    tempo: tempoFromImportedDoc(project.tempo, tracks),
+    metronomeOn: project.metronomeOn === true,
+    master: sanitizeMaster(project.master),
+    masterInserts: sanitizeInserts(project.masterInserts),
+    target: sanitizeTarget(project.target),
+    revision,
+    updatedAt,
+  };
+  if (!versions.some((version) => version.revision === revision)) {
+    versions.push({
+      id: `${songId}:${revision}`,
+      songId,
+      revision,
+      savedAt: updatedAt,
+      doc,
+    });
+  }
+
+  return { doc, versions, audio };
 }
 
 export default function App() {
@@ -1866,6 +2243,51 @@ export default function App() {
     }
   };
 
+  // Import a song export ZIP into the library. Its audio, song and versions are saved together.
+  const handleImportSong = async (file: File) => {
+    if (busySwitchRef.current || savingRef.current) return;
+    busySwitchRef.current = true;
+    setOpeningSongId('import');
+    try {
+      const imported = await importSongFromZip(file);
+      try {
+        for (const [audioId, audioRecord] of imported.audio) {
+          await saveAudio(audioId, imported.doc.id, audioRecord.data, audioRecord.sampleRate);
+        }
+        await saveSong(imported.doc);
+        for (const version of imported.versions) await saveVersion(version);
+      } catch (error) {
+        await deleteSong(imported.doc.id).catch(() => undefined);
+        throw error;
+      }
+      const summary = summarizeSong(imported.doc);
+      if (summary) {
+        setLibrary((previous) =>
+          sortSongs([summary, ...previous.filter((song) => song.id !== summary.id)]),
+        );
+      }
+      const trackCount = imported.doc.tracks.length;
+      const extras: string[] = [];
+      if (imported.doc.notes?.trim()) extras.push('notes');
+      if (imported.versions.length > 0) {
+        extras.push(
+          imported.versions.length === 1
+            ? '1 version'
+            : `${imported.versions.length} versions`,
+        );
+      }
+      notify(
+        `Imported “${imported.doc.title}” with ${trackCount} ${trackCount === 1 ? 'track' : 'tracks'}${extras.length > 0 ? `, ${extras.join(', ')}` : ''}.`,
+        'success',
+      );
+    } catch (error) {
+      notify(errorText(error, 'Could not import that song.'), 'error');
+    } finally {
+      busySwitchRef.current = false;
+      setOpeningSongId(null);
+    }
+  };
+
   const handlePlayPause = async () => {
     if (transportBusy || autoBusy || exporting || clipCount === 0) return;
     if (isPlaying) {
@@ -3120,6 +3542,9 @@ export default function App() {
           }}
           onDeleteSong={(id) => {
             void handleDeleteSong(id);
+          }}
+          onImportSong={(file) => {
+            void handleImportSong(file);
           }}
         />
       ) : (
