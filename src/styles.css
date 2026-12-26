@@ -8720,6 +8720,18 @@ body {
   gap: 7px;
 }
 
+.history-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.history-btn.history-icon-btn {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+}
+
 .save-unsaved {
   color: #e6b566;
 }
@@ -8757,9 +8769,14 @@ body {
     opacity 0.15s;
 }
 
-.history-btn:hover {
+.history-btn:hover:not(:disabled) {
   border-color: var(--line-strong);
   background: #262a31;
+}
+
+.history-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .save-btn {

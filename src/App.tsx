@@ -12,12 +12,14 @@ import {
   LoaderCircle,
   LockKeyhole,
   Mic,
+  Redo2,
   RefreshCw,
   Save,
   Smartphone,
   Sparkles,
   StickyNote,
   TriangleAlert,
+  Undo2,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -420,6 +422,114 @@ function songSignature(draft: SongDraft): string {
     masterInserts: draft.masterInserts,
     target: draft.target,
   });
+}
+
+type HistoryEntry = {
+  state: SongDraftState;
+  sig: string;
+};
+
+type HistoryChangeInfo = {
+  keys: string[];
+  token: string;
+};
+
+const HISTORY_LIMIT = 100;
+const HISTORY_COALESCE_MS = 700;
+const HISTORY_FIELDS: Array<keyof SongDraftState> = [
+  'title',
+  'notes',
+  'key',
+  'tracks',
+  'armedTrackId',
+  'tempo',
+  'metronomeOn',
+  'master',
+  'masterInserts',
+  'target',
+];
+
+function draftStateSignature(state: SongDraftState): string {
+  return songSignature(makeSongDraft('draft', state));
+}
+
+/** Identify a single track or clip control change, so slider drags undo as one step. */
+function continuousTrackToken(previous: Track[], next: Track[]): string | null {
+  if (previous === next || previous.length !== next.length) return null;
+  let changedIndex = -1;
+  for (let index = 0; index < previous.length; index += 1) {
+    if (previous[index] === next[index]) continue;
+    if (previous[index].id !== next[index].id) return null;
+    if (changedIndex >= 0) return null;
+    changedIndex = index;
+  }
+  if (changedIndex < 0) return null;
+  const before = previous[changedIndex];
+  const after = next[changedIndex];
+  if (before.clips.length !== after.clips.length) return null;
+  for (let index = 0; index < before.clips.length; index += 1) {
+    if (before.clips[index].id !== after.clips[index].id) return null;
+  }
+  if (before.clips === after.clips) return `track:${before.id}`;
+  let clipIndex = -1;
+  for (let index = 0; index < before.clips.length; index += 1) {
+    const a = before.clips[index];
+    const b = after.clips[index];
+    if (a === b) continue;
+    if (clipIndex >= 0) return null;
+    if (
+      a.start !== b.start ||
+      a.offset !== b.offset ||
+      a.duration !== b.duration ||
+      a.audioId !== b.audioId ||
+      a.data !== b.data ||
+      a.drum !== b.drum
+    ) {
+      return null;
+    }
+    clipIndex = index;
+  }
+  if (clipIndex < 0) return `track:${before.id}`;
+  return `clip:${before.clips[clipIndex].id}`;
+}
+
+function historyChangeInfo(previous: SongDraftState, next: SongDraftState): HistoryChangeInfo {
+  const keys: string[] = [];
+  for (const field of HISTORY_FIELDS) {
+    if (previous[field] !== next[field]) keys.push(field);
+  }
+  let token = keys.join(',');
+  if (keys.length === 1 && keys[0] === 'tracks') {
+    const trackToken = continuousTrackToken(previous.tracks, next.tracks);
+    if (trackToken) token = `tracks:${trackToken}`;
+  }
+  return { keys, token };
+}
+
+/** Rapid changes to one text field or slider coalesce into one undo step. */
+function isContinuousHistoryChange(keys: string[], token: string): boolean {
+  if (keys.length !== 1) return false;
+  const key = keys[0];
+  if (key === 'tracks') return token !== 'tracks';
+  return (
+    key === 'title' ||
+    key === 'notes' ||
+    key === 'tempo' ||
+    key === 'master' ||
+    key === 'target' ||
+    key === 'masterInserts'
+  );
+}
+
+/** Text fields keep their own undo. Other controls use the song history. */
+function isTextEntryTarget(target: HTMLElement | null): boolean {
+  if (!target) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === 'TEXTAREA') return true;
+  if (tag !== 'INPUT') return false;
+  const type = (target as HTMLInputElement).type.toLowerCase();
+  return !['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'color', 'image'].includes(type);
 }
 
 /** Rebuild live tracks from a saved song or a single-session save from an older version. */
@@ -1026,6 +1136,19 @@ export default function App() {
     deleteSelected: () => undefined,
     resetPlayhead: () => undefined,
   });
+  const historyRef = useRef<{ past: HistoryEntry[]; present: HistoryEntry | null; future: HistoryEntry[] }>({
+    past: [],
+    present: null,
+    future: [],
+  });
+  const historyMetaRef = useRef<{ sig: string; token: string; time: number }>({
+    sig: '',
+    token: '',
+    time: 0,
+  });
+  const applyingHistoryRef = useRef(false);
+  const undoActionRef = useRef<() => void>(() => undefined);
+  const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
   const isRecordingRef = useRef(false);
   const countingInRef = useRef(false);
   const countInCancelRef = useRef(false);
@@ -1065,6 +1188,79 @@ export default function App() {
     masterInserts,
     target,
   };
+
+  const resetHistory = useCallback((state: SongDraftState) => {
+    const entry: HistoryEntry = { state, sig: draftStateSignature(state) };
+    historyRef.current = { past: [], present: entry, future: [] };
+    historyMetaRef.current = { sig: entry.sig, token: '', time: 0 };
+    applyingHistoryRef.current = false;
+    setHistoryState({ canUndo: false, canRedo: false });
+  }, []);
+
+  const restoreHistory = useCallback((entry: HistoryEntry) => {
+    const state = entry.state;
+    applyingHistoryRef.current = true;
+    historyRef.current.present = entry;
+    historyMetaRef.current = { sig: entry.sig, token: '', time: 0 };
+    tracksRef.current = state.tracks;
+    tempoRef.current = state.tempo;
+    armedTrackIdRef.current = state.armedTrackId;
+    docStateRef.current = state;
+    setTracks(state.tracks);
+    setTitle(state.title);
+    setNotes(state.notes);
+    setSongKey(state.key);
+    setTempo(state.tempo);
+    setMetronomeOn(state.metronomeOn);
+    setMaster(state.master);
+    setMasterInserts(state.masterInserts);
+    setTarget(state.target);
+    setArmedTrackId(state.armedTrackId);
+    const selection = selectedClipRef.current;
+    if (
+      selection &&
+      !state.tracks.some(
+        (track) =>
+          track.id === selection.trackId && track.clips.some((clip) => clip.id === selection.clipId),
+      )
+    ) {
+      selectedClipRef.current = null;
+      setSelectedClip(null);
+    }
+    setFxTarget((previous) =>
+      previous === 'master' || state.tracks.some((track) => track.id === previous)
+        ? previous
+        : state.armedTrackId ?? 'master',
+    );
+    setDrumEditor((previous) => {
+      if (!previous || previous.trackId === null) return previous;
+      const track = state.tracks.find((item) => item.id === previous.trackId);
+      if (!track) return null;
+      if (previous.clipId && !track.clips.some((clip) => clip.id === previous.clipId)) return null;
+      return previous;
+    });
+  }, []);
+
+  const undoAction = useCallback(() => {
+    if (isRecordingRef.current) return;
+    const history = historyRef.current;
+    const previous = history.past.pop();
+    if (!previous) return;
+    if (history.present) history.future.push(history.present);
+    restoreHistory(previous);
+    setHistoryState({ canUndo: history.past.length > 0, canRedo: history.future.length > 0 });
+  }, [restoreHistory]);
+
+  const redoAction = useCallback(() => {
+    if (isRecordingRef.current) return;
+    const history = historyRef.current;
+    const next = history.future.pop();
+    if (!next) return;
+    if (history.present) history.past.push(history.present);
+    restoreHistory(next);
+    setHistoryState({ canUndo: history.past.length > 0, canRedo: history.future.length > 0 });
+  }, [restoreHistory]);
+  undoActionRef.current = undoAction;
 
   const applyTracks = useCallback((updater: (previous: Track[]) => Track[]) => {
     setTracks((previous) => {
@@ -1389,6 +1585,7 @@ export default function App() {
         pendingSongIdRef.current = null;
       }
       docStateRef.current = restoredState;
+      resetHistory(restoredState);
       songIdRef.current = id;
       setSongId(id);
       setPosition(0);
@@ -1399,7 +1596,7 @@ export default function App() {
       isRecordingRef.current = false;
       setMetrics(ZERO_METRICS);
     },
-    [engine],
+    [engine, resetHistory],
   );
 
   // Put blank, unsaved content in the Studio. The song enters the library only on Save.
@@ -1434,6 +1631,7 @@ export default function App() {
       songIdRef.current = null;
       setSongId(null);
       pendingSongIdRef.current = null;
+      resetHistory(blank);
       const sig = songSignature(makeSongDraft('draft', blank));
       baselineRef.current = { sig, revision: 0 };
       setBaseline({ sig, revision: 0 });
@@ -1446,7 +1644,7 @@ export default function App() {
       setMetrics(ZERO_METRICS);
       setSaveStatus('saved');
     },
-    [engine],
+    [engine, resetHistory],
   );
 
   // Clear the Studio when the open song is deleted. Nothing is saved until a new song is made.
@@ -1785,6 +1983,72 @@ export default function App() {
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [dirty]);
+
+  // Keep a snapshot of each song edit for undo and redo.
+  useEffect(() => {
+    if (!hydrated) return;
+    const state: SongDraftState = {
+      title,
+      notes,
+      key: songKey,
+      tracks,
+      armedTrackId,
+      tempo,
+      metronomeOn,
+      master,
+      masterInserts,
+      target,
+    };
+    const sig = draftStateSignature(state);
+    const history = historyRef.current;
+    if (applyingHistoryRef.current) {
+      applyingHistoryRef.current = false;
+      history.present = { state, sig };
+      historyMetaRef.current = { sig, token: '', time: 0 };
+      setHistoryState({ canUndo: history.past.length > 0, canRedo: history.future.length > 0 });
+      return;
+    }
+    if (!history.present) {
+      history.present = { state, sig };
+      historyMetaRef.current = { sig, token: '', time: 0 };
+      return;
+    }
+    if (sig === history.present.sig) return;
+    const previous = history.present;
+    const info = historyChangeInfo(previous.state, state);
+    if (info.keys.length === 1 && info.keys[0] === 'armedTrackId') {
+      history.present = { state, sig };
+      return;
+    }
+    const now = performance.now();
+    const coalesce =
+      isContinuousHistoryChange(info.keys, info.token) &&
+      historyMetaRef.current.sig === previous.sig &&
+      historyMetaRef.current.token === info.token &&
+      now - historyMetaRef.current.time < HISTORY_COALESCE_MS;
+    if (!coalesce) {
+      history.past.push(previous);
+      if (history.past.length > HISTORY_LIMIT) {
+        history.past.splice(0, history.past.length - HISTORY_LIMIT);
+      }
+    }
+    history.present = { state, sig };
+    history.future = [];
+    historyMetaRef.current = { sig, token: info.token, time: now };
+    setHistoryState({ canUndo: history.past.length > 0, canRedo: false });
+  }, [
+    hydrated,
+    title,
+    notes,
+    songKey,
+    tracks,
+    armedTrackId,
+    tempo,
+    metronomeOn,
+    master,
+    masterInserts,
+    target,
+  ]);
 
   // Remember the audio routing and the open song between visits.
   useEffect(() => {
@@ -2816,32 +3080,13 @@ export default function App() {
     };
     const next = [...previous];
     next.splice(index + 1, 0, copy);
-    const previousArmed = armedTrackIdRef.current;
     tracksRef.current = next;
     setTracks(next);
     setArmedTrackId(copy.id);
     armedTrackIdRef.current = copy.id;
     notify(`Track “${baseName}” duplicated.`, 'default', {
       label: 'Undo',
-      run: () => {
-        const current = tracksRef.current;
-        if (!current.some((track) => track.id === copy.id)) return;
-        const restored = current.filter((track) => track.id !== copy.id);
-        tracksRef.current = restored;
-        setTracks(restored);
-        if (armedTrackIdRef.current === copy.id) {
-          const nextArmed =
-            previousArmed && restored.some((track) => track.id === previousArmed)
-              ? previousArmed
-              : restored[Math.min(index, restored.length - 1)]?.id ?? null;
-          armedTrackIdRef.current = nextArmed;
-          setArmedTrackId(nextArmed);
-        }
-        if (selectedClipRef.current?.trackId === copy.id) {
-          selectedClipRef.current = null;
-          setSelectedClip(null);
-        }
-      },
+      run: () => undoActionRef.current(),
     });
   };
 
@@ -2859,14 +3104,7 @@ export default function App() {
     setTracks(next);
     notify(`Track “${moved.name.trim() || `Track ${targetIndex + 1}`}” moved to position ${targetIndex + 1}.`, 'default', {
       label: 'Undo',
-      run: () => {
-        const current = tracksRef.current;
-        if (current.length !== previous.length) return;
-        const currentIds = new Set(current.map((track) => track.id));
-        if (!previous.every((track) => currentIds.has(track.id))) return;
-        tracksRef.current = previous;
-        setTracks(previous);
-      },
+      run: () => undoActionRef.current(),
     });
   };
 
@@ -2899,35 +3137,7 @@ export default function App() {
 
     notify(`Track “${removed.name.trim() || 'Track'}” deleted.`, 'default', {
       label: 'Undo',
-      run: () => {
-        const current = tracksRef.current;
-        if (current.some((track) => track.id === removed.id)) return;
-        let restored = [...current];
-        if (previousTracks.length === 1) {
-          const replacement = nextTracks[0];
-          const liveReplacement = replacement
-            ? restored.find((track) => track.id === replacement.id)
-            : undefined;
-          if (liveReplacement && liveReplacement.clips.length === 0) {
-            restored = restored.filter((track) => track.id !== replacement.id);
-          }
-        }
-        restored.splice(Math.min(index, restored.length), 0, removed);
-        tracksRef.current = restored;
-        setTracks(restored);
-        const currentArmed = armedTrackIdRef.current;
-        if (!currentArmed || !restored.some((track) => track.id === currentArmed)) {
-          armedTrackIdRef.current = removed.id;
-          setArmedTrackId(removed.id);
-        }
-        if (
-          previousSelection &&
-          restored.some((track) => track.clips.some((clip) => clip.id === previousSelection.clipId))
-        ) {
-          selectedClipRef.current = previousSelection;
-          setSelectedClip(previousSelection);
-        }
-      },
+      run: () => undoActionRef.current(),
     });
   };
 
@@ -3033,21 +3243,7 @@ export default function App() {
     }
     notify(`Clip “${removed.name.trim() || 'Clip'}” deleted.`, 'default', {
       label: 'Undo',
-      run: () => {
-        const current = tracksRef.current;
-        const targetTrack = current.find((item) => item.id === trackId);
-        if (!targetTrack || targetTrack.clips.some((clip) => clip.id === clipId)) return;
-        const restoredClips = [...targetTrack.clips];
-        restoredClips.splice(Math.min(index, restoredClips.length), 0, removed);
-        const restoredTracks = current.map((item) =>
-          item.id === trackId ? { ...item, clips: restoredClips } : item,
-        );
-        tracksRef.current = restoredTracks;
-        setTracks(restoredTracks);
-        const selection = { trackId, clipId };
-        selectedClipRef.current = selection;
-        setSelectedClip(selection);
-      },
+      run: () => undoActionRef.current(),
     });
   };
 
@@ -3480,6 +3676,28 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [view]);
 
+  // Ctrl/Cmd+Z undoes, and Ctrl/Cmd+Shift+Z or Ctrl+Y redoes.
+  useEffect(() => {
+    if (view !== 'studio') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey) return;
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      const isUndo = key === 'z' && !event.shiftKey;
+      const isRedo = (key === 'z' && event.shiftKey) || (key === 'y' && !event.shiftKey);
+      if (!isUndo && !isRedo) return;
+      if (isTextEntryTarget(event.target as HTMLElement | null)) return;
+      if (document.querySelector('.modal-backdrop')) return;
+      if (isRecordingRef.current) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (isUndo) undoAction();
+      else redoAction();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [view, undoAction, redoAction]);
+
   // Ctrl/Cmd+S is the only save shortcut. Nothing saves on a timer.
   useEffect(() => {
     if (view !== 'studio') return;
@@ -3693,6 +3911,28 @@ export default function App() {
 
         <div className="topbar-actions">
           <div className="save-cluster">
+            <div className="history-actions" role="group" aria-label="Edit history">
+              <button
+                type="button"
+                className="history-btn history-icon-btn"
+                onClick={undoAction}
+                disabled={!historyState.canUndo || isRecording}
+                aria-label="Undo"
+                title="Undo (Ctrl+Z)"
+              >
+                <Undo2 size={15} strokeWidth={1.9} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="history-btn history-icon-btn"
+                onClick={redoAction}
+                disabled={!historyState.canRedo || isRecording}
+                aria-label="Redo"
+                title="Redo (Ctrl+Shift+Z)"
+              >
+                <Redo2 size={15} strokeWidth={1.9} aria-hidden="true" />
+              </button>
+            </div>
             <div className={`save-state save-${saveTone}`} role="status" aria-live="polite">
               {saveTone === 'saved' ? (
                 <CloudCheck size={15} strokeWidth={1.9} aria-hidden="true" />
