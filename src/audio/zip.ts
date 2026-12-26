@@ -102,3 +102,73 @@ export function createZip(entries: ZipEntry[]): Blob {
 
   return new Blob([...localParts, ...centralParts, end], { type: 'application/zip' });
 }
+
+async function inflateRaw(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('This browser cannot read compressed ZIP files.');
+  }
+  const stream = new Blob([data])
+    .stream()
+    .pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** Read every file from a ZIP archive. Supports stored and deflate entries. */
+export async function readZip(buffer: ArrayBuffer): Promise<ZipEntry[]> {
+  const view = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length < 22) throw new Error('That file is not a ZIP archive.');
+
+  // The end record sits at the end of the file, after an optional comment.
+  let end = -1;
+  const stop = Math.max(0, bytes.length - 22 - 0xffff);
+  for (let i = bytes.length - 22; i >= stop; i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      end = i;
+      break;
+    }
+  }
+  if (end < 0) throw new Error('That file is not a ZIP archive.');
+
+  const count = view.getUint16(end + 10, true);
+  const centralOffset = view.getUint32(end + 16, true);
+  const decoder = new TextDecoder();
+  const entries: ZipEntry[] = [];
+  let pointer = centralOffset;
+
+  for (let index = 0; index < count; index += 1) {
+    if (pointer + 46 > bytes.length || view.getUint32(pointer, true) !== 0x02014b50) {
+      throw new Error('The ZIP archive is damaged.');
+    }
+    const method = view.getUint16(pointer + 10, true);
+    const compressedSize = view.getUint32(pointer + 20, true);
+    const nameLength = view.getUint16(pointer + 28, true);
+    const extraLength = view.getUint16(pointer + 30, true);
+    const commentLength = view.getUint16(pointer + 32, true);
+    const localOffset = view.getUint32(pointer + 42, true);
+    const name = decoder.decode(bytes.subarray(pointer + 46, pointer + 46 + nameLength));
+    pointer += 46 + nameLength + extraLength + commentLength;
+    if (name.endsWith('/')) continue;
+    if (localOffset + 30 > bytes.length || view.getUint32(localOffset, true) !== 0x04034b50) {
+      throw new Error('The ZIP archive is damaged.');
+    }
+    const localName = view.getUint16(localOffset + 26, true);
+    const localExtra = view.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + localName + localExtra;
+    if (dataStart + compressedSize > bytes.length) {
+      throw new Error('The ZIP archive is damaged.');
+    }
+    const raw = bytes.slice(dataStart, dataStart + compressedSize);
+    let data: Uint8Array<ArrayBuffer>;
+    if (method === 0) {
+      data = raw;
+    } else if (method === 8) {
+      data = await inflateRaw(raw);
+    } else {
+      throw new Error('The ZIP archive uses a compression method this app cannot read.');
+    }
+    entries.push({ name, data });
+  }
+
+  return entries;
+}

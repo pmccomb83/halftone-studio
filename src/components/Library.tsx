@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import {
   ArrowRight,
   LibraryBig,
@@ -7,6 +7,7 @@ import {
   SlidersHorizontal,
   StickyNote,
   Trash2,
+  Upload,
   Waves,
 } from 'lucide-react';
 import { formatDuration, formatRelativeTime } from '../lib/presets';
@@ -20,6 +21,7 @@ type Props = {
   onOpenSong: (id: string) => void;
   onNewSong: () => void;
   onDeleteSong: (id: string) => void;
+  onImportSong: (file: File) => void;
 };
 
 function plural(count: number, word: string): string {
@@ -30,9 +32,19 @@ function isPlainClick(event: MouseEvent): boolean {
   return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
 }
 
-export function Library({ songs, loading, openingId, onOpenSong, onNewSong, onDeleteSong }: Props) {
+export function Library({
+  songs,
+  loading,
+  openingId,
+  onOpenSong,
+  onNewSong,
+  onDeleteSong,
+  onImportSong,
+}: Props) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
   const busy = openingId !== null;
+  const importing = openingId === 'import';
   const newSongDisabled = busy || loading;
 
   // Drop a pending delete prompt when its song leaves the list.
@@ -68,21 +80,50 @@ export function Library({ songs, loading, openingId, onOpenSong, onNewSong, onDe
               device.
             </p>
           </div>
-          <a
-            className="library-new"
-            href={routePath({ name: 'new' })}
-            onClick={(event) => {
-              if (!isPlainClick(event)) return;
-              event.preventDefault();
-              if (newSongDisabled) return;
-              onNewSong();
-            }}
-            aria-disabled={newSongDisabled || undefined}
-            title="Start a new song in the Studio"
-          >
-            <Plus size={17} strokeWidth={2.2} aria-hidden="true" />
-            <span>New song</span>
-          </a>
+          <div className="library-actions">
+            <input
+              ref={importInputRef}
+              type="file"
+              className="sr-only"
+              tabIndex={-1}
+              accept=".zip,application/zip,application/x-zip-compressed"
+              aria-hidden="true"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) onImportSong(file);
+              }}
+            />
+            <button
+              type="button"
+              className="library-new library-new-ghost"
+              onClick={() => importInputRef.current?.click()}
+              disabled={newSongDisabled}
+              title="Import a song ZIP exported from Halftone Studio"
+            >
+              {importing ? (
+                <LoaderCircle size={17} className="spin" aria-hidden="true" />
+              ) : (
+                <Upload size={17} strokeWidth={2.2} aria-hidden="true" />
+              )}
+              <span>{importing ? 'Importing…' : 'Import song'}</span>
+            </button>
+            <a
+              className="library-new"
+              href={routePath({ name: 'new' })}
+              onClick={(event) => {
+                if (!isPlainClick(event)) return;
+                event.preventDefault();
+                if (newSongDisabled) return;
+                onNewSong();
+              }}
+              aria-disabled={newSongDisabled || undefined}
+              title="Start a new song in the Studio"
+            >
+              <Plus size={17} strokeWidth={2.2} aria-hidden="true" />
+              <span>New song</span>
+            </a>
+          </div>
         </section>
 
         {loading ? (

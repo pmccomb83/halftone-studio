@@ -9108,3 +9108,46 @@ a.song-title-link {
   gap: 4px;
   color: var(--gold);
 }
+
+/* --------------------------------------------------------------------------
+   Song import button in the library hero
+   -------------------------------------------------------------------------- */
+
+.library-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+button.library-new {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.library-new-ghost {
+  border-color: var(--line-strong);
+  background: transparent;
+  color: var(--ink);
+  box-shadow: none;
+}
+
+.library-new-ghost svg {
+  color: inherit;
+}
+
+.library-new-ghost:hover:not(:disabled) {
+  background: rgba(247, 239, 228, 0.09);
+  transform: none;
+}
+
+.library-new-ghost:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@media (max-width: 430px) {
+  .library-actions {
+    width: 100%;
+  }
+}
