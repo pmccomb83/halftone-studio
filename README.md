@@ -16,7 +16,7 @@ The app is an installable Progressive Web App (PWA). After the first visit, it w
 - **Insert effects (FX rack)** — Add insert effects to any track or the master bus. Import your own Web Audio plug-ins (`.js` AudioWorklet files). Native VST/VST3 plug-ins cannot run in a browser.
 - **Mastering chain** — Shape the mix with low, mid, and high tone, warmth (saturation), glue (compression), output gain, and a peak ceiling. Use presets (Streaming, Warm tape, Club, Vinyl cut, Clean) or set the controls by hand.
 - **Loudness metering and auto master** — See integrated loudness (LUFS), peak level, and loudness before the master. Choose a target (−14, −11, or −9 LUFS) and let Auto master match it.
-- **Export** — Export the mastered mix as a 16-bit or 24-bit WAV at 44.1 or 48 kHz. Export one track as a WAV, or export all tracks as a ZIP of 24-bit WAV stems.
+- **Export** — Export the mastered mix as a 16-bit or 24-bit WAV at 44.1 or 48 kHz. Export one track as a WAV, or export the whole song as a ZIP: 24-bit WAV stems, a project file with track and clip settings, notes and lyrics, and the saved version history.
 - **Version history** — Each save creates a version. Open History to restore an earlier version.
 - **Install and offline use** — Install the app from a supported browser. Use it without a network connection.
 
@@ -99,7 +99,7 @@ PREVIEW_HOST=my-preview.example.com npm run preview
 7. **Add effects.** Use the FX rack to add insert effects to a track or the master bus. Select **Import plug-in (.js)** to load your own AudioWorklet plug-in.
 8. **Master.** Use the Master panel to pick a preset, turn the knobs, and set a loudness target and ceiling. Select **Auto master** to match the target loudness.
 9. **Save.** Select **Save**, or press `Ctrl+S` (`Cmd+S` on macOS). Each save creates a new version. The app does not save automatically. It warns you if you close the tab with unsaved changes.
-10. **Export.** Select **Export master** for the final WAV. Select **Export song** for a ZIP of all track stems.
+10. **Export.** Select **Export master** for the final WAV. Select **Export song** for a ZIP of all track stems, the project file, notes and lyrics, and the saved version history.
 11. **Install.** In a supported browser, select **Install app** to install it as a standalone app for offline use.
 
 ### Keyboard shortcuts (Studio)
