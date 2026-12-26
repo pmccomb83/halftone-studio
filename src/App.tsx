@@ -96,6 +96,7 @@ import {
   loadLibrary,
   loadPlugins,
   loadSong,
+  loadVersions,
   saveAudio,
   savePlugin,
   saveSettings,
@@ -2783,24 +2784,83 @@ export default function App() {
     }
     setExporting(true);
     try {
-      const base = slugify(title) || 'halftone-session';
+      const encoder = new TextEncoder();
+      const id = songIdRef.current;
+      const draft = makeSongDraft(id ?? '', docStateRef.current);
+      const base = slugify(draft.title) || 'halftone-session';
+      const notesText = draft.notes ?? '';
       const folder = `${base}-tracks`;
       const entries: ZipEntry[] = [];
       const tracksWithClips = tracks.filter((track) => track.clips.length > 0);
+      const stems: { trackId: string; trackName: string; file: string }[] = [];
+
       for (const [index, track] of tracks.entries()) {
         if (track.clips.length === 0) continue;
         const buffer = await renderTrackStem(tracks, track.id, master, 48000);
         const wav = encodeWav(exportBufferChannels(buffer), 48000, 24);
         const trackName = slugify(track.name) || `track-${index + 1}`;
+        const file = `${folder}/${base}-${trackName}.wav`;
         entries.push({
-          name: `${folder}/${base}-${trackName}.wav`,
+          name: file,
           data: new Uint8Array(await wav.arrayBuffer()),
         });
+        stems.push({ trackId: track.id, trackName: track.name, file });
       }
+
+      // Saved versions hold the song document (tracks, notes, master) for each save.
+      const versions = id ? await loadVersions(id) : [];
+      const versionFiles = versions.map((version) => ({
+        revision: version.revision,
+        savedAt: version.savedAt,
+        file: `${folder}/versions/version-${version.revision}.json`,
+      }));
+      for (let index = 0; index < versions.length; index += 1) {
+        const version = versions[index];
+        entries.push({
+          name: versionFiles[index].file,
+          data: new Uint8Array(
+            encoder.encode(
+              JSON.stringify(
+                { revision: version.revision, savedAt: version.savedAt, doc: version.doc },
+                null,
+                2,
+              ),
+            ),
+          ),
+        });
+      }
+
+      if (notesText.trim()) {
+        entries.unshift({
+          name: `${folder}/notes.txt`,
+          data: new Uint8Array(encoder.encode(notesText)),
+        });
+      }
+
+      const project = {
+        app: 'Halftone Studio',
+        formatVersion: 1,
+        exportedAt: new Date().toISOString(),
+        ...draft,
+        id: id ?? null,
+        revision: id ? baselineRef.current.revision : 0,
+        stems,
+        versions: versionFiles,
+      };
+      entries.unshift({
+        name: `${folder}/project.json`,
+        data: new Uint8Array(encoder.encode(JSON.stringify(project, null, 2))),
+      });
+
       downloadBlob(createZip(entries), `${folder}.zip`);
       setExportOpen(false);
+      const extras = ['project'];
+      if (notesText.trim()) extras.push('notes');
+      if (versions.length > 0) {
+        extras.push(versions.length === 1 ? '1 version' : `${versions.length} versions`);
+      }
       notify(
-        `Exported ${tracksWithClips.length === 1 ? '1 track' : `${tracksWithClips.length} tracks`} in ${folder}.zip. Check your downloads.`,
+        `Exported ${tracksWithClips.length === 1 ? '1 track' : `${tracksWithClips.length} tracks`}, ${extras.join(', ')} in ${folder}.zip. Check your downloads.`,
         'success',
       );
     } catch (error) {
@@ -3228,7 +3288,7 @@ export default function App() {
                 ? 'Record or import audio first'
                 : isRecording
                   ? 'Stop recording first'
-                  : 'Export every track as WAV files in one folder'
+                  : 'Export every track as a WAV file, with the project file, notes, and version history'
             }
           >
             {exporting ? (
