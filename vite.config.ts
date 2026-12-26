@@ -4,62 +4,72 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 const previewHost = process.env.PREVIEW_HOST;
 
-export default defineConfig({
-  plugins: [
-    react(),
-    VitePWA({
-      registerType: 'autoUpdate',
-      injectRegister: 'auto',
-      useCredentials: true,
-      includeAssets: ['icon.svg', 'apple-touch-icon.png', 'favicon.ico'],
-      manifest: {
-        name: 'Halftone Studio',
-        short_name: 'Halftone',
-        description:
-          'A warm, focused studio for recording takes and finishing your music with a mastering chain.',
-        theme_color: '#1c1b18',
-        background_color: '#f2eee6',
-        display: 'standalone',
-        orientation: 'any',
-        start_url: '/',
-        scope: '/',
-        categories: ['music', 'productivity'],
-        icons: [
-          {
-            src: '/pwa-192x192.png',
-            sizes: '192x192',
-            type: 'image/png',
-          },
-          {
-            src: '/pwa-512x512.png',
-            sizes: '512x512',
-            type: 'image/png',
-          },
-          {
-            src: '/pwa-maskable-512x512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'maskable',
-          },
-        ],
-      },
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff,woff2,bin}'],
-        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
-        navigateFallback: 'index.html',
-        cleanupOutdatedCaches: true,
-        clientsClaim: true,
-        skipWaiting: true,
-      },
-    }),
-  ],
-  server: {
-    host: '0.0.0.0',
-    port: 3000,
-  },
-  preview: {
-    host: '0.0.0.0',
-    port: 3000,
-    allowedHosts: previewHost ? [previewHost] : [],
-  },
+export default defineConfig(({ mode }) => {
+  // The desktop build runs inside Electron and serves its own files, so it
+  // does not need the service worker or the web app manifest.
+  const desktop = mode === 'desktop';
+
+  return {
+    plugins: [
+      react(),
+      ...(desktop
+        ? []
+        : [
+            VitePWA({
+              registerType: 'autoUpdate',
+              injectRegister: 'auto',
+              useCredentials: true,
+              includeAssets: ['icon.svg', 'apple-touch-icon.png', 'favicon.ico'],
+              manifest: {
+                name: 'Halftone Studio',
+                short_name: 'Halftone',
+                description:
+                  'A warm, focused studio for recording takes and finishing your music with a mastering chain.',
+                theme_color: '#1c1b18',
+                background_color: '#f2eee6',
+                display: 'standalone',
+                orientation: 'any',
+                start_url: '/',
+                scope: '/',
+                categories: ['music', 'productivity'],
+                icons: [
+                  {
+                    src: '/pwa-192x192.png',
+                    sizes: '192x192',
+                    type: 'image/png',
+                  },
+                  {
+                    src: '/pwa-512x512.png',
+                    sizes: '512x512',
+                    type: 'image/png',
+                  },
+                  {
+                    src: '/pwa-maskable-512x512.png',
+                    sizes: '512x512',
+                    type: 'image/png',
+                    purpose: 'maskable',
+                  },
+                ],
+              },
+              workbox: {
+                globPatterns: ['**/*.{js,css,html,svg,png,ico,woff,woff2,bin}'],
+                maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+                navigateFallback: 'index.html',
+                cleanupOutdatedCaches: true,
+                clientsClaim: true,
+                skipWaiting: true,
+              },
+            }),
+          ]),
+    ],
+    server: {
+      host: '0.0.0.0',
+      port: 3000,
+    },
+    preview: {
+      host: '0.0.0.0',
+      port: 3000,
+      allowedHosts: previewHost ? [previewHost] : [],
+    },
+  };
 });
