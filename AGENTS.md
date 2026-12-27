@@ -8,4 +8,5 @@ These rules apply to all work in this repository.
 4. If the task names no issue, ask the user if an issue should be created on GitHub first. Wait for their answer before you create a branch or make a commit.
 5. When you finish your work, commit your changes and push them to the feature branch.
 6. After you push a new feature branch, add a comment on the GitHub issue that references the work. Use a comment like `Implemented on branch <branch> in commit <commit>`.
-7. Before you merge the work into `main`, make sure the merge closes the GitHub issue. Put a closing keyword in the pull request body, for example `Closes #<issue number>`, so GitHub closes the issue when the pull request merges. After the merge, check the issue. If it is still open, close it and add a comment with the merge commit.
+7. Do not merge a feature branch into `main` until the user tells you to merge it.
+8. Before you merge the work into `main`, make sure the merge closes the GitHub issue. Put a closing keyword in the pull request body, for example `Closes #<issue number>`, so GitHub closes the issue when the pull request merges. After the merge, check the issue. If it is still open, close it and add a comment with the merge commit.
