@@ -14,6 +14,26 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.2.0',
+    date: '2026-12-27',
+    title: 'Studio menu',
+    summary:
+      'Undo, redo, notes, history, audio setup, mastering, save, and exports now live in one drop-down menu.',
+    groups: [
+      {
+        title: 'Improvements',
+        items: [
+          'Add a studio drop-down menu at the top right of the header.',
+          'Move undo, redo, notes, history, save, exports, and Close into the menu.',
+          'Add Export master and Export song to the menu.',
+          'Move Audio setup into the menu.',
+          'Add a Mastering item to the menu that opens the mastering chain in a modal.',
+          'Show Audio setup in a modal, with only the input and output cards.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.1.1',
     date: '2026-12-27',
     title: 'GitHub link',

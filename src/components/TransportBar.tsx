@@ -8,7 +8,6 @@ import {
   Play,
   Repeat,
   SkipBack,
-  SlidersHorizontal,
   Square,
   Volume2,
 } from 'lucide-react';
@@ -16,8 +15,6 @@ import type { MetronomeSound, StudioEngine } from '../audio/engine';
 import { DRUM_BPM_MAX, DRUM_BPM_MIN, sanitizeTempo } from '../audio/drums';
 import { formatDuration, formatSigned } from '../lib/presets';
 import { Timecode } from './Timecode';
-
-export type InputStatus = 'off' | 'live' | 'busy' | 'blocked' | 'unavailable';
 
 type TransportBarProps = {
   engine: StudioEngine;
@@ -44,9 +41,6 @@ type TransportBarProps = {
   inputGainEffectiveDb: number;
   monitorOn: boolean;
   inputOpen: boolean;
-  inputStatus: InputStatus;
-  setupOpen: boolean;
-  onToggleSetup: () => void;
   onPlayPause: () => void;
   onResetPlayhead: () => void;
   onStop: () => void;
@@ -98,15 +92,7 @@ function MetronomeIcon({ size = 15 }: { size?: number }) {
   );
 }
 
-const INPUT_STATUS_TEXT: Record<InputStatus, string> = {
-  off: 'Mic off',
-  live: 'Mic live',
-  busy: 'Connecting…',
-  blocked: 'Mic blocked',
-  unavailable: 'No mic',
-};
-
-/** Top console bar: transport, time, recording tools, and the routing drawer toggle. */
+/** Top console bar: transport, time, and recording tools. */
 export function TransportBar({
   engine,
   isPlaying,
@@ -132,9 +118,6 @@ export function TransportBar({
   inputGainEffectiveDb,
   monitorOn,
   inputOpen,
-  inputStatus,
-  setupOpen,
-  onToggleSetup,
   onPlayPause,
   onResetPlayhead,
   onStop,
@@ -593,23 +576,6 @@ export function TransportBar({
           <Headphones size={15} strokeWidth={1.9} aria-hidden="true" />
         </button>
       </div>
-
-      <button
-        type="button"
-        className={`setup-toggle${setupOpen ? ' is-open' : ''}`}
-        onClick={onToggleSetup}
-        aria-expanded={setupOpen}
-        aria-controls="audio-setup"
-        title={setupOpen ? 'Hide the audio setup' : 'Show the input, output, and master chain setup'}
-      >
-        <SlidersHorizontal size={15} strokeWidth={1.9} aria-hidden="true" />
-        <span className="setup-toggle-label">Audio setup</span>
-        <span className={`setup-state is-${inputStatus}`}>
-          <span className="status-dot" aria-hidden="true" />
-          {INPUT_STATUS_TEXT[inputStatus]}
-        </span>
-        <ChevronDown size={14} strokeWidth={2} className="setup-chevron" aria-hidden="true" />
-      </button>
     </div>
   );
 }

@@ -9,7 +9,7 @@ export type DesktopInstaller = {
   fileName: string;
 };
 
-export const DESKTOP_VERSION = '1.1.1';
+export const DESKTOP_VERSION = '1.2.0';
 export const REPO_URL = 'https://github.com/pmccomb83/studio';
 export const RELEASES_URL = `${REPO_URL}/releases`;
 const DOWNLOAD_URL = `${RELEASES_URL}/latest/download`;
