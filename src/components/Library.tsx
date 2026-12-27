@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import {
   ArrowRight,
+  Download,
   LibraryBig,
   LoaderCircle,
   Plus,
@@ -22,6 +23,7 @@ type Props = {
   onNewSong: () => void;
   onDeleteSong: (id: string) => void;
   onImportSong: (file: File) => void;
+  onOpenDownload: () => void;
 };
 
 function plural(count: number, word: string): string {
@@ -40,6 +42,7 @@ export function Library({
   onNewSong,
   onDeleteSong,
   onImportSong,
+  onOpenDownload,
 }: Props) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -66,6 +69,19 @@ export function Library({
           <LibraryBig size={14} strokeWidth={1.9} aria-hidden="true" />
           Library
         </span>
+        <a
+          className="library-link library-download-link"
+          href={routePath({ name: 'download' })}
+          onClick={(event) => {
+            if (!isPlainClick(event)) return;
+            event.preventDefault();
+            onOpenDownload();
+          }}
+          title="Download the desktop app"
+        >
+          <Download size={15} strokeWidth={1.9} aria-hidden="true" />
+          <span>Download desktop app</span>
+        </a>
       </header>
 
       <main className="shell library-page">

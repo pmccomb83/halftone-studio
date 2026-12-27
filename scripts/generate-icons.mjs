@@ -57,32 +57,54 @@ await renderPng(iconSvg, 512, 'pwa-512x512.png');
 await renderPng(maskableSvg, 512, 'pwa-maskable-512x512.png');
 await renderPng(appleSvg, 180, 'apple-touch-icon.png');
 
-// Build a multi-size favicon.ico with PNG-encoded images (16, 32, 48 px).
-const faviconSizes = [16, 32, 48];
-const faviconPngs = await Promise.all(
-  faviconSizes.map(async (size) => ({
+/** Pack PNG images into a multi-size Windows icon. */
+function buildIco(images) {
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(images.length, 4);
+  let offset = 6 + 16 * images.length;
+  const entries = images.map(({ size, data }) => {
+    const entry = Buffer.alloc(16);
+    entry.writeUInt8(size >= 256 ? 0 : size, 0);
+    entry.writeUInt8(size >= 256 ? 0 : size, 1);
+    entry.writeUInt8(0, 2);
+    entry.writeUInt8(0, 3);
+    entry.writeUInt16LE(1, 4);
+    entry.writeUInt16LE(32, 6);
+    entry.writeUInt32LE(data.length, 8);
+    entry.writeUInt32LE(offset, 12);
+    offset += data.length;
+    return entry;
+  });
+  return Buffer.concat([header, ...entries, ...images.map((item) => item.data)]);
+}
+
+async function renderIco(svg, sizes, filename) {
+  const images = await Promise.all(
+    sizes.map(async (size) => ({
+      size,
+      data: await sharp(Buffer.from(svg)).resize(size, size).png().toBuffer(),
+    })),
+  );
+  await writeFile(path.join(publicDir, filename), buildIco(images));
+}
+
+await renderIco(iconSvg, [16, 32, 48], 'favicon.ico');
+
+// Desktop app icons for Electron and electron-builder (see electron-builder.yml).
+const buildDir = path.resolve('build');
+await mkdir(buildDir, { recursive: true });
+await sharp(Buffer.from(iconSvg)).resize(1024, 1024).png().toFile(path.join(buildDir, 'icon.png'));
+const desktopIcoSizes = [16, 24, 32, 48, 64, 128, 256];
+const desktopIcoImages = await Promise.all(
+  desktopIcoSizes.map(async (size) => ({
     size,
     data: await sharp(Buffer.from(iconSvg)).resize(size, size).png().toBuffer(),
   })),
 );
-const header = Buffer.alloc(6);
-header.writeUInt16LE(0, 0);
-header.writeUInt16LE(1, 2);
-header.writeUInt16LE(faviconPngs.length, 4);
-let offset = 6 + 16 * faviconPngs.length;
-const entries = faviconPngs.map(({ size, data }) => {
-  const entry = Buffer.alloc(16);
-  entry.writeUInt8(size >= 256 ? 0 : size, 0);
-  entry.writeUInt8(size >= 256 ? 0 : size, 1);
-  entry.writeUInt8(0, 2);
-  entry.writeUInt8(0, 3);
-  entry.writeUInt16LE(1, 4);
-  entry.writeUInt16LE(32, 6);
-  entry.writeUInt32LE(data.length, 8);
-  entry.writeUInt32LE(offset, 12);
-  offset += data.length;
-  return entry;
-});
-await writeFile(path.join(publicDir, 'favicon.ico'), Buffer.concat([header, ...entries, ...faviconPngs.map((item) => item.data)]));
+await writeFile(path.join(buildDir, 'icon.ico'), buildIco(desktopIcoImages));
 
-console.log('Icons written to public/: icon.svg, pwa-192, pwa-512, maskable, apple-touch, favicon.ico');
+console.log(
+  'Icons written to public/ and build/: icon.svg, pwa-192, pwa-512, maskable, apple-touch, favicon.ico, desktop icon.png and icon.ico',
+);

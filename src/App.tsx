@@ -49,6 +49,7 @@ import { downloadBlob, encodeWav } from './audio/wav';
 import { createZip, readZip, type ZipEntry } from './audio/zip';
 import { Arrangement, type SelectedClip } from './components/Arrangement';
 import { DeviceSelect } from './components/DeviceSelect';
+import { DownloadPage } from './components/DownloadPage';
 import { DrumEditor } from './components/DrumEditor';
 import { ExportModal } from './components/ExportModal';
 import { FxRack } from './components/FxRack';
@@ -1038,7 +1039,7 @@ export default function App() {
   const engine = engineRef.current;
 
   const [hydrated, setHydrated] = useState(false);
-  const [view, setView] = useState<'library' | 'studio'>('library');
+  const [view, setView] = useState<'library' | 'studio' | 'download'>('library');
   const [songId, setSongId] = useState<string | null>(null);
   const [library, setLibrary] = useState<LibrarySong[]>([]);
   const [openingSongId, setOpeningSongId] = useState<string | null>(null);
@@ -1755,7 +1756,7 @@ export default function App() {
           }
         }
         if (!loadedSong) missingRouteSong = true;
-      } else if (initialRoute?.name === 'new') {
+      } else if (initialRoute?.name === 'new' || initialRoute?.name === 'download') {
         loadedSong = null;
       } else if (!migratedLegacy && settings) {
         const activeId = typeof settings.activeSongId === 'string' ? settings.activeSongId : null;
@@ -1797,6 +1798,9 @@ export default function App() {
       } else if (initialRoute?.name === 'new') {
         applyBlankDraft(nextSongName(songs));
         setView('studio');
+      } else if (initialRoute?.name === 'download') {
+        applyBlankDraft('Untitled session');
+        setView('download');
       } else if (loadedSong) {
         applyLoadedSong(loadedSong.id, loadedSong.doc, loadedSong.audio);
         setView(initialRoute?.name === 'song' ? 'studio' : 'library');
@@ -2442,6 +2446,8 @@ export default function App() {
     const id = songIdRef.current;
     if (viewRef.current === 'studio') {
       replaceRoute(id ? { name: 'song', songId: id } : { name: 'new' });
+    } else if (viewRef.current === 'download') {
+      replaceRoute({ name: 'download' });
     } else {
       replaceRoute({ name: 'library' });
     }
@@ -2550,6 +2556,46 @@ export default function App() {
       setView('library');
     } catch (error) {
       notify(errorText(error, 'Could not open the song library.'), 'error');
+      if (fromHistory) restoreCurrentRoute();
+    } finally {
+      busySwitchRef.current = false;
+    }
+  };
+
+  const handleGoDownload = async (fromHistory = false) => {
+    if (busySwitchRef.current || savingRef.current) {
+      if (fromHistory) restoreCurrentRoute();
+      return;
+    }
+    busySwitchRef.current = true;
+    try {
+      if (isRecordingRef.current) {
+        setTransportBusy(true);
+        const done = await finishRecording();
+        setTransportBusy(false);
+        if (done) notify(describeAddedClip(done), 'success');
+      }
+      if (!(await confirmLeave())) {
+        if (fromHistory) restoreCurrentRoute();
+        return;
+      }
+      if (isDirtyNow()) {
+        await discardUnsavedChanges();
+      }
+      if (engine.isPlaying()) {
+        engine.stopPlayback();
+        setIsPlaying(false);
+        setPosition(0);
+      }
+      setExportOpen(false);
+      selectedClipRef.current = null;
+      setSelectedClip(null);
+      setDrumEditor(null);
+      if (fromHistory) replaceRoute({ name: 'download' });
+      else pushRoute({ name: 'download' });
+      setView('download');
+    } catch (error) {
+      notify(errorText(error, 'Could not open the download page.'), 'error');
       if (fromHistory) restoreCurrentRoute();
     } finally {
       busySwitchRef.current = false;
@@ -3732,11 +3778,12 @@ export default function App() {
       }
       if (route.name === 'library') void handleGoLibrary(true);
       else if (route.name === 'new') void handleNewSong(true);
+      else if (route.name === 'download') void handleGoDownload(true);
       else void handleOpenSong(route.songId, true);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [hydrated, handleGoLibrary, handleNewSong, handleOpenSong, restoreCurrentRoute]);
+  }, [hydrated, handleGoLibrary, handleGoDownload, handleNewSong, handleOpenSong, restoreCurrentRoute]);
 
   const loudnessDelta = metrics.lufs !== null ? metrics.lufs - target : null;
   const targetStatus = metrics.analyzing
@@ -3833,6 +3880,15 @@ export default function App() {
           }}
           onImportSong={(file) => {
             void handleImportSong(file);
+          }}
+          onOpenDownload={() => {
+            void handleGoDownload();
+          }}
+        />
+      ) : view === 'download' ? (
+        <DownloadPage
+          onBackToLibrary={() => {
+            void handleGoLibrary();
           }}
         />
       ) : (
