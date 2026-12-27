@@ -1,8 +1,14 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const previewHost = process.env.PREVIEW_HOST;
+const packageVersion = (
+  JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
+    version: string;
+  }
+).version;
 
 export default defineConfig(({ mode }) => {
   // The desktop build runs inside Electron and serves its own files, so it
@@ -10,6 +16,9 @@ export default defineConfig(({ mode }) => {
   const desktop = mode === 'desktop';
 
   return {
+    define: {
+      __APP_VERSION__: JSON.stringify(packageVersion),
+    },
     plugins: [
       react(),
       ...(desktop
