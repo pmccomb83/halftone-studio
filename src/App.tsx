@@ -15,7 +15,6 @@ import {
   Redo2,
   RefreshCw,
   Save,
-  Smartphone,
   Sparkles,
   StickyNote,
   TriangleAlert,
@@ -60,6 +59,7 @@ import { SaveCommentDialog } from './components/SaveCommentDialog';
 import { TransportBar, type InputStatus } from './components/TransportBar';
 import { VersionHistory } from './components/VersionHistory';
 import { Meter } from './components/Meter';
+import { isMobileDevice } from './lib/device';
 import { mapDevices } from './lib/devices';
 import { parseRoute, pushRoute, replaceRoute, routePath } from './lib/router';
 import {
@@ -1101,6 +1101,7 @@ export default function App() {
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isMobile] = useState(isMobileDevice);
   const [offlineReady, setOfflineReady] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
   const [baseline, setBaseline] = useState<{ sig: string; revision: number }>({
@@ -3884,6 +3885,10 @@ export default function App() {
           onOpenDownload={() => {
             void handleGoDownload();
           }}
+          canInstall={isMobile && installPrompt !== null}
+          onInstall={() => {
+            void handleInstall();
+          }}
         />
       ) : view === 'download' ? (
         <DownloadPage
@@ -4057,13 +4062,6 @@ export default function App() {
               <WifiOff size={13} strokeWidth={1.9} aria-hidden="true" />
               Offline ready
             </span>
-          ) : null}
-
-          {installPrompt ? (
-            <button type="button" className="install-btn" onClick={handleInstall} aria-label="Install app" title="Install app">
-              <Smartphone size={16} strokeWidth={1.8} aria-hidden="true" />
-              <span className="install-label">Install app</span>
-            </button>
           ) : null}
 
           <button
