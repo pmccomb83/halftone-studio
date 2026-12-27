@@ -9250,6 +9250,16 @@ button.library-new {
   color: var(--orange-bright);
 }
 
+.library-github-link {
+  justify-content: center;
+  width: 34px;
+  padding: 0;
+}
+
+.library-github-link svg {
+  color: var(--orange-bright);
+}
+
 .download-page {
   padding-bottom: 8px;
 }
@@ -9690,6 +9700,12 @@ button.library-new {
   .library-changelog-link {
     width: 100%;
     justify-content: center;
+  }
+
+  .library-github-link {
+    position: absolute;
+    top: 16px;
+    right: 16px;
   }
 
   .download-pick-actions {

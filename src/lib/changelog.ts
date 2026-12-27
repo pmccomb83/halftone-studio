@@ -14,6 +14,18 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.1.1',
+    date: '2026-12-27',
+    title: 'GitHub link',
+    summary: 'A link to the source code on the Library page.',
+    groups: [
+      {
+        title: 'Improvements',
+        items: ['Add a GitHub link to the source repository on the Library page.'],
+      },
+    ],
+  },
+  {
     version: '1.1.0',
     date: '2026-12-27',
     title: 'Changelog page',
