@@ -192,6 +192,11 @@ button:disabled {
   padding-bottom: 14px;
 }
 
+/* Keep the header above the Studio body so its menus show over the transport bar. */
+.topbar.shell {
+  z-index: 40;
+}
+
 .brand {
   display: flex;
   align-items: center;
