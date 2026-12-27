@@ -107,7 +107,7 @@ npm run desktop:dist
 
 `desktop:dist` writes the output to `release/`. Run it on each operating system you want to ship to: it makes an NSIS installer for Windows, a DMG and ZIP for macOS, and an AppImage for Linux. The macOS build includes the microphone usage description for the system permission prompt. The builds are not code-signed, so Windows and macOS may warn you the first time you open them.
 
-A DMG can only be made on macOS. The `Build desktop installers` GitHub Actions workflow builds installers for Windows (`.exe`), macOS (Intel and Apple silicon `.dmg`), and Linux (`.AppImage`). It uploads them as workflow artifacts. When you push a tag that starts with `v` (for example `v1.0.0`), the workflow also attaches the installers to a GitHub release.
+A DMG can only be made on macOS. The `Build desktop installers` GitHub Actions workflow builds installers for Windows (`.exe`), macOS (Intel and Apple silicon `.dmg`), and Linux (`.AppImage`). It uploads them as workflow artifacts. The workflow runs on every push to `main` (including merged branches), on pull requests that change the desktop files, and from the Actions tab. When you push a tag that starts with `v` (for example `v1.0.0`), the workflow also attaches the installers to a GitHub release.
 
 The web app has a download page at `/download`. It detects the visitor's operating system and links to the installers in the latest GitHub release. Open it from the **Download desktop app** link on the Library page.
 
