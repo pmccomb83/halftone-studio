@@ -47,6 +47,7 @@ import { transposeAudio } from './audio/transpose';
 import { downloadBlob, encodeWav } from './audio/wav';
 import { createZip, readZip, type ZipEntry } from './audio/zip';
 import { Arrangement, type SelectedClip } from './components/Arrangement';
+import { ChangelogPage } from './components/ChangelogPage';
 import { DeviceSelect } from './components/DeviceSelect';
 import { DownloadPage } from './components/DownloadPage';
 import { DrumEditor } from './components/DrumEditor';
@@ -1039,7 +1040,7 @@ export default function App() {
   const engine = engineRef.current;
 
   const [hydrated, setHydrated] = useState(false);
-  const [view, setView] = useState<'library' | 'studio' | 'download'>('library');
+  const [view, setView] = useState<'library' | 'studio' | 'download' | 'changelog'>('library');
   const [songId, setSongId] = useState<string | null>(null);
   const [library, setLibrary] = useState<LibrarySong[]>([]);
   const [openingSongId, setOpeningSongId] = useState<string | null>(null);
@@ -1757,7 +1758,11 @@ export default function App() {
           }
         }
         if (!loadedSong) missingRouteSong = true;
-      } else if (initialRoute?.name === 'new' || initialRoute?.name === 'download') {
+      } else if (
+        initialRoute?.name === 'new' ||
+        initialRoute?.name === 'download' ||
+        initialRoute?.name === 'changelog'
+      ) {
         loadedSong = null;
       } else if (!migratedLegacy && settings) {
         const activeId = typeof settings.activeSongId === 'string' ? settings.activeSongId : null;
@@ -1802,6 +1807,9 @@ export default function App() {
       } else if (initialRoute?.name === 'download') {
         applyBlankDraft('Untitled session');
         setView('download');
+      } else if (initialRoute?.name === 'changelog') {
+        applyBlankDraft('Untitled session');
+        setView('changelog');
       } else if (loadedSong) {
         applyLoadedSong(loadedSong.id, loadedSong.doc, loadedSong.audio);
         setView(initialRoute?.name === 'song' ? 'studio' : 'library');
@@ -2449,6 +2457,8 @@ export default function App() {
       replaceRoute(id ? { name: 'song', songId: id } : { name: 'new' });
     } else if (viewRef.current === 'download') {
       replaceRoute({ name: 'download' });
+    } else if (viewRef.current === 'changelog') {
+      replaceRoute({ name: 'changelog' });
     } else {
       replaceRoute({ name: 'library' });
     }
@@ -2597,6 +2607,46 @@ export default function App() {
       setView('download');
     } catch (error) {
       notify(errorText(error, 'Could not open the download page.'), 'error');
+      if (fromHistory) restoreCurrentRoute();
+    } finally {
+      busySwitchRef.current = false;
+    }
+  };
+
+  const handleGoChangelog = async (fromHistory = false) => {
+    if (busySwitchRef.current || savingRef.current) {
+      if (fromHistory) restoreCurrentRoute();
+      return;
+    }
+    busySwitchRef.current = true;
+    try {
+      if (isRecordingRef.current) {
+        setTransportBusy(true);
+        const done = await finishRecording();
+        setTransportBusy(false);
+        if (done) notify(describeAddedClip(done), 'success');
+      }
+      if (!(await confirmLeave())) {
+        if (fromHistory) restoreCurrentRoute();
+        return;
+      }
+      if (isDirtyNow()) {
+        await discardUnsavedChanges();
+      }
+      if (engine.isPlaying()) {
+        engine.stopPlayback();
+        setIsPlaying(false);
+        setPosition(0);
+      }
+      setExportOpen(false);
+      selectedClipRef.current = null;
+      setSelectedClip(null);
+      setDrumEditor(null);
+      if (fromHistory) replaceRoute({ name: 'changelog' });
+      else pushRoute({ name: 'changelog' });
+      setView('changelog');
+    } catch (error) {
+      notify(errorText(error, 'Could not open the changelog.'), 'error');
       if (fromHistory) restoreCurrentRoute();
     } finally {
       busySwitchRef.current = false;
@@ -3780,11 +3830,20 @@ export default function App() {
       if (route.name === 'library') void handleGoLibrary(true);
       else if (route.name === 'new') void handleNewSong(true);
       else if (route.name === 'download') void handleGoDownload(true);
+      else if (route.name === 'changelog') void handleGoChangelog(true);
       else void handleOpenSong(route.songId, true);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [hydrated, handleGoLibrary, handleGoDownload, handleNewSong, handleOpenSong, restoreCurrentRoute]);
+  }, [
+    hydrated,
+    handleGoLibrary,
+    handleGoDownload,
+    handleGoChangelog,
+    handleNewSong,
+    handleOpenSong,
+    restoreCurrentRoute,
+  ]);
 
   const loudnessDelta = metrics.lufs !== null ? metrics.lufs - target : null;
   const targetStatus = metrics.analyzing
@@ -3885,6 +3944,9 @@ export default function App() {
           onOpenDownload={() => {
             void handleGoDownload();
           }}
+          onOpenChangelog={() => {
+            void handleGoChangelog();
+          }}
           canInstall={isMobile && installPrompt !== null}
           onInstall={() => {
             void handleInstall();
@@ -3892,6 +3954,12 @@ export default function App() {
         />
       ) : view === 'download' ? (
         <DownloadPage
+          onBackToLibrary={() => {
+            void handleGoLibrary();
+          }}
+        />
+      ) : view === 'changelog' ? (
+        <ChangelogPage
           onBackToLibrary={() => {
             void handleGoLibrary();
           }}

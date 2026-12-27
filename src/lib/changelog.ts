@@ -1,0 +1,76 @@
+export type ChangelogGroup = {
+  title: string;
+  items: string[];
+};
+
+export type ChangelogEntry = {
+  version: string;
+  date: string;
+  title: string;
+  summary: string;
+  groups: ChangelogGroup[];
+};
+
+/** Release notes, newest first. Backfilled from the project history. */
+export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '1.1.0',
+    date: '2026-12-27',
+    title: 'Changelog page',
+    summary: 'Release notes in the app, plus small Library page updates.',
+    groups: [
+      {
+        title: 'Features',
+        items: [
+          'Add a changelog page at /changelog with a link from the Library page.',
+          'Show the app version number in the footer of each page.',
+        ],
+      },
+      {
+        title: 'Improvements',
+        items: [
+          'Show the Install app button on the Library page on mobile.',
+          'Always show the Install app label, including on narrow screens.',
+          'Place the Install app button directly above the Download desktop app link.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '1.0.0',
+    date: '2026-12-27',
+    title: 'Initial release',
+    summary: 'The first full release of Halftone Studio for the web, Windows, macOS, and Linux.',
+    groups: [
+      {
+        title: 'Studio',
+        items: [
+          'Song library to create, open, import, and delete songs stored on your device.',
+          'Multitrack recording with input and output device choice, monitoring, and auto input gain.',
+          'Metronome with tap tempo, volume, sound choice, count-in, and a saved on/off state per song.',
+          'Timeline arrangement to move, trim, split, duplicate, and delete clips, move clips across tracks, and reorder tracks.',
+          'Track volume, pan, mute, and solo, plus undo and redo with keyboard shortcuts.',
+          'Audio import for WAV, MP3, M4A, OGG, and FLAC files.',
+          'Notes and lyrics that save with each song and its versions.',
+          'Song key transpose and tempo control that keeps drum clips on the beat.',
+          'Drum machine with 12 sample kits, step grid, patterns, bars, time signatures, fills, and humanize.',
+          'FX rack with insert effects for tracks and the master bus, plus custom AudioWorklet plug-in import.',
+          'Mastering chain with tone, warmth, glue, output gain, peak ceiling, and five presets.',
+          'Loudness meters for integrated LUFS and peak level, with Auto master targets.',
+        ],
+      },
+      {
+        title: 'Saving, export, and apps',
+        items: [
+          '16-bit and 24-bit WAV export at 44.1 or 48 kHz for the full mix or a single track.',
+          'Song ZIP export with stems, project file, notes and lyrics, and version history.',
+          'Song ZIP import that restores tracks, clips, notes, master settings, and versions.',
+          'Manual save with an optional comment and a version history you can restore from.',
+          'Installable PWA with offline use and a desktop app for Windows, macOS, and Linux.',
+          'Download page at /download that detects your operating system and links to GitHub Releases.',
+          'Open source under the MIT License.',
+        ],
+      },
+    ],
+  },
+];

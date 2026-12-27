@@ -18,6 +18,7 @@ The app is an installable Progressive Web App (PWA). After the first visit, it w
 - **Loudness metering and auto master** — See integrated loudness (LUFS), peak level, and loudness before the master. Choose a target (−14, −11, or −9 LUFS) and let Auto master match it.
 - **Export** — Export the mastered mix as a 16-bit or 24-bit WAV at 44.1 or 48 kHz. Export one track as a WAV, or export the whole song as a ZIP: 24-bit WAV stems, a project file with track and clip settings, notes and lyrics, and the saved version history.
 - **Version history** — Each save creates a version. Add an optional comment when you save. Open History to see each version with its comment and restore an earlier version.
+- **Changelog** — See what changed in each version on the `/changelog` page. Open it from the **Changelog** link on the Library page.
 - **Install and offline use** — Install the app from a supported browser, or use the desktop app for Windows, macOS, and Linux. Download desktop installers from the `/download` page, which picks the build for your operating system. Use it without a network connection.
 
 ## Tech stack
@@ -130,7 +131,7 @@ The installers are attached to [GitHub Releases](https://github.com/pmccomb83/st
 
 ## How to use the app
 
-1. **Start a song.** On the Library page, select **New song**. To edit a saved song, open it from the library list. Select **Import song** to add a song from a ZIP exported with **Export song**. The import brings back the tracks, clips, notes and lyrics, master settings, and saved version history. The audio comes from the exported track stems. Each page has its own URL: the library is `/`, a new song is `/new`, each saved song is `/songs/<song-id>`, and the desktop download page is `/download`. The browser Back and Forward buttons move between pages.
+1. **Start a song.** On the Library page, select **New song**. To edit a saved song, open it from the library list. Select **Import song** to add a song from a ZIP exported with **Export song**. The import brings back the tracks, clips, notes and lyrics, master settings, and saved version history. The audio comes from the exported track stems. Each page has its own URL: the library is `/`, a new song is `/new`, each saved song is `/songs/<song-id>`, the desktop download page is `/download`, and the changelog is `/changelog`. The browser Back and Forward buttons move between pages.
 2. **Set up audio.** In the Studio, open the input and output setup. Choose your microphone and select **Enable input**. The browser asks for microphone permission the first time. Choose your output device if you want a specific speaker or headphones.
 3. **Record a take.** Arm a track, then select Record on the transport bar. Select Stop to finish the take. The take is added to the armed track.
 4. **Import audio.** Select the import button on a track to add an audio file.
