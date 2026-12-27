@@ -28,7 +28,7 @@ export const CHANGELOG: ChangelogEntry[] = [
           'Add Export master and Export song to the menu.',
           'Move Audio setup into the menu.',
           'Add a Mastering item to the menu that opens the mastering chain in a modal.',
-          'Show Audio setup in a modal.',
+          'Show Audio setup in a modal, with only the input and output cards.',
         ],
       },
     ],

@@ -3925,7 +3925,6 @@ export default function App() {
     (!dirty && songId !== null);
 
   const masterOnTarget = loudnessDelta !== null && Math.abs(loudnessDelta) <= 0.4 && !master.bypass;
-  const flowMoving = !master.bypass && (isPlaying || isRecording || monitorOn);
 
   const closeStudioMenu = useCallback(() => {
     setStudioMenuOpen(false);
@@ -4444,29 +4443,6 @@ export default function App() {
               )}
             </div>
           </article>
-
-          <button
-            type="button"
-            className={`flow-node${master.bypass ? ' is-bypassed' : ''}${flowMoving ? ' is-moving' : ''}`}
-            onClick={toggleBypass}
-            aria-pressed={!master.bypass}
-            aria-label={`Master chain ${master.bypass ? 'bypassed' : 'engaged'}. Click to ${master.bypass ? 'engage' : 'bypass'}.`}
-            title={`${master.bypass ? 'Master chain bypassed' : 'Master chain engaged'} — click to toggle`}
-          >
-            <span className="flow-icon" aria-hidden="true">
-              <AudioLines size={19} strokeWidth={1.9} />
-            </span>
-            <span className="flow-copy">
-              <span className="eyebrow on-dark">Master chain</span>
-              <strong>{master.bypass ? 'Bypassed' : 'Engaged'}</strong>
-            </span>
-            <span className="flow-meter" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-              <i />
-            </span>
-          </button>
 
           <article className="io-card">
             <div className="io-head">

@@ -554,7 +554,7 @@ button:disabled {
 
 .io-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 168px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
   align-items: stretch;
   margin-top: 4px;
@@ -878,149 +878,6 @@ button:disabled {
   letter-spacing: 0.01em;
   text-align: right;
   white-space: nowrap;
-}
-
-.flow-node {
-  position: relative;
-  isolation: isolate;
-  align-self: center;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  min-height: 70px;
-  padding: 11px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 20px;
-  background: linear-gradient(155deg, #282620 0%, #181714 100%);
-  color: var(--cream);
-  text-align: left;
-  box-shadow:
-    0 16px 30px -22px rgba(20, 16, 10, 0.9),
-    0 1px 0 rgba(255, 255, 255, 0.12) inset;
-  transition:
-    transform 0.15s,
-    box-shadow 0.15s;
-}
-
-.flow-node::before,
-.flow-node::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  z-index: -1;
-  width: 17px;
-  border-top: 1px dashed rgba(28, 27, 24, 0.28);
-}
-
-.flow-node::before {
-  right: 100%;
-}
-
-.flow-node::after {
-  left: 100%;
-}
-
-.flow-node:hover {
-  transform: translateY(-1px);
-}
-
-.flow-icon {
-  display: grid;
-  place-items: center;
-  flex: 0 0 34px;
-  width: 34px;
-  height: 34px;
-  border: 1px solid rgba(242, 92, 51, 0.18);
-  border-radius: 11px;
-  background: rgba(242, 92, 51, 0.16);
-  color: #ff8b60;
-  transition:
-    background 0.15s,
-    color 0.15s;
-}
-
-.flow-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.flow-copy .eyebrow {
-  font-size: 8px;
-  letter-spacing: 0.11em;
-  white-space: nowrap;
-}
-
-.flow-copy strong {
-  color: var(--cream);
-  font-family: var(--font-serif);
-  font-size: 16.5px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-  line-height: 1;
-}
-
-.flow-meter {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 17px;
-  margin-left: auto;
-}
-
-.flow-meter i {
-  display: block;
-  width: 3px;
-  height: 42%;
-  border-radius: 99px;
-  background: #f25c33;
-  opacity: 0.8;
-  transform-origin: bottom;
-}
-
-.flow-meter i:nth-child(2) {
-  height: 80%;
-}
-
-.flow-meter i:nth-child(3) {
-  height: 56%;
-}
-
-.flow-meter i:nth-child(4) {
-  height: 94%;
-}
-
-.flow-node.is-moving .flow-meter i {
-  animation: eqBar 0.9s ease-in-out infinite;
-}
-
-.flow-node.is-moving .flow-meter i:nth-child(2) {
-  animation-delay: -0.25s;
-}
-
-.flow-node.is-moving .flow-meter i:nth-child(3) {
-  animation-delay: -0.5s;
-}
-
-.flow-node.is-moving .flow-meter i:nth-child(4) {
-  animation-delay: -0.1s;
-}
-
-.flow-node.is-bypassed .flow-icon {
-  border-color: rgba(247, 239, 228, 0.08);
-  background: rgba(247, 239, 228, 0.08);
-  color: rgba(247, 239, 228, 0.5);
-}
-
-.flow-node.is-bypassed .flow-meter i {
-  height: 18%;
-  background: rgba(247, 239, 228, 0.32);
-}
-
-.flow-node.is-bypassed .flow-copy strong {
-  color: #ff8b60;
 }
 
 /* --------------------------------------------------------------------------
@@ -5118,16 +4975,6 @@ input[type='range'] {
   }
 }
 
-@keyframes eqBar {
-  0%,
-  100% {
-    transform: scaleY(0.45);
-  }
-  50% {
-    transform: scaleY(1);
-  }
-}
-
 @keyframes fadeIn {
   from {
     opacity: 0;
@@ -5234,29 +5081,6 @@ input[type='range'] {
     gap: 12px;
   }
 
-  .flow-node {
-    grid-column: 1 / -1;
-    justify-content: center;
-    min-height: 46px;
-    padding: 9px 16px;
-    border-radius: 16px;
-  }
-
-  .flow-node::before,
-  .flow-node::after {
-    display: none;
-  }
-
-  .flow-copy {
-    flex-direction: row;
-    align-items: baseline;
-    gap: 8px;
-  }
-
-  .flow-meter {
-    margin-left: 4px;
-  }
-
   .readout-top {
     align-items: flex-end;
   }
@@ -5345,24 +5169,6 @@ input[type='range'] {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     margin-top: 0;
-  }
-
-  .flow-node {
-    grid-column: auto;
-    order: 0;
-    justify-content: flex-start;
-    min-height: 48px;
-    padding: 9px 13px;
-  }
-
-  .flow-copy {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-  }
-
-  .flow-meter {
-    margin-left: auto;
   }
 
   .io-card {
@@ -6284,24 +6090,6 @@ body {
 
 .meter-value {
   color: var(--muted);
-}
-
-.flow-node {
-  min-height: 62px;
-  border-color: var(--line);
-  border-radius: 8px;
-  background: linear-gradient(180deg, #24282f, #1c1f24);
-  box-shadow: none;
-}
-
-.flow-node:hover {
-  border-color: var(--line-strong);
-  transform: none;
-}
-
-.flow-node::before,
-.flow-node::after {
-  border-top-color: rgba(255, 255, 255, 0.16);
 }
 
 /* Arrangement and timeline */
