@@ -74,31 +74,33 @@ export function Library({
           <LibraryBig size={14} strokeWidth={1.9} aria-hidden="true" />
           Library
         </span>
-        {canInstall ? (
-          <button
-            type="button"
-            className="install-btn"
-            onClick={onInstall}
-            aria-label="Install app"
-            title="Install app"
+        <div className="library-header-actions">
+          {canInstall ? (
+            <button
+              type="button"
+              className="install-btn"
+              onClick={onInstall}
+              aria-label="Install app"
+              title="Install app"
+            >
+              <Smartphone size={16} strokeWidth={1.8} aria-hidden="true" />
+              <span className="install-label">Install app</span>
+            </button>
+          ) : null}
+          <a
+            className="library-link library-download-link"
+            href={routePath({ name: 'download' })}
+            onClick={(event) => {
+              if (!isPlainClick(event)) return;
+              event.preventDefault();
+              onOpenDownload();
+            }}
+            title="Download the desktop app"
           >
-            <Smartphone size={16} strokeWidth={1.8} aria-hidden="true" />
-            <span className="install-label">Install app</span>
-          </button>
-        ) : null}
-        <a
-          className="library-link library-download-link"
-          href={routePath({ name: 'download' })}
-          onClick={(event) => {
-            if (!isPlainClick(event)) return;
-            event.preventDefault();
-            onOpenDownload();
-          }}
-          title="Download the desktop app"
-        >
-          <Download size={15} strokeWidth={1.9} aria-hidden="true" />
-          <span>Download desktop app</span>
-        </a>
+            <Download size={15} strokeWidth={1.9} aria-hidden="true" />
+            <span>Download desktop app</span>
+          </a>
+        </div>
       </header>
 
       <main className="shell library-page">
