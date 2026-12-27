@@ -22,8 +22,8 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         title: 'Improvements',
         items: [
-          'Add a studio drop-down menu to the left of the song title.',
-          'Move undo, redo, notes, history, save, and exports into the menu.',
+          'Add a studio drop-down menu at the top right of the header.',
+          'Move undo, redo, notes, history, save, exports, and Close into the menu.',
           'Group Export master and Export song in a nested Exports submenu.',
         ],
       },

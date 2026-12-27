@@ -278,20 +278,6 @@ button:disabled {
   box-shadow: 0 0 0 3px rgba(242, 92, 51, 0.12);
 }
 
-.project-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.project-head .project-title {
-  flex: 1 1 auto;
-  width: auto;
-  min-width: 0;
-  margin-left: 0;
-}
-
 .studio-menu {
   position: relative;
   flex: 0 0 auto;
@@ -320,7 +306,7 @@ button:disabled {
 .studio-menu-panel {
   position: absolute;
   top: calc(100% + 8px);
-  left: 0;
+  right: 0;
   z-index: 1000;
   display: flex;
   flex-direction: column;
@@ -414,7 +400,8 @@ button:disabled {
 .studio-menu-submenu {
   position: absolute;
   top: -6px;
-  left: calc(100% + 6px);
+  right: calc(100% + 6px);
+  left: auto;
   z-index: 2;
   display: flex;
   flex-direction: column;
