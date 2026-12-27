@@ -17,6 +17,8 @@ mac:
     - zip
   category: public.app-category.music
   icon: build/icon.png
+  # Ad-hoc sign the app. Apple silicon will not open an unsigned app.
+  identity: "-"
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist

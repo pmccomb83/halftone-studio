@@ -42,7 +42,8 @@ jobs:
             args: --linux --x64
             artifact: halftone-studio-linux
     env:
-      # Builds are not code-signed yet.
+      # Do not use a discovered signing certificate. macOS builds are ad-hoc signed
+      # (see electron-builder.yml).
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v4
@@ -52,6 +53,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run desktop:dist -- ${{ matrix.args }} --publish never
+      - name: Verify macOS code signatures
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict --verbose=2 "release/mac/Halftone Studio.app"
+          codesign --verify --deep --strict --verbose=2 "release/mac-arm64/Halftone Studio.app"
+          codesign -dv --verbose=2 "release/mac-arm64/Halftone Studio.app" 2>&1
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
