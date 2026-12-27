@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AudioLines,
   Check,
@@ -1115,6 +1116,7 @@ export default function App() {
   const [saveCommentOpen, setSaveCommentOpen] = useState(false);
   const [saveComment, setSaveComment] = useState('');
   const [notesOpen, setNotesOpen] = useState(false);
+  const [masteringOpen, setMasteringOpen] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [leavePrompt, setLeavePrompt] = useState(false);
 
@@ -1134,6 +1136,7 @@ export default function App() {
   const pluginInputRef = useRef<HTMLInputElement>(null);
   const studioMenuRef = useRef<HTMLDivElement>(null);
   const studioMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const masteringDialogRef = useRef<HTMLDivElement>(null);
   const keyboardActionsRef = useRef<{
     togglePlay: () => void;
     deleteSelected: () => void;
@@ -3928,6 +3931,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!masteringOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMasteringOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    masteringDialogRef.current?.focus();
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [masteringOpen]);
+
+  useEffect(() => {
     if (!studioMenuOpen) return;
     const onPointerDown = (event: PointerEvent) => {
       if (!studioMenuRef.current?.contains(event.target as Node)) closeStudioMenu();
@@ -4168,6 +4186,20 @@ export default function App() {
                     <span className="status-dot" aria-hidden="true" />
                     {inputStatusLabel}
                   </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="studio-menu-item"
+                  onClick={() => {
+                    closeStudioMenu();
+                    setMasteringOpen(true);
+                  }}
+                  title="Open the mastering controls"
+                >
+                  <AudioLines size={14} strokeWidth={1.9} aria-hidden="true" />
+                  <span className="studio-menu-label">Mastering</span>
+                  <span className="studio-menu-shortcut">{master.bypass ? 'Bypassed' : 'On'}</span>
                 </button>
                 <div className="studio-menu-divider" role="separator" />
                 <button
@@ -4497,6 +4529,30 @@ export default function App() {
           />
           </div>
 
+          {masteringOpen
+            ? createPortal(
+                <div
+                  className="modal-backdrop mastering-backdrop"
+                  onMouseDown={(event) => {
+                    if (event.target === event.currentTarget) setMasteringOpen(false);
+                  }}
+                >
+                  <div
+                    className="mastering-modal"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="mastering-title"
+                    tabIndex={-1}
+                    ref={masteringDialogRef}
+                  >
+                    <button
+                      type="button"
+                      className="modal-close mastering-close"
+                      onClick={() => setMasteringOpen(false)}
+                      aria-label="Close mastering"
+                    >
+                      <X size={18} />
+                    </button>
           <aside className="master-panel" aria-label="Mastering chain">
             <div className="master-head">
               <div>
@@ -4504,7 +4560,7 @@ export default function App() {
                   <span className="accent-dot" aria-hidden="true" />
                   Master bus
                 </span>
-                <h2 className="master-title">Master</h2>
+                <h2 className="master-title" id="mastering-title">Master</h2>
               </div>
               <button
                 type="button"
@@ -4717,6 +4773,11 @@ export default function App() {
               <span className="auto-target">to −{Math.abs(target)} LUFS</span>
             </button>
           </aside>
+                  </div>
+                </div>,
+                document.body,
+              )
+            : null}
         </div>
 
         <input

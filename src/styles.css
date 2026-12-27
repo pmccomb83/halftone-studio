@@ -1029,7 +1029,7 @@ button:disabled {
 
 .workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 368px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
   margin-top: 14px;
@@ -9166,6 +9166,32 @@ a.song-title-link {
 
 .notes-modal {
   width: min(620px, 100%);
+}
+
+.mastering-modal {
+  position: relative;
+  width: min(380px, 100%);
+  max-height: calc(100svh - 44px);
+  overflow-y: auto;
+  border-radius: 10px;
+}
+
+.mastering-modal .master-panel {
+  width: 100%;
+  border-radius: 10px;
+}
+
+.mastering-modal .master-head {
+  padding-right: 38px;
+}
+
+.mastering-close {
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  border: 1px solid var(--line-strong);
+  background: #23262c;
+  box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.9);
 }
 
 .notes-badge {

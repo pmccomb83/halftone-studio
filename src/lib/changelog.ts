@@ -17,7 +17,8 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: '1.2.0',
     date: '2026-12-27',
     title: 'Studio menu',
-    summary: 'Undo, redo, notes, history, save, and exports now live in one drop-down menu.',
+    summary:
+      'Undo, redo, notes, history, audio setup, mastering, save, and exports now live in one drop-down menu.',
     groups: [
       {
         title: 'Improvements',
@@ -26,6 +27,7 @@ export const CHANGELOG: ChangelogEntry[] = [
           'Move undo, redo, notes, history, save, exports, and Close into the menu.',
           'Add Export master and Export song to the menu.',
           'Move Audio setup into the menu.',
+          'Add a Mastering item to the menu that opens the mastering chain in a modal.',
         ],
       },
     ],
