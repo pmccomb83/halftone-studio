@@ -109,7 +109,9 @@ npm run desktop:dist
 
 A DMG can only be made on macOS. The `Build desktop installers` GitHub Actions workflow builds installers for Windows (`.exe`), macOS (Intel and Apple silicon `.dmg`), and Linux (`.AppImage`). It uploads them as workflow artifacts. The workflow runs on every push to `main` (including merged branches), on pull requests that change the desktop files, and from the Actions tab. When you push a tag that starts with `v` (for example `v1.0.0`), the workflow also attaches the installers to a GitHub release.
 
-The web app has a download page at `/download`. It detects the visitor's operating system and links to the installers in the latest GitHub release. Open it from the **Download desktop app** link on the Library page.
+The web app has a download page at `/download`. It detects the visitor's operating system and links to the installers. Open it from the **Download desktop app** link on the Library page.
+
+The installers are attached to [GitHub Releases](https://github.com/pmccomb83/studio/releases). The download page links to the latest release assets at `https://github.com/pmccomb83/studio/releases/latest/download/<file-name>`. To publish a new version, push a tag that starts with `v` (for example `v1.0.0`). The `Build desktop installers` workflow builds the installers and attaches them to the release. On pushes to `main`, the workflow only uploads the installers as workflow artifacts.
 
 ## Available scripts
 
@@ -180,6 +182,7 @@ Knobs support keyboard input. Focus a knob and use the arrow keys to change its 
 
 ```
 ├── index.html
+├── LICENSE
 ├── package.json
 ├── vite.config.ts             # Vite, React, PWA, and desktop build settings
 ├── electron-builder.yml       # Desktop installer settings for Windows, macOS, and Linux
@@ -220,6 +223,10 @@ Knobs support keyboard input. Focus a knob and use the arrow keys to change its 
 - **Drum samples:** The bundled drum samples come from free sample packs. Some are CC0 1.0 / Public Domain, and some are CC BY 4.0 and need credit. See [public/drums/ATTRIBUTION.txt](public/drums/ATTRIBUTION.txt) for the full list, sources, and licences.
 - **Fonts:** DM Sans, Fraunces, and IBM Plex Mono are loaded through `@fontsource` packages. Each font keeps its own licence.
 
+## Contributing
+
+The `main` branch is protected. All changes must come through a pull request. Fork the repository or create a branch, make your changes, and open a pull request into `main`.
+
 ## Licence
 
-No project licence file is included in this repository. Add one before you share or distribute the code.
+Halftone Studio is open source and free to use under the [MIT License](LICENSE).

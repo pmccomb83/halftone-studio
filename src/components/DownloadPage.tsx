@@ -2,9 +2,9 @@ import { useMemo, type MouseEvent } from 'react';
 import { ArrowLeft, Apple, Download, Monitor, Terminal, TriangleAlert } from 'lucide-react';
 import {
   DESKTOP_INSTALLERS,
-  RELEASES_URL,
   detectDesktopOs,
   installerUrl,
+  RELEASES_URL,
   type DesktopInstaller,
   type DesktopOs,
 } from '../lib/downloads';
@@ -125,7 +125,17 @@ export function DownloadPage({ onBackToLibrary }: Props) {
         <section className="download-platforms" aria-labelledby="download-platforms-title">
           <div className="download-section-head">
             <h3 id="download-platforms-title">All desktop installers</h3>
-            <p>Each link downloads a file from the latest GitHub release.</p>
+            <p>
+              Each link downloads from GitHub Releases.{' '}
+              <a
+                className="download-releases-link"
+                href={RELEASES_URL}
+                target="_blank"
+                rel="noreferrer"
+              >
+                View all releases
+              </a>
+            </p>
           </div>
 
           <div className="download-grid">
@@ -174,11 +184,7 @@ export function DownloadPage({ onBackToLibrary }: Props) {
           <p>
             These builds are not code-signed yet. Windows and macOS may show a warning the first
             time you open the app. On macOS, right-click the app and choose Open. The app asks
-            for microphone permission when you record a take.{' '}
-            <a href={RELEASES_URL} target="_blank" rel="noreferrer">
-              See all releases on GitHub
-            </a>
-            .
+            for microphone permission when you record a take.
           </p>
         </section>
 

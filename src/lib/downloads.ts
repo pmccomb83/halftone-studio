@@ -11,7 +11,7 @@ export type DesktopInstaller = {
 
 export const DESKTOP_VERSION = '1.0.0';
 export const RELEASES_URL = 'https://github.com/pmccomb83/studio/releases';
-const LATEST_DOWNLOAD_URL = `${RELEASES_URL}/latest/download`;
+const DOWNLOAD_URL = `${RELEASES_URL}/latest/download`;
 
 /** Installers attached to the latest GitHub release of the desktop app. */
 export const DESKTOP_INSTALLERS: DesktopInstaller[] = [
@@ -41,13 +41,13 @@ export const DESKTOP_INSTALLERS: DesktopInstaller[] = [
     os: 'linux',
     name: 'Linux AppImage',
     detail: 'AppImage for 64-bit Linux',
-    fileName: `Halftone-Studio-${DESKTOP_VERSION}-linux-x64.AppImage`,
+    fileName: `Halftone-Studio-${DESKTOP_VERSION}-linux-x86_64.AppImage`,
   },
 ];
 
-/** Public URL that downloads one installer from the latest release. */
+/** URL of the installer on the latest GitHub release. */
 export function installerUrl(installer: DesktopInstaller): string {
-  return `${LATEST_DOWNLOAD_URL}/${installer.fileName}`;
+  return `${DOWNLOAD_URL}/${encodeURIComponent(installer.fileName)}`;
 }
 
 /** Find the user's operating system from browser hints. */

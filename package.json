@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "description": "A warm, focused studio for recording takes and finishing your music with a mastering chain.",
   "author": "Halftone Studio",
+  "license": "MIT",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
