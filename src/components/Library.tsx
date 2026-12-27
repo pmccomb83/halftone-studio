@@ -7,6 +7,7 @@ import {
   Plus,
   SlidersHorizontal,
   Smartphone,
+  Sparkles,
   StickyNote,
   Trash2,
   Upload,
@@ -25,6 +26,7 @@ type Props = {
   onDeleteSong: (id: string) => void;
   onImportSong: (file: File) => void;
   onOpenDownload: () => void;
+  onOpenChangelog: () => void;
   canInstall: boolean;
   onInstall: () => void;
 };
@@ -46,6 +48,7 @@ export function Library({
   onDeleteSong,
   onImportSong,
   onOpenDownload,
+  onOpenChangelog,
   canInstall,
   onInstall,
 }: Props) {
@@ -87,19 +90,34 @@ export function Library({
               <span className="install-label">Install app</span>
             </button>
           ) : null}
-          <a
-            className="library-link library-download-link"
-            href={routePath({ name: 'download' })}
-            onClick={(event) => {
-              if (!isPlainClick(event)) return;
-              event.preventDefault();
-              onOpenDownload();
-            }}
-            title="Download the desktop app"
-          >
-            <Download size={15} strokeWidth={1.9} aria-hidden="true" />
-            <span>Download desktop app</span>
-          </a>
+          <div className="library-header-links">
+            <a
+              className="library-link library-download-link"
+              href={routePath({ name: 'download' })}
+              onClick={(event) => {
+                if (!isPlainClick(event)) return;
+                event.preventDefault();
+                onOpenDownload();
+              }}
+              title="Download the desktop app"
+            >
+              <Download size={15} strokeWidth={1.9} aria-hidden="true" />
+              <span>Download desktop app</span>
+            </a>
+            <a
+              className="library-link library-changelog-link"
+              href={routePath({ name: 'changelog' })}
+              onClick={(event) => {
+                if (!isPlainClick(event)) return;
+                event.preventDefault();
+                onOpenChangelog();
+              }}
+              title="See what is new in Halftone Studio"
+            >
+              <Sparkles size={15} strokeWidth={1.9} aria-hidden="true" />
+              <span>Changelog</span>
+            </a>
+          </div>
         </div>
       </header>
 
