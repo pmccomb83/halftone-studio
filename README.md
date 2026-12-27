@@ -18,7 +18,7 @@ The app is an installable Progressive Web App (PWA). After the first visit, it w
 - **Loudness metering and auto master** — See integrated loudness (LUFS), peak level, and loudness before the master. Choose a target (−14, −11, or −9 LUFS) and let Auto master match it.
 - **Export** — Export the mastered mix as a 16-bit or 24-bit WAV at 44.1 or 48 kHz. Export one track as a WAV, or export the whole song as a ZIP: 24-bit WAV stems, a project file with track and clip settings, notes and lyrics, and the saved version history.
 - **Version history** — Each save creates a version. Add an optional comment when you save. Open History to see each version with its comment and restore an earlier version.
-- **Install and offline use** — Install the app from a supported browser, or use the desktop app for Windows, macOS, and Linux. Use it without a network connection.
+- **Install and offline use** — Install the app from a supported browser, or use the desktop app for Windows, macOS, and Linux. Download desktop installers from the `/download` page, which picks the build for your operating system. Use it without a network connection.
 
 ## Tech stack
 
@@ -107,7 +107,9 @@ npm run desktop:dist
 
 `desktop:dist` writes the output to `release/`. Run it on each operating system you want to ship to: it makes an NSIS installer for Windows, a DMG and ZIP for macOS, and an AppImage for Linux. The macOS build includes the microphone usage description for the system permission prompt. The builds are not code-signed, so Windows and macOS may warn you the first time you open them.
 
-A DMG can only be made on macOS. The `Build desktop installers` GitHub Actions workflow builds macOS DMG files for Intel and Apple Silicon from a macOS runner and uploads them as the `halftone-studio-mac` artifact. Run it from the Actions tab, or let it run when a pull request changes the desktop files.
+A DMG can only be made on macOS. The `Build desktop installers` GitHub Actions workflow builds installers for Windows (`.exe`), macOS (Intel and Apple silicon `.dmg`), and Linux (`.AppImage`). It uploads them as workflow artifacts. When you push a tag that starts with `v` (for example `v1.0.0`), the workflow also attaches the installers to a GitHub release.
+
+The web app has a download page at `/download`. It detects the visitor's operating system and links to the installers in the latest GitHub release. Open it from the **Download desktop app** link on the Library page.
 
 ## Available scripts
 
@@ -126,7 +128,7 @@ A DMG can only be made on macOS. The `Build desktop installers` GitHub Actions w
 
 ## How to use the app
 
-1. **Start a song.** On the Library page, select **New song**. To edit a saved song, open it from the library list. Select **Import song** to add a song from a ZIP exported with **Export song**. The import brings back the tracks, clips, notes and lyrics, master settings, and saved version history. The audio comes from the exported track stems. Each page has its own URL: the library is `/`, a new song is `/new`, and each saved song is `/songs/<song-id>`. The browser Back and Forward buttons move between pages.
+1. **Start a song.** On the Library page, select **New song**. To edit a saved song, open it from the library list. Select **Import song** to add a song from a ZIP exported with **Export song**. The import brings back the tracks, clips, notes and lyrics, master settings, and saved version history. The audio comes from the exported track stems. Each page has its own URL: the library is `/`, a new song is `/new`, each saved song is `/songs/<song-id>`, and the desktop download page is `/download`. The browser Back and Forward buttons move between pages.
 2. **Set up audio.** In the Studio, open the input and output setup. Choose your microphone and select **Enable input**. The browser asks for microphone permission the first time. Choose your output device if you want a specific speaker or headphones.
 3. **Record a take.** Arm a track, then select Record on the transport bar. Select Stop to finish the take. The take is added to the armed track.
 4. **Import audio.** Select the import button on a track to add an audio file.

@@ -10,7 +10,7 @@ files:
   - '!node_modules/**'
 asar: true
 npmRebuild: false
-artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+artifactName: Halftone-Studio-${version}-${os}-${arch}.${ext}
 mac:
   target:
     - dmg

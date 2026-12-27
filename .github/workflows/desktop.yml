@@ -2,6 +2,9 @@ name: Build desktop installers
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
   pull_request:
     paths:
       - '.github/workflows/desktop.yml'
@@ -13,10 +16,29 @@ on:
       - 'scripts/desktop-dev.mjs'
       - 'vite.config.ts'
 
+permissions:
+  contents: write
+
 jobs:
-  mac:
-    name: macOS installer
-    runs-on: macos-latest
+  build:
+    name: ${{ matrix.name }} installer
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            args: --mac --x64 --arm64
+            artifact: halftone-studio-mac
+          - name: Windows
+            os: windows-latest
+            args: --win --x64
+            artifact: halftone-studio-win
+          - name: Linux
+            os: ubuntu-latest
+            args: --linux --x64
+            artifact: halftone-studio-linux
     env:
       # Builds are not code-signed yet.
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -27,9 +49,30 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run desktop:dist -- --mac --x64 --arm64 --publish never
+      - run: npm run desktop:dist -- ${{ matrix.args }} --publish never
       - uses: actions/upload-artifact@v4
         with:
-          name: halftone-studio-mac
-          path: release/*.dmg
+          name: ${{ matrix.artifact }}
+          path: |
+            release/*.dmg
+            release/*.exe
+            release/*.AppImage
           if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/*.dmg
+            release/*.exe
+            release/*.AppImage
+          fail_on_unmatched_files: true
