@@ -1438,40 +1438,6 @@ button:disabled {
   height: 34px;
 }
 
-.setup-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 0 auto;
-  height: 36px;
-  padding: 0 11px 0 12px;
-  border: 1px solid rgba(247, 239, 228, 0.14);
-  border-radius: 999px;
-  background: rgba(247, 239, 228, 0.06);
-  color: rgba(247, 239, 228, 0.86);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition:
-    background 0.15s,
-    border-color 0.15s,
-    color 0.15s;
-}
-
-.setup-toggle:hover {
-  background: rgba(247, 239, 228, 0.12);
-}
-
-.setup-toggle.is-open {
-  border-color: rgba(247, 239, 228, 0.32);
-  background: rgba(247, 239, 228, 0.14);
-  color: #fff;
-}
-
-.setup-toggle > svg:first-child {
-  color: var(--orange-bright);
-}
-
 .setup-state {
   display: inline-flex;
   align-items: center;
@@ -1517,16 +1483,6 @@ button:disabled {
 .setup-state.is-blocked .status-dot,
 .setup-state.is-unavailable .status-dot {
   background: var(--orange-bright);
-}
-
-.setup-chevron {
-  opacity: 0.6;
-  transition: transform 0.18s;
-}
-
-.setup-toggle.is-open .setup-chevron {
-  transform: rotate(180deg);
-  opacity: 1;
 }
 
 .daw-scroll {
@@ -5709,13 +5665,6 @@ input[type='range'] {
     max-width: none;
   }
 
-  .console-transport .setup-toggle {
-    order: 4;
-    flex: 1 1 100%;
-    justify-content: center;
-    height: 38px;
-  }
-
   .daw-left {
     flex-basis: 232px;
     width: 232px;
@@ -6237,26 +6186,6 @@ body {
   border-color: rgba(242, 107, 69, 0.5);
   background: rgba(242, 107, 69, 0.16);
   color: #ffc7b3;
-}
-
-.setup-toggle {
-  height: 30px;
-  padding: 0 9px;
-  border-color: var(--line);
-  border-radius: 6px;
-  background: #22262c;
-  color: var(--ink-soft);
-  font-size: 11.5px;
-}
-
-.setup-toggle:hover {
-  background: #2b3038;
-}
-
-.setup-toggle.is-open {
-  border-color: var(--line-strong);
-  background: #2b3038;
-  color: var(--ink);
 }
 
 .setup-state {

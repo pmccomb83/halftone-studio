@@ -15,6 +15,7 @@ import {
   Redo2,
   RefreshCw,
   Save,
+  SlidersHorizontal,
   Sparkles,
   StickyNote,
   TriangleAlert,
@@ -57,7 +58,7 @@ import { Knob } from './components/Knob';
 import { Library } from './components/Library';
 import { NotesPanel } from './components/NotesPanel';
 import { SaveCommentDialog } from './components/SaveCommentDialog';
-import { TransportBar, type InputStatus } from './components/TransportBar';
+import { TransportBar } from './components/TransportBar';
 import { VersionHistory } from './components/VersionHistory';
 import { Meter } from './components/Meter';
 import { isMobileDevice } from './lib/device';
@@ -3876,7 +3877,7 @@ export default function App() {
     inputStatusLabel = 'Unsupported';
     inputStatusTone = 'bad';
   }
-  const inputStatus: InputStatus = inputBusy
+  const inputStatus = inputBusy
     ? 'busy'
     : inputOpen
       ? 'live'
@@ -4147,6 +4148,27 @@ export default function App() {
                     <span className="history-count">{baseline.revision}</span>
                   ) : null}
                 </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="studio-menu-item"
+                  onClick={() => {
+                    closeStudioMenu();
+                    setSetupOpen((open) => !open);
+                  }}
+                  title={
+                    setupOpen
+                      ? 'Hide the audio setup'
+                      : 'Show the input, output, and master chain setup'
+                  }
+                >
+                  <SlidersHorizontal size={14} strokeWidth={1.9} aria-hidden="true" />
+                  <span className="studio-menu-label">Audio setup</span>
+                  <span className={`setup-state is-${inputStatus}`}>
+                    <span className="status-dot" aria-hidden="true" />
+                    {inputStatusLabel}
+                  </span>
+                </button>
                 <div className="studio-menu-divider" role="separator" />
                 <button
                   type="button"
@@ -4263,9 +4285,6 @@ export default function App() {
           inputGainEffectiveDb={inputGainEffectiveDb}
           monitorOn={monitorOn}
           inputOpen={inputOpen}
-          inputStatus={inputStatus}
-          setupOpen={setupOpen}
-          onToggleSetup={() => setSetupOpen((open) => !open)}
           onPlayPause={() => {
             void handlePlayPause();
           }}
