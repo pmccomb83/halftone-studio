@@ -182,9 +182,10 @@ export function DownloadPage({ onBackToLibrary }: Props) {
         <section className="download-note" aria-label="Installer notes">
           <TriangleAlert size={16} strokeWidth={1.9} aria-hidden="true" />
           <p>
-            These builds are not code-signed yet. Windows and macOS may show a warning the first
-            time you open the app. On macOS, right-click the app and choose Open. The app asks
-            for microphone permission when you record a take.
+            These builds are not verified by Apple or Microsoft, so your system may show a
+            warning the first time you open the app. On macOS, open System Settings, go to
+            Privacy & Security, and click Open Anyway. On Windows, click More info, then Run
+            anyway. The app asks for microphone permission when you record a take.
           </p>
         </section>
 
