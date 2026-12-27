@@ -6,6 +6,7 @@ import {
   LoaderCircle,
   Plus,
   SlidersHorizontal,
+  Smartphone,
   StickyNote,
   Trash2,
   Upload,
@@ -24,6 +25,8 @@ type Props = {
   onDeleteSong: (id: string) => void;
   onImportSong: (file: File) => void;
   onOpenDownload: () => void;
+  canInstall: boolean;
+  onInstall: () => void;
 };
 
 function plural(count: number, word: string): string {
@@ -43,6 +46,8 @@ export function Library({
   onDeleteSong,
   onImportSong,
   onOpenDownload,
+  canInstall,
+  onInstall,
 }: Props) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -69,6 +74,18 @@ export function Library({
           <LibraryBig size={14} strokeWidth={1.9} aria-hidden="true" />
           Library
         </span>
+        {canInstall ? (
+          <button
+            type="button"
+            className="install-btn"
+            onClick={onInstall}
+            aria-label="Install app"
+            title="Install app"
+          >
+            <Smartphone size={16} strokeWidth={1.8} aria-hidden="true" />
+            <span className="install-label">Install app</span>
+          </button>
+        ) : null}
         <a
           className="library-link library-download-link"
           href={routePath({ name: 'download' })}
