@@ -192,6 +192,9 @@ export function DownloadPage({ onBackToLibrary }: Props) {
         <footer className="app-foot">
           <span>Private by design — songs stay on this device.</span>
           <span className="app-foot-note">Halftone Studio · built for headphones and honest takes</span>
+          <span className="app-foot-version" title={`Version ${__APP_VERSION__}`}>
+            v{__APP_VERSION__}
+          </span>
         </footer>
       </main>
     </>

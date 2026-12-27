@@ -4606,6 +4606,9 @@ export default function App() {
             Halftone Studio · built for headphones and honest takes · Drum samples provided by
             DrumGizmo.org (CC BY 4.0), Karoryfer, Versilian (CC0) and Oramics
           </span>
+          <span className="app-foot-version" title={`Version ${__APP_VERSION__}`}>
+            v{__APP_VERSION__}
+          </span>
         </footer>
       </main>
         </>
