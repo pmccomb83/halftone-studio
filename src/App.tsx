@@ -3,7 +3,6 @@ import type { ChangeEvent, CSSProperties } from 'react';
 import {
   AudioLines,
   Check,
-  ChevronLeft,
   ChevronRight,
   CloudCheck,
   Download,
@@ -64,7 +63,7 @@ import { VersionHistory } from './components/VersionHistory';
 import { Meter } from './components/Meter';
 import { isMobileDevice } from './lib/device';
 import { mapDevices } from './lib/devices';
-import { parseRoute, pushRoute, replaceRoute, routePath } from './lib/router';
+import { parseRoute, pushRoute, replaceRoute } from './lib/router';
 import {
   PRESETS,
   SONG_KEY_GROUPS,
@@ -4005,21 +4004,6 @@ export default function App() {
           </span>
         </div>
 
-        <a
-          className="library-link"
-          href={routePath({ name: 'library' })}
-          onClick={(event) => {
-            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-            event.preventDefault();
-            void handleGoLibrary();
-          }}
-          aria-label="Back to song library"
-          title="Back to song library"
-        >
-          <ChevronLeft size={15} strokeWidth={2.1} aria-hidden="true" />
-          <span>Library</span>
-        </a>
-
         <div className="project">
           <div className="project-head">
             <div className="studio-menu" ref={studioMenuRef}>
@@ -4199,6 +4183,19 @@ export default function App() {
                       </div>
                     ) : null}
                   </div>
+                  <div className="studio-menu-divider" role="separator" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="studio-menu-item"
+                    onClick={() => {
+                      closeStudioMenu();
+                      void handleGoLibrary();
+                    }}
+                  >
+                    <X size={14} strokeWidth={1.9} aria-hidden="true" />
+                    <span className="studio-menu-label">Close</span>
+                  </button>
                 </div>
               ) : null}
             </div>
