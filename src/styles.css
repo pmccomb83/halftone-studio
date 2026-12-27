@@ -9241,12 +9241,14 @@ button.library-new {
 }
 
 .library-download-link,
-.library-changelog-link {
+.library-changelog-link,
+.library-github-link {
   padding: 0 12px 0 10px;
 }
 
 .library-download-link svg,
-.library-changelog-link svg {
+.library-changelog-link svg,
+.library-github-link svg {
   color: var(--orange-bright);
 }
 
@@ -9687,7 +9689,8 @@ button.library-new {
   }
 
   .library-download-link,
-  .library-changelog-link {
+  .library-changelog-link,
+  .library-github-link {
     width: 100%;
     justify-content: center;
   }

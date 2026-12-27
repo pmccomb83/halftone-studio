@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from
 import {
   ArrowRight,
   Download,
+  ExternalLink,
   LibraryBig,
   LoaderCircle,
   Plus,
@@ -13,6 +14,7 @@ import {
   Upload,
   Waves,
 } from 'lucide-react';
+import { REPO_URL } from '../lib/downloads';
 import { formatDuration, formatRelativeTime } from '../lib/presets';
 import { routePath } from '../lib/router';
 import type { LibrarySong } from '../types';
@@ -116,6 +118,16 @@ export function Library({
             >
               <Sparkles size={15} strokeWidth={1.9} aria-hidden="true" />
               <span>Changelog</span>
+            </a>
+            <a
+              className="library-link library-github-link"
+              href={REPO_URL}
+              target="_blank"
+              rel="noreferrer"
+              title="View the Halftone Studio source code on GitHub"
+            >
+              <ExternalLink size={15} strokeWidth={1.9} aria-hidden="true" />
+              <span>GitHub</span>
             </a>
           </div>
         </div>

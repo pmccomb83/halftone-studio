@@ -9,8 +9,9 @@ export type DesktopInstaller = {
   fileName: string;
 };
 
-export const DESKTOP_VERSION = '1.1.0';
-export const RELEASES_URL = 'https://github.com/pmccomb83/studio/releases';
+export const DESKTOP_VERSION = '1.1.1';
+export const REPO_URL = 'https://github.com/pmccomb83/studio';
+export const RELEASES_URL = `${REPO_URL}/releases`;
 const DOWNLOAD_URL = `${RELEASES_URL}/latest/download`;
 
 /** Installers attached to the latest GitHub release of the desktop app. */
