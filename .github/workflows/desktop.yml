@@ -45,6 +45,9 @@ jobs:
       # Do not use a discovered signing certificate. macOS builds are ad-hoc signed
       # (see electron-builder.yml).
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # electron-builder skips signing on pull requests by default. Ad-hoc signing uses no
+      # secrets, so allow it there and check the signature before merge.
+      CSC_FOR_PULL_REQUEST: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
