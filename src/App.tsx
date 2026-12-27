@@ -1137,6 +1137,7 @@ export default function App() {
   const studioMenuRef = useRef<HTMLDivElement>(null);
   const studioMenuButtonRef = useRef<HTMLButtonElement>(null);
   const masteringDialogRef = useRef<HTMLDivElement>(null);
+  const setupDialogRef = useRef<HTMLDivElement>(null);
   const keyboardActionsRef = useRef<{
     togglePlay: () => void;
     deleteSelected: () => void;
@@ -3946,6 +3947,21 @@ export default function App() {
   }, [masteringOpen]);
 
   useEffect(() => {
+    if (!setupOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSetupOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    setupDialogRef.current?.focus();
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [setupOpen]);
+
+  useEffect(() => {
     if (!studioMenuOpen) return;
     const onPointerDown = (event: PointerEvent) => {
       if (!studioMenuRef.current?.contains(event.target as Node)) closeStudioMenu();
@@ -4172,13 +4188,9 @@ export default function App() {
                   className="studio-menu-item"
                   onClick={() => {
                     closeStudioMenu();
-                    setSetupOpen((open) => !open);
+                    setSetupOpen(true);
                   }}
-                  title={
-                    setupOpen
-                      ? 'Hide the audio setup'
-                      : 'Show the input, output, and master chain setup'
-                  }
+                  title="Open the audio setup"
                 >
                   <SlidersHorizontal size={14} strokeWidth={1.9} aria-hidden="true" />
                   <span className="studio-menu-label">Audio setup</span>
@@ -4347,7 +4359,41 @@ export default function App() {
           }}
         />
 
-        {setupOpen ? (
+        {setupOpen
+          ? createPortal(
+              <div
+                className="modal-backdrop setup-backdrop"
+                onMouseDown={(event) => {
+                  if (event.target === event.currentTarget) setSetupOpen(false);
+                }}
+              >
+                <div
+                  className="setup-modal"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="setup-title"
+                  tabIndex={-1}
+                  ref={setupDialogRef}
+                >
+                  <button
+                    type="button"
+                    className="modal-close setup-close"
+                    onClick={() => setSetupOpen(false)}
+                    aria-label="Close audio setup"
+                  >
+                    <X size={18} />
+                  </button>
+                  <div className="master-head setup-head">
+                    <div>
+                      <span className="eyebrow on-dark">
+                        <span className="accent-dot" aria-hidden="true" />
+                        Audio routing
+                      </span>
+                      <h2 className="master-title" id="setup-title">
+                        Audio setup
+                      </h2>
+                    </div>
+                  </div>
         <section className="io-row io-setup" id="audio-setup" aria-label="Audio routing">
           <article className="io-card">
             <div className="io-head">
@@ -4467,7 +4513,11 @@ export default function App() {
             </div>
           </article>
         </section>
-        ) : null}
+                </div>
+              </div>,
+              document.body,
+            )
+          : null}
 
         <div className="workspace">
           <div className="studio-main">
