@@ -14,6 +14,22 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.2.0',
+    date: '2026-12-27',
+    title: 'Studio menu',
+    summary: 'Undo, redo, notes, history, save, and exports now live in one drop-down menu.',
+    groups: [
+      {
+        title: 'Improvements',
+        items: [
+          'Add a studio drop-down menu to the left of the song title.',
+          'Move undo, redo, notes, history, save, and exports into the menu.',
+          'Group Export master and Export song in a nested Exports submenu.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.1.1',
     date: '2026-12-27',
     title: 'GitHub link',

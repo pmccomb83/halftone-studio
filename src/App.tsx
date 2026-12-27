@@ -4,6 +4,7 @@ import {
   AudioLines,
   Check,
   ChevronLeft,
+  ChevronRight,
   CloudCheck,
   Download,
   FolderDown,
@@ -11,6 +12,7 @@ import {
   Info,
   LoaderCircle,
   LockKeyhole,
+  Menu,
   Mic,
   Redo2,
   RefreshCw,
@@ -1099,6 +1101,8 @@ export default function App() {
   const [autoBusy, setAutoBusy] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [studioMenuOpen, setStudioMenuOpen] = useState(false);
+  const [exportsMenuOpen, setExportsMenuOpen] = useState(false);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -1130,6 +1134,8 @@ export default function App() {
   const selectedClipRef = useRef<SelectedClip>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const pluginInputRef = useRef<HTMLInputElement>(null);
+  const studioMenuRef = useRef<HTMLDivElement>(null);
+  const studioMenuButtonRef = useRef<HTMLButtonElement>(null);
   const keyboardActionsRef = useRef<{
     togglePlay: () => void;
     deleteSelected: () => void;
@@ -3919,6 +3925,30 @@ export default function App() {
   const masterOnTarget = loudnessDelta !== null && Math.abs(loudnessDelta) <= 0.4 && !master.bypass;
   const flowMoving = !master.bypass && (isPlaying || isRecording || monitorOn);
 
+  const closeStudioMenu = useCallback(() => {
+    setStudioMenuOpen(false);
+    setExportsMenuOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!studioMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!studioMenuRef.current?.contains(event.target as Node)) closeStudioMenu();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        closeStudioMenu();
+        studioMenuButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [studioMenuOpen, closeStudioMenu]);
+
   return (
     <div className="app">
       <div className="grain" aria-hidden="true" />
@@ -3991,18 +4021,200 @@ export default function App() {
         </a>
 
         <div className="project">
-          <input
-            className="project-title"
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            onBlur={() => {
-              if (!title.trim()) setTitle('Untitled session');
-            }}
-            onFocus={(event) => event.currentTarget.select()}
-            maxLength={MAX_TITLE}
-            spellCheck={false}
-            aria-label="Session title"
-          />
+          <div className="project-head">
+            <div className="studio-menu" ref={studioMenuRef}>
+              <button
+                type="button"
+                className={`studio-menu-btn${studioMenuOpen ? ' is-open' : ''}`}
+                ref={studioMenuButtonRef}
+                onClick={() => {
+                  setStudioMenuOpen((open) => !open);
+                  setExportsMenuOpen(false);
+                }}
+                aria-label="Studio menu"
+                aria-haspopup="menu"
+                aria-expanded={studioMenuOpen}
+                title="Studio menu"
+              >
+                <Menu size={17} strokeWidth={2} aria-hidden="true" />
+              </button>
+              {studioMenuOpen ? (
+                <div className="studio-menu-panel" role="menu" aria-label="Studio menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="studio-menu-item"
+                    onClick={() => {
+                      closeStudioMenu();
+                      undoAction();
+                    }}
+                    disabled={!historyState.canUndo || isRecording}
+                  >
+                    <Undo2 size={14} strokeWidth={1.9} aria-hidden="true" />
+                    <span className="studio-menu-label">Undo</span>
+                    <span className="studio-menu-shortcut" aria-hidden="true">Ctrl+Z</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="studio-menu-item"
+                    onClick={() => {
+                      closeStudioMenu();
+                      redoAction();
+                    }}
+                    disabled={!historyState.canRedo || isRecording}
+                  >
+                    <Redo2 size={14} strokeWidth={1.9} aria-hidden="true" />
+                    <span className="studio-menu-label">Redo</span>
+                    <span className="studio-menu-shortcut" aria-hidden="true">Ctrl+Shift+Z</span>
+                  </button>
+                  <div className="studio-menu-divider" role="separator" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="studio-menu-item notes-btn"
+                    onClick={() => {
+                      closeStudioMenu();
+                      setNotesOpen(true);
+                    }}
+                  >
+                    <StickyNote size={14} strokeWidth={1.9} aria-hidden="true" />
+                    <span className="studio-menu-label">Notes</span>
+                    {notes.trim() ? <span className="notes-dot" aria-hidden="true" /> : null}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="studio-menu-item"
+                    onClick={() => {
+                      closeStudioMenu();
+                      setHistoryOpen(true);
+                    }}
+                    title="Version history"
+                  >
+                    <History size={14} strokeWidth={1.9} aria-hidden="true" />
+                    <span className="studio-menu-label">History</span>
+                    {baseline.revision > 0 ? (
+                      <span className="history-count">{baseline.revision}</span>
+                    ) : null}
+                  </button>
+                  <div className="studio-menu-divider" role="separator" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="studio-menu-item studio-menu-save"
+                    onClick={() => {
+                      closeStudioMenu();
+                      requestSave();
+                    }}
+                    disabled={saveDisabled}
+                    title={
+                      isRecording
+                        ? 'Stop recording first'
+                        : dirty || songId === null
+                          ? 'Save song (Ctrl+S)'
+                          : 'No unsaved changes'
+                    }
+                  >
+                    {saveStatus === 'saving' ? (
+                      <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                    ) : (
+                      <Save size={14} strokeWidth={2} aria-hidden="true" />
+                    )}
+                    <span className="studio-menu-label">Save</span>
+                    <span className="studio-menu-shortcut" aria-hidden="true">Ctrl+S</span>
+                  </button>
+                  <div className="studio-menu-divider" role="separator" />
+                  <div
+                    className="studio-menu-group"
+                    onPointerEnter={(event) => {
+                      if (event.pointerType === 'mouse') setExportsMenuOpen(true);
+                    }}
+                    onPointerLeave={(event) => {
+                      if (event.pointerType === 'mouse') setExportsMenuOpen(false);
+                    }}
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={`studio-menu-item studio-menu-parent${exportsMenuOpen ? ' is-open' : ''}`}
+                      onClick={() => setExportsMenuOpen((open) => !open)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'ArrowRight') setExportsMenuOpen(true);
+                        if (event.key === 'ArrowLeft') setExportsMenuOpen(false);
+                      }}
+                      aria-haspopup="menu"
+                      aria-expanded={exportsMenuOpen}
+                    >
+                      <FolderDown size={14} strokeWidth={1.9} aria-hidden="true" />
+                      <span className="studio-menu-label">Exports</span>
+                      <ChevronRight className="studio-menu-caret" size={14} strokeWidth={2} aria-hidden="true" />
+                    </button>
+                    {exportsMenuOpen ? (
+                      <div className="studio-menu-submenu" role="menu" aria-label="Exports">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="studio-menu-item"
+                          onClick={() => {
+                            closeStudioMenu();
+                            openExport();
+                          }}
+                          disabled={!hasAudio || autoBusy || exporting || isRecording}
+                          title={
+                            !hasAudio
+                              ? 'Record or import audio first'
+                              : isRecording
+                                ? 'Stop recording first'
+                                : 'Export your mastered mix'
+                          }
+                        >
+                          <Download size={14} strokeWidth={1.9} aria-hidden="true" />
+                          <span className="studio-menu-label">Export master</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="studio-menu-item"
+                          onClick={() => {
+                            closeStudioMenu();
+                            void handleExportSong();
+                          }}
+                          disabled={!hasAudio || autoBusy || exporting || isRecording}
+                          title={
+                            !hasAudio
+                              ? 'Record or import audio first'
+                              : isRecording
+                                ? 'Stop recording first'
+                                : 'Export every track as a WAV file, with the project file, notes, and version history'
+                          }
+                        >
+                          {exporting ? (
+                            <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                          ) : (
+                            <FolderDown size={14} strokeWidth={1.9} aria-hidden="true" />
+                          )}
+                          <span className="studio-menu-label">Export song</span>
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            <input
+              className="project-title"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              onBlur={() => {
+                if (!title.trim()) setTitle('Untitled session');
+              }}
+              onFocus={(event) => event.currentTarget.select()}
+              maxLength={MAX_TITLE}
+              spellCheck={false}
+              aria-label="Session title"
+            />
+          </div>
           <div className="project-lower">
             <div
               className="project-meta"
@@ -4040,28 +4252,6 @@ export default function App() {
 
         <div className="topbar-actions">
           <div className="save-cluster">
-            <div className="history-actions" role="group" aria-label="Edit history">
-              <button
-                type="button"
-                className="history-btn history-icon-btn"
-                onClick={undoAction}
-                disabled={!historyState.canUndo || isRecording}
-                aria-label="Undo"
-                title="Undo (Ctrl+Z)"
-              >
-                <Undo2 size={15} strokeWidth={1.9} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="history-btn history-icon-btn"
-                onClick={redoAction}
-                disabled={!historyState.canRedo || isRecording}
-                aria-label="Redo"
-                title="Redo (Ctrl+Shift+Z)"
-              >
-                <Redo2 size={15} strokeWidth={1.9} aria-hidden="true" />
-              </button>
-            </div>
             <div className={`save-state save-${saveTone}`} role="status" aria-live="polite">
               {saveTone === 'saved' ? (
                 <CloudCheck size={15} strokeWidth={1.9} aria-hidden="true" />
@@ -4074,55 +4264,6 @@ export default function App() {
               )}
               <span>{saveText}</span>
             </div>
-            <button
-              type="button"
-              className="history-btn notes-btn"
-              onClick={() => setNotesOpen(true)}
-              title="Notes and lyrics"
-              aria-label="Open notes and lyrics"
-            >
-              <StickyNote size={15} strokeWidth={1.9} aria-hidden="true" />
-              <span className="history-btn-label">Notes</span>
-              {notes.trim() ? <span className="notes-dot" aria-hidden="true" /> : null}
-            </button>
-            <button
-              type="button"
-              className="history-btn"
-              onClick={() => setHistoryOpen(true)}
-              title="Version history"
-              aria-label={`Open version history${
-                baseline.revision > 0 ? `, ${baseline.revision} saved versions` : ''
-              }`}
-            >
-              <History size={15} strokeWidth={1.9} aria-hidden="true" />
-              <span className="history-btn-label">History</span>
-              {baseline.revision > 0 ? (
-                <span className="history-count">{baseline.revision}</span>
-              ) : null}
-            </button>
-            <button
-              type="button"
-              className="save-btn"
-              onClick={() => {
-                requestSave();
-              }}
-              disabled={saveDisabled}
-              title={
-                isRecording
-                  ? 'Stop recording first'
-                  : dirty || songId === null
-                    ? 'Save song (Ctrl+S)'
-                    : 'No unsaved changes'
-              }
-              aria-label="Save song"
-            >
-              {saveStatus === 'saving' ? (
-                <LoaderCircle size={15} className="spin" aria-hidden="true" />
-              ) : (
-                <Save size={15} strokeWidth={2} aria-hidden="true" />
-              )}
-              <span>Save</span>
-            </button>
           </div>
 
           {offlineReady ? (
@@ -4131,48 +4272,6 @@ export default function App() {
               Offline ready
             </span>
           ) : null}
-
-          <button
-            type="button"
-            className="export-song-cta"
-            onClick={() => {
-              void handleExportSong();
-            }}
-            aria-label="Export song"
-            disabled={!hasAudio || autoBusy || exporting || isRecording}
-            title={
-              !hasAudio
-                ? 'Record or import audio first'
-                : isRecording
-                  ? 'Stop recording first'
-                  : 'Export every track as a WAV file, with the project file, notes, and version history'
-            }
-          >
-            {exporting ? (
-              <LoaderCircle size={16} className="spin" aria-hidden="true" />
-            ) : (
-              <FolderDown size={16} strokeWidth={2} aria-hidden="true" />
-            )}
-            <span className="export-song-label-full">Export song</span>
-            <span className="export-song-label-short" aria-hidden="true">
-              Song
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className="export-cta"
-            onClick={openExport}
-            aria-label="Export master"
-            disabled={!hasAudio || autoBusy || exporting || isRecording}
-            title={!hasAudio ? 'Record or import audio first' : isRecording ? 'Stop recording first' : 'Export your mastered mix'}
-          >
-            <Download size={17} strokeWidth={2} aria-hidden="true" />
-            <span className="export-label-full">Export master</span>
-            <span className="export-label-short" aria-hidden="true">
-              Export
-            </span>
-          </button>
         </div>
       </header>
 
