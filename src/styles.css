@@ -393,16 +393,11 @@ button:disabled {
   background: rgba(255, 255, 255, 0.08);
 }
 
-.studio-menu-group {
-  position: relative;
-}
-
 .studio-menu-submenu {
   position: absolute;
-  top: -6px;
-  right: calc(100% + 6px);
-  left: auto;
-  z-index: 2;
+  top: 0;
+  right: 0;
+  z-index: 1001;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -412,15 +407,6 @@ button:disabled {
   border-radius: 10px;
   background: #1b1e23;
   box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.85);
-}
-
-@media (max-width: 760px) {
-  .studio-menu-submenu {
-    position: static;
-    min-width: 0;
-    margin: 2px 0 2px 12px;
-    box-shadow: none;
-  }
 }
 
 .project-meta {

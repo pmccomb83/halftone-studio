@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChangeEvent, CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ChangeEvent, CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import {
   AudioLines,
   Check,
@@ -1102,6 +1102,7 @@ export default function App() {
   const [exporting, setExporting] = useState(false);
   const [studioMenuOpen, setStudioMenuOpen] = useState(false);
   const [exportsMenuOpen, setExportsMenuOpen] = useState(false);
+  const [exportsSubmenuStyle, setExportsSubmenuStyle] = useState<CSSProperties | undefined>(undefined);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -1135,6 +1136,10 @@ export default function App() {
   const pluginInputRef = useRef<HTMLInputElement>(null);
   const studioMenuRef = useRef<HTMLDivElement>(null);
   const studioMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const studioMenuPanelRef = useRef<HTMLDivElement>(null);
+  const exportsGroupRef = useRef<HTMLDivElement>(null);
+  const exportsSubmenuRef = useRef<HTMLDivElement>(null);
+  const exportsCloseTimerRef = useRef<number | null>(null);
   const keyboardActionsRef = useRef<{
     togglePlay: () => void;
     deleteSelected: () => void;
@@ -3925,9 +3930,66 @@ export default function App() {
   const flowMoving = !master.bypass && (isPlaying || isRecording || monitorOn);
 
   const closeStudioMenu = useCallback(() => {
+    if (exportsCloseTimerRef.current !== null) {
+      window.clearTimeout(exportsCloseTimerRef.current);
+      exportsCloseTimerRef.current = null;
+    }
     setStudioMenuOpen(false);
     setExportsMenuOpen(false);
   }, []);
+
+  const openExportsMenu = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'mouse') return;
+    if (exportsCloseTimerRef.current !== null) {
+      window.clearTimeout(exportsCloseTimerRef.current);
+      exportsCloseTimerRef.current = null;
+    }
+    setExportsMenuOpen(true);
+  }, []);
+
+  const scheduleExportsClose = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'mouse') return;
+    if (exportsCloseTimerRef.current !== null) {
+      window.clearTimeout(exportsCloseTimerRef.current);
+    }
+    exportsCloseTimerRef.current = window.setTimeout(() => {
+      exportsCloseTimerRef.current = null;
+      setExportsMenuOpen(false);
+    }, 140);
+  }, []);
+
+  // The Exports submenu is a separate panel outside the main menu. Place it to
+  // the left of the menu, or below it when the viewport is too narrow.
+  useLayoutEffect(() => {
+    if (!studioMenuOpen || !exportsMenuOpen) {
+      setExportsSubmenuStyle(undefined);
+      return;
+    }
+    const place = () => {
+      const menu = studioMenuRef.current;
+      const panel = studioMenuPanelRef.current;
+      const group = exportsGroupRef.current;
+      const submenu = exportsSubmenuRef.current;
+      if (!menu || !panel || !group || !submenu) return;
+      const menuRect = menu.getBoundingClientRect();
+      const panelRect = panel.getBoundingClientRect();
+      const groupRect = group.getBoundingClientRect();
+      const width = submenu.offsetWidth;
+      const height = submenu.offsetHeight;
+      let right = menuRect.right - panelRect.left + 6;
+      let top = groupRect.top - menuRect.top - 6;
+      if (menuRect.right - right - width < 8) {
+        right = 0;
+        top = panelRect.bottom - menuRect.top + 6;
+      }
+      const maxTop = window.innerHeight - 8 - height - menuRect.top;
+      if (top > maxTop) top = Math.max(8 - menuRect.top, maxTop);
+      setExportsSubmenuStyle({ top, right });
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [studioMenuOpen, exportsMenuOpen]);
 
   useEffect(() => {
     if (!studioMenuOpen) return;
@@ -4092,7 +4154,13 @@ export default function App() {
               <Menu size={17} strokeWidth={2} aria-hidden="true" />
             </button>
             {studioMenuOpen ? (
-              <div className="studio-menu-panel" role="menu" aria-label="Studio menu">
+              <>
+                <div
+                  className="studio-menu-panel"
+                  role="menu"
+                  aria-label="Studio menu"
+                  ref={studioMenuPanelRef}
+                >
                 <button
                   type="button"
                   role="menuitem"
@@ -4180,12 +4248,9 @@ export default function App() {
                 <div className="studio-menu-divider" role="separator" />
                 <div
                   className="studio-menu-group"
-                  onPointerEnter={(event) => {
-                    if (event.pointerType === 'mouse') setExportsMenuOpen(true);
-                  }}
-                  onPointerLeave={(event) => {
-                    if (event.pointerType === 'mouse') setExportsMenuOpen(false);
-                  }}
+                  ref={exportsGroupRef}
+                  onPointerEnter={openExportsMenu}
+                  onPointerLeave={scheduleExportsClose}
                 >
                   <button
                     type="button"
@@ -4203,54 +4268,6 @@ export default function App() {
                     <span className="studio-menu-label">Exports</span>
                     <ChevronRight className="studio-menu-caret" size={14} strokeWidth={2} aria-hidden="true" />
                   </button>
-                  {exportsMenuOpen ? (
-                    <div className="studio-menu-submenu" role="menu" aria-label="Exports">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="studio-menu-item"
-                        onClick={() => {
-                          closeStudioMenu();
-                          openExport();
-                        }}
-                        disabled={!hasAudio || autoBusy || exporting || isRecording}
-                        title={
-                          !hasAudio
-                            ? 'Record or import audio first'
-                            : isRecording
-                              ? 'Stop recording first'
-                              : 'Export your mastered mix'
-                        }
-                      >
-                        <Download size={14} strokeWidth={1.9} aria-hidden="true" />
-                        <span className="studio-menu-label">Export master</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="studio-menu-item"
-                        onClick={() => {
-                          closeStudioMenu();
-                          void handleExportSong();
-                        }}
-                        disabled={!hasAudio || autoBusy || exporting || isRecording}
-                        title={
-                          !hasAudio
-                            ? 'Record or import audio first'
-                            : isRecording
-                              ? 'Stop recording first'
-                              : 'Export every track as a WAV file, with the project file, notes, and version history'
-                        }
-                      >
-                        {exporting ? (
-                          <LoaderCircle size={14} className="spin" aria-hidden="true" />
-                        ) : (
-                          <FolderDown size={14} strokeWidth={1.9} aria-hidden="true" />
-                        )}
-                        <span className="studio-menu-label">Export song</span>
-                      </button>
-                    </div>
-                  ) : null}
                 </div>
                 <div className="studio-menu-divider" role="separator" />
                 <button
@@ -4265,7 +4282,64 @@ export default function App() {
                   <X size={14} strokeWidth={1.9} aria-hidden="true" />
                   <span className="studio-menu-label">Close</span>
                 </button>
-              </div>
+                </div>
+                {exportsMenuOpen ? (
+                  <div
+                    className="studio-menu-submenu"
+                    role="menu"
+                    aria-label="Exports"
+                    ref={exportsSubmenuRef}
+                    style={exportsSubmenuStyle}
+                    onPointerEnter={openExportsMenu}
+                    onPointerLeave={scheduleExportsClose}
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="studio-menu-item"
+                      onClick={() => {
+                        closeStudioMenu();
+                        openExport();
+                      }}
+                      disabled={!hasAudio || autoBusy || exporting || isRecording}
+                      title={
+                        !hasAudio
+                          ? 'Record or import audio first'
+                          : isRecording
+                            ? 'Stop recording first'
+                            : 'Export your mastered mix'
+                      }
+                    >
+                      <Download size={14} strokeWidth={1.9} aria-hidden="true" />
+                      <span className="studio-menu-label">Export master</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="studio-menu-item"
+                      onClick={() => {
+                        closeStudioMenu();
+                        void handleExportSong();
+                      }}
+                      disabled={!hasAudio || autoBusy || exporting || isRecording}
+                      title={
+                        !hasAudio
+                          ? 'Record or import audio first'
+                          : isRecording
+                            ? 'Stop recording first'
+                            : 'Export every track as a WAV file, with the project file, notes, and version history'
+                      }
+                    >
+                      {exporting ? (
+                        <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                      ) : (
+                        <FolderDown size={14} strokeWidth={1.9} aria-hidden="true" />
+                      )}
+                      <span className="studio-menu-label">Export song</span>
+                    </button>
+                  </div>
+                ) : null}
+              </>
             ) : null}
           </div>
         </div>
