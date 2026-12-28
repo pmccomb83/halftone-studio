@@ -14,6 +14,18 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.4.1',
+    date: '2026-12-28',
+    title: 'Mobile Library header',
+    summary: 'The Download desktop app link no longer shows on the Library page on mobile.',
+    groups: [
+      {
+        title: 'Fixes',
+        items: ['Hide the Download desktop app link on the Library page on mobile.'],
+      },
+    ],
+  },
+  {
     version: '1.4.0',
     date: '2026-12-28',
     title: 'Desktop app updates',
