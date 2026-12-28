@@ -62,7 +62,7 @@ import { SaveCommentDialog } from './components/SaveCommentDialog';
 import { TransportBar } from './components/TransportBar';
 import { VersionHistory } from './components/VersionHistory';
 import { Meter } from './components/Meter';
-import { canShowInstallButton } from './lib/device';
+import { canShowInstallButton, isNativeDesktopApp } from './lib/device';
 import { mapDevices } from './lib/devices';
 import { parseRoute, pushRoute, replaceRoute } from './lib/router';
 import {
@@ -4057,6 +4057,7 @@ export default function App() {
             void handleGoAbout();
           }}
           canInstall={canShowInstallButton() && installPrompt !== null}
+          showDownload={!isNativeDesktopApp()}
           onInstall={() => {
             void handleInstall();
           }}

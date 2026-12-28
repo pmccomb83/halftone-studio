@@ -29,6 +29,7 @@ type Props = {
   onOpenAbout: () => void;
   canInstall: boolean;
   onInstall: () => void;
+  showDownload: boolean;
 };
 
 function plural(count: number, word: string): string {
@@ -52,6 +53,7 @@ export function Library({
   onOpenAbout,
   canInstall,
   onInstall,
+  showDownload,
 }: Props) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -93,6 +95,7 @@ export function Library({
           ) : null}
           <PageMenu
             current="library"
+            showDownload={showDownload}
             onOpenLibrary={() => undefined}
             onOpenDownload={onOpenDownload}
             onOpenChangelog={onOpenChangelog}
