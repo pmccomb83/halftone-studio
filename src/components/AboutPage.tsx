@@ -100,14 +100,16 @@ export function AboutPage({
                           : 'Open releases'}
                     </button>
                   ) : null}
-                  <button
-                    type="button"
-                    className="about-check"
-                    disabled={updateCheckState === 'checking'}
-                    onClick={onCheckUpdates}
-                  >
-                    {updateCheckState === 'checking' ? 'Checking…' : 'Check for updates'}
-                  </button>
+                  {!updateInfo ? (
+                    <button
+                      type="button"
+                      className="about-check"
+                      disabled={updateCheckState === 'checking'}
+                      onClick={onCheckUpdates}
+                    >
+                      {updateCheckState === 'checking' ? 'Checking…' : 'Check for updates'}
+                    </button>
+                  ) : null}
                 </>
               ) : null}
             </span>
