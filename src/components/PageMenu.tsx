@@ -82,17 +82,17 @@ export function PageMenu({
       </button>
       {open ? (
         <div className="studio-menu-panel" role="menu" aria-label="Page menu">
-          <a role="menuitem" {...itemProps('library', onOpenLibrary)}>
-            <LibraryBig size={14} strokeWidth={1.9} aria-hidden="true" />
-            <span className="studio-menu-label">Library</span>
+          <a role="menuitem" {...itemProps('about', onOpenAbout)}>
+            <Info size={14} strokeWidth={1.9} aria-hidden="true" />
+            <span className="studio-menu-label">About</span>
           </a>
           <a role="menuitem" {...itemProps('changelog', onOpenChangelog)}>
             <Sparkles size={14} strokeWidth={1.9} aria-hidden="true" />
             <span className="studio-menu-label">Changelog</span>
           </a>
-          <a role="menuitem" {...itemProps('about', onOpenAbout)}>
-            <Info size={14} strokeWidth={1.9} aria-hidden="true" />
-            <span className="studio-menu-label">About</span>
+          <a role="menuitem" {...itemProps('library', onOpenLibrary)}>
+            <LibraryBig size={14} strokeWidth={1.9} aria-hidden="true" />
+            <span className="studio-menu-label">Library</span>
           </a>
           <div className="studio-menu-divider" role="separator" />
           <a
