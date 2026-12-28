@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { Download, Info, LibraryBig, Menu, Sparkles } from 'lucide-react';
+import { Info, LibraryBig, Menu, Sparkles } from 'lucide-react';
 import { REPO_URL } from '../lib/downloads';
 import { routePath } from '../lib/router';
 
@@ -7,9 +7,7 @@ export type PageName = 'library' | 'download' | 'changelog' | 'about';
 
 type Props = {
   current: PageName;
-  showDownload?: boolean;
   onOpenLibrary: () => void;
-  onOpenDownload: () => void;
   onOpenChangelog: () => void;
   onOpenAbout: () => void;
 };
@@ -29,9 +27,7 @@ function GitHubIcon() {
 /** Drop-down menu for the pages that are not part of the Studio. */
 export function PageMenu({
   current,
-  showDownload = true,
   onOpenLibrary,
-  onOpenDownload,
   onOpenChangelog,
   onOpenAbout,
 }: Props) {
@@ -90,12 +86,6 @@ export function PageMenu({
             <LibraryBig size={14} strokeWidth={1.9} aria-hidden="true" />
             <span className="studio-menu-label">Library</span>
           </a>
-          {showDownload ? (
-            <a role="menuitem" {...itemProps('download', onOpenDownload)}>
-              <Download size={14} strokeWidth={1.9} aria-hidden="true" />
-              <span className="studio-menu-label">Download desktop app</span>
-            </a>
-          ) : null}
           <a role="menuitem" {...itemProps('changelog', onOpenChangelog)}>
             <Sparkles size={14} strokeWidth={1.9} aria-hidden="true" />
             <span className="studio-menu-label">Changelog</span>

@@ -9443,6 +9443,10 @@ button.library-new {
   margin-left: auto;
 }
 
+.library-header-actions .page-menu {
+  margin-left: 0;
+}
+
 .about-page {
   padding-bottom: 8px;
 }

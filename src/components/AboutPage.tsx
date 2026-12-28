@@ -7,7 +7,6 @@ const ISSUES_URL = 'https://github.com/pmccomb83/studio/issues';
 
 type Props = {
   onOpenLibrary: () => void;
-  onOpenDownload: () => void;
   onOpenChangelog: () => void;
   onOpenAbout: () => void;
 };
@@ -16,12 +15,7 @@ function isPlainClick(event: MouseEvent): boolean {
   return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
 }
 
-export function AboutPage({
-  onOpenLibrary,
-  onOpenDownload,
-  onOpenChangelog,
-  onOpenAbout,
-}: Props) {
+export function AboutPage({ onOpenLibrary, onOpenChangelog, onOpenAbout }: Props) {
   return (
     <>
       <header className="topbar shell">
@@ -39,7 +33,6 @@ export function AboutPage({
         <PageMenu
           current="about"
           onOpenLibrary={onOpenLibrary}
-          onOpenDownload={onOpenDownload}
           onOpenChangelog={onOpenChangelog}
           onOpenAbout={onOpenAbout}
         />

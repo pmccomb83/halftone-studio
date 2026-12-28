@@ -12,7 +12,6 @@ import { PageMenu } from './PageMenu';
 
 type Props = {
   onOpenLibrary: () => void;
-  onOpenDownload: () => void;
   onOpenChangelog: () => void;
   onOpenAbout: () => void;
 };
@@ -43,12 +42,7 @@ function primaryLabel(installer: DesktopInstaller): string {
   return `Download for ${PLATFORM_TITLES[installer.os]}`;
 }
 
-export function DownloadPage({
-  onOpenLibrary,
-  onOpenDownload,
-  onOpenChangelog,
-  onOpenAbout,
-}: Props) {
+export function DownloadPage({ onOpenLibrary, onOpenChangelog, onOpenAbout }: Props) {
   const detectedOs = useMemo(() => detectDesktopOs(), []);
   const recommended = useMemo(
     () => DESKTOP_INSTALLERS.filter((installer) => installer.os === detectedOs),
@@ -73,7 +67,6 @@ export function DownloadPage({
         <PageMenu
           current="download"
           onOpenLibrary={onOpenLibrary}
-          onOpenDownload={onOpenDownload}
           onOpenChangelog={onOpenChangelog}
           onOpenAbout={onOpenAbout}
         />

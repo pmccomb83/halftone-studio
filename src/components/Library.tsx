@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import {
   ArrowRight,
+  Download,
   LibraryBig,
   LoaderCircle,
   Plus,
@@ -93,11 +94,24 @@ export function Library({
               <span className="install-label">Install app</span>
             </button>
           ) : null}
+          {showDownload ? (
+            <a
+              className="library-link library-download-link"
+              href={routePath({ name: 'download' })}
+              onClick={(event) => {
+                if (!isPlainClick(event)) return;
+                event.preventDefault();
+                onOpenDownload();
+              }}
+              title="Download the desktop app"
+            >
+              <Download size={15} strokeWidth={1.9} aria-hidden="true" />
+              <span>Download desktop app</span>
+            </a>
+          ) : null}
           <PageMenu
             current="library"
-            showDownload={showDownload}
             onOpenLibrary={() => undefined}
-            onOpenDownload={onOpenDownload}
             onOpenChangelog={onOpenChangelog}
             onOpenAbout={onOpenAbout}
           />
