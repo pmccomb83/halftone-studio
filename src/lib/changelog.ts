@@ -14,6 +14,21 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.2.1',
+    date: '2026-12-28',
+    title: 'Install app button',
+    summary: 'The Install app button now shows in desktop browsers when the app is not installed.',
+    groups: [
+      {
+        title: 'Fixes',
+        items: [
+          'Show the Install app button on the Library page in desktop browsers.',
+          'Hide the Install app button when the app is already installed as a PWA or runs as the native desktop app.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.2.0',
     date: '2026-12-27',
     title: 'Studio menu',

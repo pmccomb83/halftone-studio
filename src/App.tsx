@@ -62,7 +62,7 @@ import { SaveCommentDialog } from './components/SaveCommentDialog';
 import { TransportBar } from './components/TransportBar';
 import { VersionHistory } from './components/VersionHistory';
 import { Meter } from './components/Meter';
-import { isMobileDevice } from './lib/device';
+import { canShowInstallButton } from './lib/device';
 import { mapDevices } from './lib/devices';
 import { parseRoute, pushRoute, replaceRoute } from './lib/router';
 import {
@@ -1105,7 +1105,6 @@ export default function App() {
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isMobile] = useState(isMobileDevice);
   const [offlineReady, setOfflineReady] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
   const [baseline, setBaseline] = useState<{ sig: string; revision: number }>({
@@ -4007,7 +4006,7 @@ export default function App() {
           onOpenChangelog={() => {
             void handleGoChangelog();
           }}
-          canInstall={isMobile && installPrompt !== null}
+          canInstall={canShowInstallButton() && installPrompt !== null}
           onInstall={() => {
             void handleInstall();
           }}
