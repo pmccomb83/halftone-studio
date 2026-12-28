@@ -1,5 +1,6 @@
 import type { MouseEvent } from 'react';
 import { Info } from 'lucide-react';
+import type { UpdateCheckResult } from '../lib/updates';
 import { PageMenu } from './PageMenu';
 
 const FREEBUFF_URL = 'https://freebuff.com/';
@@ -7,9 +8,14 @@ const ISSUES_URL = 'https://github.com/pmccomb83/studio/issues';
 
 type Props = {
   canCheckUpdates: boolean;
+  updateInfo: UpdateCheckResult | null;
+  updatePhase: 'idle' | 'downloading' | 'opened' | 'error';
+  updateProgressPercent: number | null;
+  updateError: string;
   updateCheckState: 'idle' | 'checking' | 'up-to-date' | 'error';
   updateCheckError: string;
   onCheckUpdates: () => void;
+  onInstallUpdate: () => void;
   onOpenLibrary: () => void;
   onOpenChangelog: () => void;
   onOpenAbout: () => void;
@@ -21,9 +27,14 @@ function isPlainClick(event: MouseEvent): boolean {
 
 export function AboutPage({
   canCheckUpdates,
+  updateInfo,
+  updatePhase,
+  updateProgressPercent,
+  updateError,
   updateCheckState,
   updateCheckError,
   onCheckUpdates,
+  onInstallUpdate,
   onOpenLibrary,
   onOpenChangelog,
   onOpenAbout,
@@ -64,22 +75,62 @@ export function AboutPage({
           </div>
           <div className="download-pick">
             <span className="download-pick-label">Version</span>
+            {canCheckUpdates && updateInfo ? (
+              <span className="about-update-version">New version v{updateInfo.version}</span>
+            ) : null}
             <span className="about-version-row">
               <span className="about-version" title={`Version ${__APP_VERSION__}`}>
                 v{__APP_VERSION__}
               </span>
               {canCheckUpdates ? (
-                <button
-                  type="button"
-                  className="about-check"
-                  disabled={updateCheckState === 'checking'}
-                  onClick={onCheckUpdates}
-                >
-                  {updateCheckState === 'checking' ? 'Checking…' : 'Check for updates'}
-                </button>
+                <>
+                  {updateInfo ? (
+                    <button
+                      type="button"
+                      className="about-update-btn"
+                      disabled={updatePhase === 'downloading'}
+                      onClick={onInstallUpdate}
+                    >
+                      {updatePhase === 'downloading'
+                        ? updateProgressPercent !== null
+                          ? `Downloading… ${updateProgressPercent}%`
+                          : 'Downloading…'
+                        : updateInfo.downloadUrl
+                          ? 'Update'
+                          : 'Open releases'}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="about-check"
+                    disabled={updateCheckState === 'checking'}
+                    onClick={onCheckUpdates}
+                  >
+                    {updateCheckState === 'checking' ? 'Checking…' : 'Check for updates'}
+                  </button>
+                </>
               ) : null}
             </span>
-            {updateCheckState === 'up-to-date' ? (
+            {updatePhase === 'opened' ? (
+              <span className="download-pick-hint about-update-status">
+                Installer opened. Follow the steps, then restart the app to finish updating to v
+                {updateInfo?.version}.
+              </span>
+            ) : updatePhase === 'error' ? (
+              <span className="download-pick-hint about-update-status" role="alert">
+                {updateError}{' '}
+                {updateInfo ? (
+                  <a
+                    className="about-link"
+                    href={updateInfo.releaseUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open releases
+                  </a>
+                ) : null}
+              </span>
+            ) : updateCheckState === 'up-to-date' ? (
               <span className="download-pick-hint about-update-status">
                 You have the latest version.
               </span>

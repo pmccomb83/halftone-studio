@@ -1110,7 +1110,6 @@ export default function App() {
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
-  const [updateHidden, setUpdateHidden] = useState(false);
   const [updatePhase, setUpdatePhase] = useState<'idle' | 'downloading' | 'opened' | 'error'>('idle');
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
   const [updateError, setUpdateError] = useState('');
@@ -1361,9 +1360,9 @@ export default function App() {
       const result = await bridge.checkForUpdates();
       if (result.status === 'available') {
         setUpdateInfo(result);
-        setUpdateHidden(false);
         setUpdateCheckState('idle');
       } else {
+        setUpdateInfo(null);
         setUpdateCheckState('up-to-date');
       }
     } catch (error) {
@@ -4110,70 +4109,6 @@ export default function App() {
       <div className="grain" aria-hidden="true" />
       <h1 className="sr-only">Halftone Studio — record and master music</h1>
 
-      {updateInfo && !updateHidden ? (
-        <aside className="update-banner" role="status" aria-live="polite" aria-label="App update">
-          <span className="update-icon" aria-hidden="true">
-            {updatePhase === 'downloading' ? (
-              <LoaderCircle size={17} className="spin" />
-            ) : (
-              <Download size={17} strokeWidth={2} />
-            )}
-          </span>
-          <div className="update-copy">
-            <strong className="update-title">Update available</strong>
-            {updatePhase === 'opened' ? (
-              <span>
-                Installer opened. Follow the steps, then restart the app to finish updating to
-                v{updateInfo.version}.
-              </span>
-            ) : updatePhase === 'error' ? (
-              <span role="alert">
-                {updateError}{' '}
-                <a
-                  className="update-link"
-                  href={updateInfo.releaseUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open releases
-                </a>
-              </span>
-            ) : updatePhase === 'downloading' ? (
-              <span>
-                Downloading v{updateInfo.version}…{' '}
-                {updateProgressPercent !== null
-                  ? `${updateProgressPercent}%`
-                  : 'this can take a minute.'}
-              </span>
-            ) : (
-              <span>
-                Version {updateInfo.version} is ready. You have {updateInfo.currentVersion}.
-              </span>
-            )}
-          </div>
-          {updatePhase === 'idle' || updatePhase === 'error' ? (
-            <button
-              type="button"
-              className="update-btn"
-              onClick={() => {
-                void handleInstallUpdate();
-              }}
-            >
-              {updateInfo.downloadUrl ? `Update to v${updateInfo.version}` : 'Open releases'}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="update-close"
-            onClick={() => setUpdateHidden(true)}
-            aria-label="Dismiss update"
-            title="Dismiss update"
-          >
-            <X size={14} strokeWidth={2} aria-hidden="true" />
-          </button>
-        </aside>
-      ) : null}
-
       {view === 'library' ? (
         <Library
           songs={library}
@@ -4233,10 +4168,17 @@ export default function App() {
       ) : view === 'about' ? (
         <AboutPage
           canCheckUpdates={isNativeDesktopApp() && desktopBridge() !== null}
+          updateInfo={updateInfo}
+          updatePhase={updatePhase}
+          updateProgressPercent={updateProgressPercent}
+          updateError={updateError}
           updateCheckState={updateCheckState}
           updateCheckError={updateCheckError}
           onCheckUpdates={() => {
             void handleCheckUpdates();
+          }}
+          onInstallUpdate={() => {
+            void handleInstallUpdate();
           }}
           onOpenLibrary={() => {
             void handleGoLibrary();

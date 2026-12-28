@@ -4551,112 +4551,6 @@ input[type='range'] {
 }
 
 /* --------------------------------------------------------------------------
-   Desktop update banner
-   -------------------------------------------------------------------------- */
-
-.update-banner {
-  position: fixed;
-  left: 24px;
-  bottom: 24px;
-  z-index: 55;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  max-width: min(460px, calc(100vw - 32px));
-  padding: 12px 12px 12px 13px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 14px;
-  background: #1f1d19;
-  color: #f8efe3;
-  font-size: 12.5px;
-  line-height: 1.45;
-  box-shadow: 0 20px 40px -20px rgba(0, 0, 0, 0.75);
-  animation: toastIn 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-
-.update-icon {
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: rgba(242, 107, 69, 0.22);
-  color: #ffab8c;
-}
-
-.update-copy {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  padding-top: 1px;
-}
-
-.update-title {
-  color: #fff;
-}
-
-.update-copy span {
-  color: rgba(247, 239, 228, 0.82);
-}
-
-.update-link {
-  color: #ffd1bd;
-  text-decoration: underline;
-}
-
-.update-btn {
-  flex: 0 0 auto;
-  align-self: center;
-  min-height: 34px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 8px;
-  background: linear-gradient(180deg, #ff7a4d, #ef5a32);
-  color: #1d0e08;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-  transition:
-    background 0.15s,
-    transform 0.15s;
-}
-
-.update-btn:hover {
-  background: linear-gradient(180deg, #ff8b60, #f26b45);
-  transform: translateY(-1px);
-}
-
-.update-close {
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: rgba(247, 239, 228, 0.55);
-}
-
-.update-close:hover {
-  background: rgba(247, 239, 228, 0.1);
-  color: #fff;
-}
-
-@media (max-width: 640px) {
-  .update-banner {
-    left: 16px;
-    right: 16px;
-    bottom: 16px;
-    max-width: none;
-  }
-}
-
-/* --------------------------------------------------------------------------
    Song library
    -------------------------------------------------------------------------- */
 
@@ -9591,6 +9485,36 @@ button.library-new {
 }
 
 .about-check:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.about-update-version {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--orange-bright);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.about-update-btn {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #ff7a4d, #ef5a32);
+  color: #1d0e08;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.about-update-btn:hover:not(:disabled),
+.about-update-btn:focus-visible {
+  background: linear-gradient(180deg, #ff8b60, #f26b45);
+}
+
+.about-update-btn:disabled {
   opacity: 0.6;
   cursor: default;
 }
