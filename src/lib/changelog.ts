@@ -14,6 +14,25 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.4.0',
+    date: '2026-12-28',
+    title: 'Desktop app updates',
+    summary:
+      'The native desktop app checks for updates on load and can install a new version from the About page.',
+    groups: [
+      {
+        title: 'Features',
+        items: [
+          'Check for a newer desktop app version when the app loads.',
+          'Show a new version number and an Update button on the About page when an update is available.',
+          'Add a Check for updates button on the About page.',
+          'Show download progress while the update downloads.',
+          'Make the downloaded Linux AppImage runnable before it opens.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.3.0',
     date: '2026-12-28',
     title: 'Page menu and About page',
