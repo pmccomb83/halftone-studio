@@ -226,6 +226,11 @@ if (!hasSingleInstanceLock) {
       }
       await file.close();
 
+      // Linux AppImage files must be executable before the desktop can open them.
+      if (process.platform === 'linux' && /\.AppImage$/i.test(dest)) {
+        await fs.chmod(dest, 0o755);
+      }
+
       const openError = await shell.openPath(dest);
       if (openError) throw new Error(openError);
       return { ok: true, fileName: path.basename(fileName) };
