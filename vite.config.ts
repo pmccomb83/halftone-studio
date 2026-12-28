@@ -74,11 +74,13 @@ export default defineConfig(({ mode }) => {
     server: {
       host: '0.0.0.0',
       port: 3000,
+      headers: { 'Cache-Control': 'no-store' },
     },
     preview: {
       host: '0.0.0.0',
       port: 3000,
       allowedHosts: previewHost ? [previewHost] : [],
+      headers: { 'Cache-Control': 'no-store' },
     },
   };
 });
