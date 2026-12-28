@@ -30,6 +30,7 @@ type Props = {
   onOpenChangelog: () => void;
   canInstall: boolean;
   onInstall: () => void;
+  showDownload: boolean;
 };
 
 function plural(count: number, word: string): string {
@@ -60,6 +61,7 @@ export function Library({
   onOpenChangelog,
   canInstall,
   onInstall,
+  showDownload,
 }: Props) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -100,19 +102,21 @@ export function Library({
             </button>
           ) : null}
           <div className="library-header-links">
-            <a
-              className="library-link library-download-link"
-              href={routePath({ name: 'download' })}
-              onClick={(event) => {
-                if (!isPlainClick(event)) return;
-                event.preventDefault();
-                onOpenDownload();
-              }}
-              title="Download the desktop app"
-            >
-              <Download size={15} strokeWidth={1.9} aria-hidden="true" />
-              <span>Download desktop app</span>
-            </a>
+            {showDownload ? (
+              <a
+                className="library-link library-download-link"
+                href={routePath({ name: 'download' })}
+                onClick={(event) => {
+                  if (!isPlainClick(event)) return;
+                  event.preventDefault();
+                  onOpenDownload();
+                }}
+                title="Download the desktop app"
+              >
+                <Download size={15} strokeWidth={1.9} aria-hidden="true" />
+                <span>Download desktop app</span>
+              </a>
+            ) : null}
             <a
               className="library-link library-changelog-link"
               href={routePath({ name: 'changelog' })}
