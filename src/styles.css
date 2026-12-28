@@ -9451,12 +9451,76 @@ button.library-new {
   padding-bottom: 8px;
 }
 
+.about-version-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .about-version {
   color: var(--ink);
   font-family: var(--font-mono);
   font-size: 18px;
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+
+.about-check {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.about-check:hover:not(:disabled),
+.about-check:focus-visible {
+  border-color: var(--orange-bright);
+  color: var(--orange-bright);
+}
+
+.about-check:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.about-update-version {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--orange-bright);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.about-update-btn {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #ff7a4d, #ef5a32);
+  color: #1d0e08;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.about-update-btn:hover:not(:disabled),
+.about-update-btn:focus-visible {
+  background: linear-gradient(180deg, #ff8b60, #f26b45);
+}
+
+.about-update-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.about-update-status {
+  display: block;
 }
 
 .about-link {

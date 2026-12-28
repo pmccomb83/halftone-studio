@@ -3,7 +3,9 @@
 const {
   app,
   BrowserWindow,
+  ipcMain,
   Menu,
+  net,
   protocol,
   session,
   shell,
@@ -18,6 +20,10 @@ const APP_HOST = 'halftone';
 const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL || '';
 const DIST_DIR = path.join(app.getAppPath(), 'dist');
+const REPO_URL = 'https://github.com/pmccomb83/studio';
+const LATEST_RELEASE_API = 'https://api.github.com/repos/pmccomb83/studio/releases/latest';
+const UPDATE_ASSET_NAME = /^Halftone-Studio-[^/]+\.(dmg|exe|AppImage)$/i;
+let activeUpdateDownload = null;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -93,6 +99,148 @@ if (!hasSingleInstanceLock) {
   function openExternal(rawUrl) {
     if (/^(https?:|mailto:)/i.test(rawUrl)) {
       void shell.openExternal(rawUrl);
+    }
+  }
+
+  function parseVersion(value) {
+    return String(value)
+      .replace(/^v/i, '')
+      .split('-')[0]
+      .split('.')
+      .slice(0, 3)
+      .map((part) => Number.parseInt(part, 10) || 0);
+  }
+
+  function isNewerVersion(latest, current) {
+    const next = parseVersion(latest);
+    const now = parseVersion(current);
+    for (let index = 0; index < 3; index += 1) {
+      if (next[index] !== now[index]) return next[index] > now[index];
+    }
+    return false;
+  }
+
+  function updateAssetFor(assets, platform, arch) {
+    const suffix =
+      platform === 'darwin'
+        ? arch === 'arm64'
+          ? '-mac-arm64.dmg'
+          : '-mac-x64.dmg'
+        : platform === 'win32'
+          ? '-win-x64.exe'
+          : platform === 'linux'
+            ? arch === 'arm64'
+              ? '-linux-arm64.AppImage'
+              : '-linux-x86_64.AppImage'
+            : null;
+    if (!suffix) return null;
+    const asset = assets.find(
+      (item) =>
+        item &&
+        typeof item.name === 'string' &&
+        item.name.startsWith('Halftone-Studio-') &&
+        item.name.endsWith(suffix),
+    );
+    if (!asset) return null;
+    const url = typeof asset.browser_download_url === 'string' ? asset.browser_download_url : '';
+    if (!url.startsWith(`${REPO_URL}/releases/download/`)) return null;
+    return { name: asset.name, url };
+  }
+
+  async function checkForUpdates() {
+    const currentVersion = app.getVersion();
+    const response = await net.fetch(LATEST_RELEASE_API, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': `Halftone-Studio/${currentVersion}`,
+      },
+    });
+    if (!response.ok) {
+      throw new Error(`GitHub Releases returned status ${response.status}.`);
+    }
+    const release = await response.json();
+    const version =
+      release && typeof release.tag_name === 'string'
+        ? release.tag_name.replace(/^v/i, '').trim()
+        : '';
+    if (!version) throw new Error('The latest release has no version tag.');
+    const asset = updateAssetFor(
+      Array.isArray(release.assets) ? release.assets : [],
+      process.platform,
+      process.arch,
+    );
+    return {
+      status: isNewerVersion(version, currentVersion) ? 'available' : 'up-to-date',
+      currentVersion,
+      version,
+      downloadUrl: asset ? asset.url : null,
+      fileName: asset ? asset.name : null,
+      releaseUrl:
+        typeof release.html_url === 'string' ? release.html_url : `${REPO_URL}/releases`,
+    };
+  }
+
+  async function downloadUpdate(rawUrl, sender) {
+    if (
+      typeof rawUrl !== 'string' ||
+      !rawUrl.startsWith(`${REPO_URL}/releases/download/`)
+    ) {
+      throw new Error('That update link is not from this project.');
+    }
+    if (activeUpdateDownload) return activeUpdateDownload;
+
+    const run = async () => {
+      const response = await net.fetch(rawUrl);
+      if (!response.ok || !response.body) {
+        throw new Error(`The update download failed with status ${response.status}.`);
+      }
+      const fileName = decodeURIComponent(
+        new URL(rawUrl).pathname.split('/').pop() || '',
+      );
+      if (!UPDATE_ASSET_NAME.test(fileName)) {
+        throw new Error('The update file has an unexpected name.');
+      }
+      const dir = path.join(app.getPath('temp'), 'halftone-studio-updates');
+      await fs.mkdir(dir, { recursive: true });
+      const dest = path.join(dir, path.basename(fileName));
+      const total = Number(response.headers.get('content-length')) || null;
+
+      const file = await fs.open(dest, 'w');
+      let received = 0;
+      try {
+        const reader = response.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          await file.write(value);
+          received += value.byteLength;
+          if (!sender.isDestroyed()) {
+            sender.send('updates:progress', { received, total });
+          }
+        }
+      } catch (error) {
+        await file.close().catch(() => {});
+        await fs.rm(dest, { force: true }).catch(() => {});
+        throw error;
+      }
+      await file.close();
+
+      // Linux AppImage files must be executable before the desktop can open them.
+      if (process.platform === 'linux' && /\.AppImage$/i.test(dest)) {
+        await fs.chmod(dest, 0o755);
+      }
+
+      const openError = await shell.openPath(dest);
+      if (openError) throw new Error(openError);
+      return { ok: true, fileName: path.basename(fileName) };
+    };
+
+    activeUpdateDownload = run();
+    try {
+      return await activeUpdateDownload;
+    } finally {
+      activeUpdateDownload = null;
     }
   }
 
@@ -267,6 +415,7 @@ if (!hasSingleInstanceLock) {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        preload: path.join(__dirname, 'preload.cjs'),
         // Keep playback and metronome timers running when the window is hidden.
         backgroundThrottling: false,
       },
@@ -303,6 +452,8 @@ if (!hasSingleInstanceLock) {
     protocol.handle(APP_SCHEME, handleAppRequest);
     setUpPermissions();
     setUpMenu();
+    ipcMain.handle('updates:check', () => checkForUpdates());
+    ipcMain.handle('updates:download', (event, url) => downloadUpdate(url, event.sender));
     mainWindow = createWindow();
 
     app.on('activate', () => {

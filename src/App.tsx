@@ -63,6 +63,11 @@ import { TransportBar } from './components/TransportBar';
 import { VersionHistory } from './components/VersionHistory';
 import { Meter } from './components/Meter';
 import { canShowInstallButton, isNativeDesktopApp } from './lib/device';
+import {
+  desktopBridge,
+  type UpdateCheckResult,
+  type UpdateProgress,
+} from './lib/updates';
 import { mapDevices } from './lib/devices';
 import { parseRoute, pushRoute, replaceRoute } from './lib/router';
 import {
@@ -1104,6 +1109,14 @@ export default function App() {
   const [studioMenuOpen, setStudioMenuOpen] = useState(false);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [updatePhase, setUpdatePhase] = useState<'idle' | 'downloading' | 'opened' | 'error'>('idle');
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
+  const [updateError, setUpdateError] = useState('');
+  const [updateCheckState, setUpdateCheckState] = useState<
+    'idle' | 'checking' | 'up-to-date' | 'error'
+  >('idle');
+  const [updateCheckError, setUpdateCheckError] = useState('');
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [offlineReady, setOfflineReady] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
@@ -1315,6 +1328,69 @@ export default function App() {
     },
     [],
   );
+
+  useEffect(() => {
+    if (!isNativeDesktopApp()) return;
+    const bridge = desktopBridge();
+    if (!bridge) return;
+    let cancelled = false;
+    const stopProgress = bridge.onUpdateProgress((progress) => {
+      if (!cancelled) setUpdateProgress(progress);
+    });
+    bridge
+      .checkForUpdates()
+      .then((result) => {
+        if (!cancelled && result.status === 'available') setUpdateInfo(result);
+      })
+      .catch((error) => {
+        console.warn('Could not check for desktop updates.', error);
+      });
+    return () => {
+      cancelled = true;
+      stopProgress();
+    };
+  }, []);
+
+  const handleCheckUpdates = useCallback(async () => {
+    const bridge = desktopBridge();
+    if (!bridge) return;
+    setUpdateCheckState('checking');
+    setUpdateCheckError('');
+    try {
+      const result = await bridge.checkForUpdates();
+      if (result.status === 'available') {
+        setUpdateInfo(result);
+        setUpdateCheckState('idle');
+      } else {
+        setUpdateInfo(null);
+        setUpdateCheckState('up-to-date');
+      }
+    } catch (error) {
+      console.warn('Could not check for desktop updates.', error);
+      setUpdateCheckState('error');
+      setUpdateCheckError(errorText(error, 'The update check failed.'));
+    }
+  }, []);
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (!updateInfo) return;
+    const bridge = desktopBridge();
+    if (!bridge) return;
+    if (!updateInfo.downloadUrl) {
+      window.open(updateInfo.releaseUrl, '_blank', 'noreferrer');
+      return;
+    }
+    setUpdatePhase('downloading');
+    setUpdateProgress(null);
+    setUpdateError('');
+    try {
+      await bridge.downloadUpdate(updateInfo.downloadUrl);
+      setUpdatePhase('opened');
+    } catch (error) {
+      setUpdatePhase('error');
+      setUpdateError(errorText(error, 'The update could not be downloaded.'));
+    }
+  }, [updateInfo]);
 
   const getInputLevel = useCallback(() => engine.getInputLevel(), [engine]);
   const getOutputLevel = useCallback(() => engine.getOutputLevel(), [engine]);
@@ -3971,6 +4047,9 @@ export default function App() {
     (!dirty && songId !== null);
 
   const masterOnTarget = loudnessDelta !== null && Math.abs(loudnessDelta) <= 0.4 && !master.bypass;
+  const updateProgressPercent = updateProgress?.total
+    ? clamp(Math.round((updateProgress.received / updateProgress.total) * 100), 0, 100)
+    : null;
 
   const closeStudioMenu = useCallback(() => {
     setStudioMenuOpen(false);
@@ -4088,6 +4167,19 @@ export default function App() {
         />
       ) : view === 'about' ? (
         <AboutPage
+          canCheckUpdates={isNativeDesktopApp() && desktopBridge() !== null}
+          updateInfo={updateInfo}
+          updatePhase={updatePhase}
+          updateProgressPercent={updateProgressPercent}
+          updateError={updateError}
+          updateCheckState={updateCheckState}
+          updateCheckError={updateCheckError}
+          onCheckUpdates={() => {
+            void handleCheckUpdates();
+          }}
+          onInstallUpdate={() => {
+            void handleInstallUpdate();
+          }}
           onOpenLibrary={() => {
             void handleGoLibrary();
           }}
