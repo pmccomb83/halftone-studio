@@ -3,7 +3,7 @@
 These rules apply to all work in this repository.
 
 1. Before you write any code, find the GitHub issue for the task.
-2. When you start work on the issue, move it to **In Progress** on the GitHub project.
+2. When you start work on the issue, move it to **In Progress** on the GitHub project. The project is the user project **Halftone Studio** (project number 2, https://github.com/users/pmccomb83/projects/2, node ID `PVT_kwHOAA0B8M4BxA_5`). Use the project Status field (node ID `PVTSSF_lAHOAA0B8M4BxA_5zhu69i4`) and the **In Progress** option (ID `47fc9ee4`). Pass the field node ID, not the numeric REST field ID. Find the project item node ID for the issue, set Status to In Progress, then read the item again and confirm that Status is **In Progress**. If the issue is not in the project yet, add it first. Do not start work until Status is **In Progress**.
 3. Create a branch named `#<issue number>`. For example, issue #3 uses the branch `#3`. Do all work on that branch.
 4. If the task names no issue, ask the user if an issue should be created on GitHub first. Wait for their answer before you create a branch or make a commit.
 5. When you finish your work, commit your changes and push them to the feature branch.
