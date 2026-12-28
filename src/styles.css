@@ -5357,6 +5357,10 @@ input[type='range'] {
    -------------------------------------------------------------------------- */
 
 @media (max-width: 760px) {
+  .library-download-link {
+    display: none;
+  }
+
   .library-hero {
     padding: 20px 20px 20px;
     border-radius: 22px;
