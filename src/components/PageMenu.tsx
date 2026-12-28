@@ -114,7 +114,7 @@ export function PageMenu({
             onClick={() => setOpen(false)}
           >
             <GitHubIcon />
-            <span className="studio-menu-label">Source code on GitHub</span>
+            <span className="studio-menu-label">GitHub</span>
           </a>
         </div>
       ) : null}
