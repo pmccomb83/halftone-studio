@@ -9557,12 +9557,46 @@ button.library-new {
   padding-bottom: 8px;
 }
 
+.about-version-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .about-version {
   color: var(--ink);
   font-family: var(--font-mono);
   font-size: 18px;
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+
+.about-check {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.about-check:hover:not(:disabled),
+.about-check:focus-visible {
+  border-color: var(--orange-bright);
+  color: var(--orange-bright);
+}
+
+.about-check:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.about-update-status {
+  display: block;
 }
 
 .about-link {

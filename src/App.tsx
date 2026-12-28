@@ -1114,6 +1114,10 @@ export default function App() {
   const [updatePhase, setUpdatePhase] = useState<'idle' | 'downloading' | 'opened' | 'error'>('idle');
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
   const [updateError, setUpdateError] = useState('');
+  const [updateCheckState, setUpdateCheckState] = useState<
+    'idle' | 'checking' | 'up-to-date' | 'error'
+  >('idle');
+  const [updateCheckError, setUpdateCheckError] = useState('');
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [offlineReady, setOfflineReady] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
@@ -1346,6 +1350,27 @@ export default function App() {
       cancelled = true;
       stopProgress();
     };
+  }, []);
+
+  const handleCheckUpdates = useCallback(async () => {
+    const bridge = desktopBridge();
+    if (!bridge) return;
+    setUpdateCheckState('checking');
+    setUpdateCheckError('');
+    try {
+      const result = await bridge.checkForUpdates();
+      if (result.status === 'available') {
+        setUpdateInfo(result);
+        setUpdateHidden(false);
+        setUpdateCheckState('idle');
+      } else {
+        setUpdateCheckState('up-to-date');
+      }
+    } catch (error) {
+      console.warn('Could not check for desktop updates.', error);
+      setUpdateCheckState('error');
+      setUpdateCheckError(errorText(error, 'The update check failed.'));
+    }
   }, []);
 
   const handleInstallUpdate = useCallback(async () => {
@@ -4207,6 +4232,12 @@ export default function App() {
         />
       ) : view === 'about' ? (
         <AboutPage
+          canCheckUpdates={isNativeDesktopApp() && desktopBridge() !== null}
+          updateCheckState={updateCheckState}
+          updateCheckError={updateCheckError}
+          onCheckUpdates={() => {
+            void handleCheckUpdates();
+          }}
           onOpenLibrary={() => {
             void handleGoLibrary();
           }}

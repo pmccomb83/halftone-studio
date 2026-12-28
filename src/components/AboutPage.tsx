@@ -6,6 +6,10 @@ const FREEBUFF_URL = 'https://freebuff.com/';
 const ISSUES_URL = 'https://github.com/pmccomb83/studio/issues';
 
 type Props = {
+  canCheckUpdates: boolean;
+  updateCheckState: 'idle' | 'checking' | 'up-to-date' | 'error';
+  updateCheckError: string;
+  onCheckUpdates: () => void;
   onOpenLibrary: () => void;
   onOpenChangelog: () => void;
   onOpenAbout: () => void;
@@ -15,7 +19,15 @@ function isPlainClick(event: MouseEvent): boolean {
   return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
 }
 
-export function AboutPage({ onOpenLibrary, onOpenChangelog, onOpenAbout }: Props) {
+export function AboutPage({
+  canCheckUpdates,
+  updateCheckState,
+  updateCheckError,
+  onCheckUpdates,
+  onOpenLibrary,
+  onOpenChangelog,
+  onOpenAbout,
+}: Props) {
   return (
     <>
       <header className="topbar shell">
@@ -52,9 +64,30 @@ export function AboutPage({ onOpenLibrary, onOpenChangelog, onOpenAbout }: Props
           </div>
           <div className="download-pick">
             <span className="download-pick-label">Version</span>
-            <span className="about-version" title={`Version ${__APP_VERSION__}`}>
-              v{__APP_VERSION__}
+            <span className="about-version-row">
+              <span className="about-version" title={`Version ${__APP_VERSION__}`}>
+                v{__APP_VERSION__}
+              </span>
+              {canCheckUpdates ? (
+                <button
+                  type="button"
+                  className="about-check"
+                  disabled={updateCheckState === 'checking'}
+                  onClick={onCheckUpdates}
+                >
+                  {updateCheckState === 'checking' ? 'Checking…' : 'Check for updates'}
+                </button>
+              ) : null}
             </span>
+            {updateCheckState === 'up-to-date' ? (
+              <span className="download-pick-hint about-update-status">
+                You have the latest version.
+              </span>
+            ) : updateCheckState === 'error' ? (
+              <span className="download-pick-hint about-update-status" role="alert">
+                {updateCheckError}
+              </span>
+            ) : null}
             <a
               className="download-pick-hint about-link"
               href="/changelog"
