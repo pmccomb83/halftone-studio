@@ -1,21 +1,19 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import {
   ArrowRight,
-  Download,
   LibraryBig,
   LoaderCircle,
   Plus,
   SlidersHorizontal,
   Smartphone,
-  Sparkles,
   StickyNote,
   Trash2,
   Upload,
   Waves,
 } from 'lucide-react';
-import { REPO_URL } from '../lib/downloads';
 import { formatDuration, formatRelativeTime } from '../lib/presets';
 import { routePath } from '../lib/router';
+import { PageMenu } from './PageMenu';
 import type { LibrarySong } from '../types';
 
 type Props = {
@@ -28,6 +26,7 @@ type Props = {
   onImportSong: (file: File) => void;
   onOpenDownload: () => void;
   onOpenChangelog: () => void;
+  onOpenAbout: () => void;
   canInstall: boolean;
   onInstall: () => void;
 };
@@ -40,14 +39,6 @@ function isPlainClick(event: MouseEvent): boolean {
   return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
 }
 
-function GitHubIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width={17} height={17} fill="currentColor" aria-hidden="true">
-      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
-    </svg>
-  );
-}
-
 export function Library({
   songs,
   loading,
@@ -58,6 +49,7 @@ export function Library({
   onImportSong,
   onOpenDownload,
   onOpenChangelog,
+  onOpenAbout,
   canInstall,
   onInstall,
 }: Props) {
@@ -99,45 +91,14 @@ export function Library({
               <span className="install-label">Install app</span>
             </button>
           ) : null}
-          <div className="library-header-links">
-            <a
-              className="library-link library-download-link"
-              href={routePath({ name: 'download' })}
-              onClick={(event) => {
-                if (!isPlainClick(event)) return;
-                event.preventDefault();
-                onOpenDownload();
-              }}
-              title="Download the desktop app"
-            >
-              <Download size={15} strokeWidth={1.9} aria-hidden="true" />
-              <span>Download desktop app</span>
-            </a>
-            <a
-              className="library-link library-changelog-link"
-              href={routePath({ name: 'changelog' })}
-              onClick={(event) => {
-                if (!isPlainClick(event)) return;
-                event.preventDefault();
-                onOpenChangelog();
-              }}
-              title="See what is new in Halftone Studio"
-            >
-              <Sparkles size={15} strokeWidth={1.9} aria-hidden="true" />
-              <span>Changelog</span>
-            </a>
-          </div>
+          <PageMenu
+            current="library"
+            onOpenLibrary={() => undefined}
+            onOpenDownload={onOpenDownload}
+            onOpenChangelog={onOpenChangelog}
+            onOpenAbout={onOpenAbout}
+          />
         </div>
-        <a
-          className="library-link library-github-link"
-          href={REPO_URL}
-          target="_blank"
-          rel="noreferrer"
-          aria-label="View the Halftone Studio source code on GitHub"
-          title="View the Halftone Studio source code on GitHub"
-        >
-          <GitHubIcon />
-        </a>
       </header>
 
       <main className="shell library-page">
@@ -359,13 +320,6 @@ export function Library({
           </ul>
         )}
 
-        <footer className="app-foot">
-          <span>Private by design — songs stay on this device.</span>
-          <span className="app-foot-note">Halftone Studio · built for headphones and honest takes</span>
-          <span className="app-foot-version" title={`Version ${__APP_VERSION__}`}>
-            v{__APP_VERSION__}
-          </span>
-        </footer>
       </main>
     </>
   );

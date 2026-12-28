@@ -14,6 +14,24 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.3.0',
+    date: '2026-12-28',
+    title: 'Page menu and About page',
+    summary:
+      'The Library, Download, Changelog, and About pages now share one page menu, and the page footers are gone.',
+    groups: [
+      {
+        title: 'Improvements',
+        items: [
+          'Add a page drop-down menu to the Library, Download, Changelog, and About pages.',
+          'Move the page links and the GitHub link into the page menu.',
+          'Add an About page with the app version, project story, and links to FreeBuff and GitHub Issues.',
+          'Remove the page footers from every page.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.2.1',
     date: '2026-12-28',
     title: 'Install app button',

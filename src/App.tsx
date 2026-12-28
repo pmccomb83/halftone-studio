@@ -10,7 +10,6 @@ import {
   History,
   Info,
   LoaderCircle,
-  LockKeyhole,
   Menu,
   Mic,
   Redo2,
@@ -49,6 +48,7 @@ import { transposeAudio } from './audio/transpose';
 import { downloadBlob, encodeWav } from './audio/wav';
 import { createZip, readZip, type ZipEntry } from './audio/zip';
 import { Arrangement, type SelectedClip } from './components/Arrangement';
+import { AboutPage } from './components/AboutPage';
 import { ChangelogPage } from './components/ChangelogPage';
 import { DeviceSelect } from './components/DeviceSelect';
 import { DownloadPage } from './components/DownloadPage';
@@ -1042,7 +1042,7 @@ export default function App() {
   const engine = engineRef.current;
 
   const [hydrated, setHydrated] = useState(false);
-  const [view, setView] = useState<'library' | 'studio' | 'download' | 'changelog'>('library');
+  const [view, setView] = useState<'library' | 'studio' | 'download' | 'changelog' | 'about'>('library');
   const [songId, setSongId] = useState<string | null>(null);
   const [library, setLibrary] = useState<LibrarySong[]>([]);
   const [openingSongId, setOpeningSongId] = useState<string | null>(null);
@@ -1817,6 +1817,9 @@ export default function App() {
       } else if (initialRoute?.name === 'changelog') {
         applyBlankDraft('Untitled session');
         setView('changelog');
+      } else if (initialRoute?.name === 'about') {
+        applyBlankDraft('Untitled session');
+        setView('about');
       } else if (loadedSong) {
         applyLoadedSong(loadedSong.id, loadedSong.doc, loadedSong.audio);
         setView(initialRoute?.name === 'song' ? 'studio' : 'library');
@@ -2466,6 +2469,8 @@ export default function App() {
       replaceRoute({ name: 'download' });
     } else if (viewRef.current === 'changelog') {
       replaceRoute({ name: 'changelog' });
+    } else if (viewRef.current === 'about') {
+      replaceRoute({ name: 'about' });
     } else {
       replaceRoute({ name: 'library' });
     }
@@ -2654,6 +2659,46 @@ export default function App() {
       setView('changelog');
     } catch (error) {
       notify(errorText(error, 'Could not open the changelog.'), 'error');
+      if (fromHistory) restoreCurrentRoute();
+    } finally {
+      busySwitchRef.current = false;
+    }
+  };
+
+  const handleGoAbout = async (fromHistory = false) => {
+    if (busySwitchRef.current || savingRef.current) {
+      if (fromHistory) restoreCurrentRoute();
+      return;
+    }
+    busySwitchRef.current = true;
+    try {
+      if (isRecordingRef.current) {
+        setTransportBusy(true);
+        const done = await finishRecording();
+        setTransportBusy(false);
+        if (done) notify(describeAddedClip(done), 'success');
+      }
+      if (!(await confirmLeave())) {
+        if (fromHistory) restoreCurrentRoute();
+        return;
+      }
+      if (isDirtyNow()) {
+        await discardUnsavedChanges();
+      }
+      if (engine.isPlaying()) {
+        engine.stopPlayback();
+        setIsPlaying(false);
+        setPosition(0);
+      }
+      setExportOpen(false);
+      selectedClipRef.current = null;
+      setSelectedClip(null);
+      setDrumEditor(null);
+      if (fromHistory) replaceRoute({ name: 'about' });
+      else pushRoute({ name: 'about' });
+      setView('about');
+    } catch (error) {
+      notify(errorText(error, 'Could not open the about page.'), 'error');
       if (fromHistory) restoreCurrentRoute();
     } finally {
       busySwitchRef.current = false;
@@ -3838,6 +3883,7 @@ export default function App() {
       else if (route.name === 'new') void handleNewSong(true);
       else if (route.name === 'download') void handleGoDownload(true);
       else if (route.name === 'changelog') void handleGoChangelog(true);
+      else if (route.name === 'about') void handleGoAbout(true);
       else void handleOpenSong(route.songId, true);
     };
     window.addEventListener('popstate', onPopState);
@@ -3847,6 +3893,7 @@ export default function App() {
     handleGoLibrary,
     handleGoDownload,
     handleGoChangelog,
+    handleGoAbout,
     handleNewSong,
     handleOpenSong,
     restoreCurrentRoute,
@@ -4006,6 +4053,9 @@ export default function App() {
           onOpenChangelog={() => {
             void handleGoChangelog();
           }}
+          onOpenAbout={() => {
+            void handleGoAbout();
+          }}
           canInstall={canShowInstallButton() && installPrompt !== null}
           onInstall={() => {
             void handleInstall();
@@ -4013,14 +4063,47 @@ export default function App() {
         />
       ) : view === 'download' ? (
         <DownloadPage
-          onBackToLibrary={() => {
+          onOpenLibrary={() => {
             void handleGoLibrary();
+          }}
+          onOpenDownload={() => {
+            void handleGoDownload();
+          }}
+          onOpenChangelog={() => {
+            void handleGoChangelog();
+          }}
+          onOpenAbout={() => {
+            void handleGoAbout();
           }}
         />
       ) : view === 'changelog' ? (
         <ChangelogPage
-          onBackToLibrary={() => {
+          onOpenLibrary={() => {
             void handleGoLibrary();
+          }}
+          onOpenDownload={() => {
+            void handleGoDownload();
+          }}
+          onOpenChangelog={() => {
+            void handleGoChangelog();
+          }}
+          onOpenAbout={() => {
+            void handleGoAbout();
+          }}
+        />
+      ) : view === 'about' ? (
+        <AboutPage
+          onOpenLibrary={() => {
+            void handleGoLibrary();
+          }}
+          onOpenDownload={() => {
+            void handleGoDownload();
+          }}
+          onOpenChangelog={() => {
+            void handleGoChangelog();
+          }}
+          onOpenAbout={() => {
+            void handleGoAbout();
           }}
         />
       ) : (
@@ -4829,19 +4912,6 @@ export default function App() {
           }}
         />
 
-        <footer className="app-foot">
-          <span>
-            <LockKeyhole size={13} strokeWidth={1.9} aria-hidden="true" />
-            Private by design — takes stay on this device.
-          </span>
-          <span className="app-foot-note">
-            Halftone Studio · built for headphones and honest takes · Drum samples provided by
-            DrumGizmo.org (CC BY 4.0), Karoryfer, Versilian (CC0) and Oramics
-          </span>
-          <span className="app-foot-version" title={`Version ${__APP_VERSION__}`}>
-            v{__APP_VERSION__}
-          </span>
-        </footer>
       </main>
         </>
       )}

@@ -1,5 +1,5 @@
-import { useMemo, type MouseEvent } from 'react';
-import { ArrowLeft, Apple, Download, Monitor, Terminal, TriangleAlert } from 'lucide-react';
+import { useMemo } from 'react';
+import { Apple, Download, Monitor, Terminal, TriangleAlert } from 'lucide-react';
 import {
   DESKTOP_INSTALLERS,
   detectDesktopOs,
@@ -8,10 +8,13 @@ import {
   type DesktopInstaller,
   type DesktopOs,
 } from '../lib/downloads';
-import { routePath } from '../lib/router';
+import { PageMenu } from './PageMenu';
 
 type Props = {
-  onBackToLibrary: () => void;
+  onOpenLibrary: () => void;
+  onOpenDownload: () => void;
+  onOpenChangelog: () => void;
+  onOpenAbout: () => void;
 };
 
 const OS_LABEL: Record<DesktopOs, string> = {
@@ -29,10 +32,6 @@ const PLATFORM_TITLES: Record<DesktopInstaller['os'], string> = {
   linux: 'Linux',
 };
 
-function isPlainClick(event: MouseEvent): boolean {
-  return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
-}
-
 function PlatformIcon({ os }: { os: DesktopInstaller['os'] }) {
   if (os === 'mac') return <Apple size={21} strokeWidth={1.7} aria-hidden="true" />;
   if (os === 'windows') return <Monitor size={21} strokeWidth={1.7} aria-hidden="true" />;
@@ -44,7 +43,12 @@ function primaryLabel(installer: DesktopInstaller): string {
   return `Download for ${PLATFORM_TITLES[installer.os]}`;
 }
 
-export function DownloadPage({ onBackToLibrary }: Props) {
+export function DownloadPage({
+  onOpenLibrary,
+  onOpenDownload,
+  onOpenChangelog,
+  onOpenAbout,
+}: Props) {
   const detectedOs = useMemo(() => detectDesktopOs(), []);
   const recommended = useMemo(
     () => DESKTOP_INSTALLERS.filter((installer) => installer.os === detectedOs),
@@ -62,24 +66,17 @@ export function DownloadPage({ onBackToLibrary }: Props) {
             <span className="brand-tag">studio</span>
           </span>
         </div>
-        <a
-          className="library-link"
-          href={routePath({ name: 'library' })}
-          onClick={(event) => {
-            if (!isPlainClick(event)) return;
-            event.preventDefault();
-            onBackToLibrary();
-          }}
-          aria-label="Back to song library"
-          title="Back to song library"
-        >
-          <ArrowLeft size={15} strokeWidth={2.1} aria-hidden="true" />
-          <span>Library</span>
-        </a>
         <span className="library-crumb">
           <Download size={14} strokeWidth={1.9} aria-hidden="true" />
           Download
         </span>
+        <PageMenu
+          current="download"
+          onOpenLibrary={onOpenLibrary}
+          onOpenDownload={onOpenDownload}
+          onOpenChangelog={onOpenChangelog}
+          onOpenAbout={onOpenAbout}
+        />
       </header>
 
       <main className="shell download-page">
@@ -189,13 +186,6 @@ export function DownloadPage({ onBackToLibrary }: Props) {
           </p>
         </section>
 
-        <footer className="app-foot">
-          <span>Private by design — songs stay on this device.</span>
-          <span className="app-foot-note">Halftone Studio · built for headphones and honest takes</span>
-          <span className="app-foot-version" title={`Version ${__APP_VERSION__}`}>
-            v{__APP_VERSION__}
-          </span>
-        </footer>
       </main>
     </>
   );

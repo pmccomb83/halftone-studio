@@ -1,0 +1,116 @@
+import type { MouseEvent } from 'react';
+import { Info } from 'lucide-react';
+import { PageMenu } from './PageMenu';
+
+const FREEBUFF_URL = 'https://freebuff.com/';
+const ISSUES_URL = 'https://github.com/pmccomb83/studio/issues';
+
+type Props = {
+  onOpenLibrary: () => void;
+  onOpenDownload: () => void;
+  onOpenChangelog: () => void;
+  onOpenAbout: () => void;
+};
+
+function isPlainClick(event: MouseEvent): boolean {
+  return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
+}
+
+export function AboutPage({
+  onOpenLibrary,
+  onOpenDownload,
+  onOpenChangelog,
+  onOpenAbout,
+}: Props) {
+  return (
+    <>
+      <header className="topbar shell">
+        <div className="brand">
+          <img src="/icon.svg" alt="" width={42} height={42} className="brand-mark" />
+          <span className="brand-text">
+            <span className="brand-name">halftone</span>
+            <span className="brand-tag">studio</span>
+          </span>
+        </div>
+        <span className="library-crumb">
+          <Info size={14} strokeWidth={1.9} aria-hidden="true" />
+          About
+        </span>
+        <PageMenu
+          current="about"
+          onOpenLibrary={onOpenLibrary}
+          onOpenDownload={onOpenDownload}
+          onOpenChangelog={onOpenChangelog}
+          onOpenAbout={onOpenAbout}
+        />
+      </header>
+
+      <main className="shell download-page about-page">
+        <section className="download-hero" aria-labelledby="about-title">
+          <div className="download-hero-copy">
+            <span className="eyebrow">About</span>
+            <h2 className="download-title" id="about-title">
+              Halftone Studio.
+            </h2>
+            <p className="download-copy">
+              A warm, focused studio for recording takes and finishing your music with a
+              mastering chain.
+            </p>
+          </div>
+          <div className="download-pick">
+            <span className="download-pick-label">Version</span>
+            <span className="about-version" title={`Version ${__APP_VERSION__}`}>
+              v{__APP_VERSION__}
+            </span>
+            <a
+              className="download-pick-hint about-link"
+              href="/changelog"
+              onClick={(event) => {
+                if (!isPlainClick(event)) return;
+                event.preventDefault();
+                onOpenChangelog();
+              }}
+            >
+              See what changed
+            </a>
+          </div>
+        </section>
+
+        <div className="about-grid">
+          <section className="about-card" aria-labelledby="about-origin-title">
+            <h3 id="about-origin-title">How it started</h3>
+            <p>
+              Halftone Studio was first created using{' '}
+              <a href={FREEBUFF_URL} target="_blank" rel="noreferrer">
+                FreeBuff
+              </a>{' '}
+              as an experiment. It is also a replacement for an app that was used for recording,
+              after that app announced it would stop supporting recording on its free plan.
+            </p>
+          </section>
+
+          <section className="about-card" aria-labelledby="about-open-title">
+            <h3 id="about-open-title">Open source and free</h3>
+            <p>
+              This project is completely open source and free to use, fork, and change. Every song
+              and take stays on your device.
+            </p>
+          </section>
+
+          <section className="about-card" aria-labelledby="about-feedback-title">
+            <h3 id="about-feedback-title">Feedback</h3>
+            <p>
+              Feedback is always welcome. Create an issue to request a feature, report a bug, or
+              share an idea.
+            </p>
+            <p>
+              <a href={ISSUES_URL} target="_blank" rel="noreferrer">
+                Open an issue on GitHub
+              </a>
+            </p>
+          </section>
+        </div>
+      </main>
+    </>
+  );
+}

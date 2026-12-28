@@ -1,16 +1,14 @@
-import type { MouseEvent } from 'react';
-import { ArrowLeft, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { CHANGELOG } from '../lib/changelog';
 import { RELEASES_URL } from '../lib/downloads';
-import { routePath } from '../lib/router';
+import { PageMenu } from './PageMenu';
 
 type Props = {
-  onBackToLibrary: () => void;
+  onOpenLibrary: () => void;
+  onOpenDownload: () => void;
+  onOpenChangelog: () => void;
+  onOpenAbout: () => void;
 };
-
-function isPlainClick(event: MouseEvent): boolean {
-  return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
-}
 
 function formatDate(value: string): string {
   const date = new Date(`${value}T00:00:00Z`);
@@ -23,7 +21,12 @@ function formatDate(value: string): string {
   });
 }
 
-export function ChangelogPage({ onBackToLibrary }: Props) {
+export function ChangelogPage({
+  onOpenLibrary,
+  onOpenDownload,
+  onOpenChangelog,
+  onOpenAbout,
+}: Props) {
   const latest = CHANGELOG[0];
 
   return (
@@ -36,24 +39,17 @@ export function ChangelogPage({ onBackToLibrary }: Props) {
             <span className="brand-tag">studio</span>
           </span>
         </div>
-        <a
-          className="library-link"
-          href={routePath({ name: 'library' })}
-          onClick={(event) => {
-            if (!isPlainClick(event)) return;
-            event.preventDefault();
-            onBackToLibrary();
-          }}
-          aria-label="Back to song library"
-          title="Back to song library"
-        >
-          <ArrowLeft size={15} strokeWidth={2.1} aria-hidden="true" />
-          <span>Library</span>
-        </a>
         <span className="library-crumb">
           <Sparkles size={14} strokeWidth={1.9} aria-hidden="true" />
           Changelog
         </span>
+        <PageMenu
+          current="changelog"
+          onOpenLibrary={onOpenLibrary}
+          onOpenDownload={onOpenDownload}
+          onOpenChangelog={onOpenChangelog}
+          onOpenAbout={onOpenAbout}
+        />
       </header>
 
       <main className="shell download-page changelog-page">
@@ -122,13 +118,6 @@ export function ChangelogPage({ onBackToLibrary }: Props) {
           ))}
         </ol>
 
-        <footer className="app-foot">
-          <span>Private by design — songs stay on this device.</span>
-          <span className="app-foot-note">Halftone Studio · built for headphones and honest takes</span>
-          <span className="app-foot-version" title={`Version ${__APP_VERSION__}`}>
-            v{__APP_VERSION__}
-          </span>
-        </footer>
       </main>
     </>
   );
