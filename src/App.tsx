@@ -1830,6 +1830,7 @@ export default function App() {
               : 0,
             inputAutoGain:
               typeof legacyDoc.inputAutoGain === 'boolean' ? legacyDoc.inputAutoGain : true,
+            timelineMode: legacyDoc.timelineMode === 'beats' ? 'beats' : 'time',
           };
           settings = legacySettings;
           await saveSettings(legacySettings);
@@ -1884,6 +1885,9 @@ export default function App() {
         : 0;
       const savedAutoGain =
         typeof settings?.inputAutoGain === 'boolean' ? settings.inputAutoGain : true;
+      const savedTimelineMode: TimelineDisplayMode =
+        settings?.timelineMode === 'beats' ? 'beats' : 'time';
+      setTimelineMode(savedTimelineMode);
       setSelectedInputId(savedInputId);
       setSelectedOutputId(savedOutputId);
       setInputGainDb(savedGain);
@@ -2174,10 +2178,11 @@ export default function App() {
         outputId: selectedOutputId,
         inputGainDb,
         inputAutoGain,
+        timelineMode,
       }).catch((error) => console.warn('Could not save the settings.', error));
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [hydrated, songId, selectedInputId, selectedOutputId, inputGainDb, inputAutoGain]);
+  }, [hydrated, songId, selectedInputId, selectedOutputId, inputGainDb, inputAutoGain, timelineMode]);
 
   // Measure loudness and peak after the mix or the master settles.
   useEffect(() => {

@@ -63,6 +63,8 @@ export type LibrarySettings = {
   inputGainDb: number;
   /** Lower the input gain automatically when the input would clip. */
   inputAutoGain: boolean;
+  /** Show the timeline ruler in time or in beats. */
+  timelineMode?: 'time' | 'beats';
 };
 
 /** Loose shape for reading saved data. Validate fields before use. */
@@ -86,6 +88,7 @@ export type LoadedStoredSession = {
   outputId?: unknown;
   inputGainDb?: unknown;
   inputAutoGain?: unknown;
+  timelineMode?: unknown;
   updatedAt?: unknown;
 };
 
