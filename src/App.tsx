@@ -42,6 +42,7 @@ import {
   renderDrumPattern,
   sanitizeDrumPattern,
   sanitizeTempo,
+  setDrumPatternTimeSig,
 } from './audio/drums';
 import { decodeAudioFile } from './audio/import';
 import { computePeaks } from './audio/peaks';
@@ -303,6 +304,38 @@ function retimeDrumTracks(tracks: Track[], nextTempo: number): { tracks: Track[]
         ...clip,
         audioId: makeId(),
         start: roundTo(clip.start * (clipTempo / target), 3),
+        offset: 0,
+        duration: rendered.duration,
+        sampleRate: DRUM_SAMPLE_RATE,
+        drum: pattern,
+        data: rendered.data,
+        peaks: rendered.peaks,
+      };
+    });
+    return trackChanged ? { ...track, clips } : track;
+  });
+  return { tracks: changed ? next : tracks, changed };
+}
+
+/** Make every drum clip follow the song time signature. */
+function changeDrumTimeSignature(
+  tracks: Track[],
+  nextTimeSignature: DrumTimeSignature,
+): { tracks: Track[]; changed: boolean } {
+  const target = sanitizeTimeSignature(nextTimeSignature);
+  let changed = false;
+  const next = tracks.map((track) => {
+    let trackChanged = false;
+    const clips = track.clips.map((clip) => {
+      if (!clip.drum) return clip;
+      const pattern = setDrumPatternTimeSig(clip.drum, target);
+      if (pattern === clip.drum) return clip;
+      const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
+      trackChanged = true;
+      changed = true;
+      return {
+        ...clip,
+        audioId: makeId(),
         offset: 0,
         duration: rendered.duration,
         sampleRate: DRUM_SAMPLE_RATE,
@@ -3001,6 +3034,17 @@ export default function App() {
     setDrumEditor({ trackId: track.id, clipId: clip ? clip.id : null });
   };
 
+  const handleTimeSignatureChange = (value: DrumTimeSignature) => {
+    if (isRecording || transportBusy || autoBusy || exporting) return;
+    const next = sanitizeTimeSignature(value);
+    if (next === timeSignature) return;
+    const result = changeDrumTimeSignature(tracksRef.current, next);
+    setTimeSignature(next);
+    if (!result.changed) return;
+    tracksRef.current = result.tracks;
+    setTracks(result.tracks);
+  };
+
   const handleTempoChange = (value: number) => {
     if (isRecording || transportBusy || autoBusy || exporting) return;
     const next = sanitizeTempo(value);
@@ -3030,13 +3074,18 @@ export default function App() {
   const handleApplyDrum = (pattern: DrumPattern) => {
     if (!drumEditor) return;
     const nextTempo = sanitizeTempo(pattern.bpm);
+    const nextSig = sanitizeTimeSignature(pattern.timeSig);
     const previous = tracksRef.current;
-    const baseTracks = retimeDrumTracks(previous, nextTempo).tracks;
+    let baseTracks = retimeDrumTracks(previous, nextTempo).tracks;
+    if (nextSig !== timeSignature) {
+      baseTracks = changeDrumTimeSignature(baseTracks, nextSig).tracks;
+      setTimeSignature(nextSig);
+    }
     if (nextTempo !== tempoRef.current) {
       tempoRef.current = nextTempo;
       setTempo(nextTempo);
     }
-    const nextPattern: DrumPattern = { ...pattern, bpm: nextTempo };
+    const nextPattern: DrumPattern = { ...pattern, bpm: nextTempo, timeSig: nextSig };
     let workingTracks = baseTracks;
     let track = drumEditor.trackId
       ? baseTracks.find((item) => item.id === drumEditor.trackId) ?? null
@@ -4434,7 +4483,7 @@ export default function App() {
             void handleRecordToggle();
           }}
           onTempoChange={handleTempoChange}
-          onTimeSignatureChange={(next) => setTimeSignature(sanitizeTimeSignature(next))}
+          onTimeSignatureChange={handleTimeSignatureChange}
           onMetronomeToggle={() => setMetronomeOn((on) => !on)}
           onMetronomeMenuChange={(open) => {
             setMetronomeMenuOpen(open);
@@ -5005,7 +5054,7 @@ export default function App() {
           initialPattern={
             drumEditorClip?.drum
               ? { ...drumEditorClip.drum, bpm: tempo }
-              : defaultDrumPattern(tempo)
+              : defaultDrumPattern(tempo, undefined, 1, timeSignature)
           }
           mode={drumEditorClip ? 'edit' : 'create'}
           onClose={closeDrumEditor}
