@@ -361,6 +361,13 @@ function TrackHeader({
           className="th-name"
           value={track.name}
           onChange={(event) => onUpdate(track.id, { name: event.target.value })}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.stopPropagation();
+              event.currentTarget.blur();
+            }
+          }}
           onFocus={(event) => event.currentTarget.select()}
           onBlur={(event) => {
             if (!event.currentTarget.value.trim()) {

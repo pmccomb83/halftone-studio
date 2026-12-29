@@ -4398,6 +4398,13 @@ export default function App() {
             className="project-title"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.stopPropagation();
+                event.currentTarget.blur();
+              }
+            }}
             onBlur={() => {
               if (!title.trim()) setTitle('Untitled session');
             }}
