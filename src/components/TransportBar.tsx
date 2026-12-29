@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { MetronomeSound, StudioEngine } from '../audio/engine';
 import { DRUM_BPM_MAX, DRUM_BPM_MIN, sanitizeTempo } from '../audio/drums';
-import { formatSigned, SONG_KEY_GROUPS } from '../lib/presets';
+import { formatSigned, shortSongKey, SONG_KEY_GROUPS } from '../lib/presets';
 import type { DrumTimeSignature, LoopRange, SongKey } from '../types';
 import { Timecode } from './Timecode';
 
@@ -318,7 +318,7 @@ export function TransportBar({
             <optgroup key={group.label} label={group.label}>
               {group.keys.map((key) => (
                 <option key={key} value={key}>
-                  {key}
+                  {shortSongKey(key)}
                 </option>
               ))}
             </optgroup>

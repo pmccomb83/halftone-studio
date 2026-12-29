@@ -106,6 +106,13 @@ export const SONG_KEY_GROUPS: { label: string; keys: Exclude<SongKey, ''>[] }[] 
   },
 ];
 
+/** Short label for the key select: "A major" becomes "A", and "A minor" becomes "Am". */
+export function shortSongKey(key: SongKey): string {
+  if (!key) return '';
+  const [root, mode] = key.split(' ');
+  return mode === 'minor' ? `${root}m` : root;
+}
+
 const SONG_KEYS = new Set<string>(SONG_KEY_GROUPS.flatMap((group) => group.keys));
 
 export function sanitizeSongKey(input: unknown): SongKey {
