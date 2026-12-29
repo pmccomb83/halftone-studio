@@ -8307,7 +8307,8 @@ button.library-new {
 }
 
 .th-pan-num input {
-  width: 34px;
+  width: 46px;
+  padding: 0 2px;
 }
 
 .th-pan-control {
@@ -8565,7 +8566,8 @@ button.library-new {
 }
 
 .th-pan-num input {
-  width: 36px;
+  width: 46px;
+  padding: 0 2px;
 }
 
 .th-volume .mini-range {
