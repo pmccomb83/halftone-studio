@@ -14,6 +14,27 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.7.0',
+    date: '2026-12-29',
+    title: 'Sticky header and menu placement',
+    summary:
+      'The header now stays at the top when a page scrolls, and the drop-down menu button is to the left of the logo on every page.',
+    groups: [
+      {
+        title: 'Improvements',
+        items: [
+          'Keep the header at the top of the page when you scroll.',
+          'Place the drop-down menu button to the left of the logo on every page.',
+          'Open drop-down menus to the right of the menu button so they stay on screen.',
+        ],
+      },
+      {
+        title: 'Fixes',
+        items: ['Keep the Studio logo on the left in the mobile header.'],
+      },
+    ],
+  },
+  {
     version: '1.6.0',
     date: '2026-12-29',
     title: 'Header buttons on every page',
