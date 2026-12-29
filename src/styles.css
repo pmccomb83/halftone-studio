@@ -10633,3 +10633,35 @@ button.library-new {
 .add-track-btn {
   width: auto;
 }
+
+/* Keep the Studio children inside the phone width so the track area scrolls, not the page. */
+
+.app-studio .workspace {
+  align-items: stretch;
+}
+
+.app-studio .studio-main {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.app-studio .arrangement-panel,
+.app-studio .track-levels {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.app-studio .levels-strip {
+  max-width: 100%;
+}
+
+/* On narrow phones the track column fits the visible width. */
+
+@media (max-width: 360px) {
+  .daw-left {
+    flex: 0 0 260px;
+    width: 260px;
+  }
+}

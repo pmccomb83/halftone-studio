@@ -1179,8 +1179,8 @@ export function Arrangement({
     setAddMenuOpen(false);
     setTimelineMenu(null);
     setClipMenu({
-      x: clamp(clientX, 8, Math.max(8, window.innerWidth - 200)),
-      y: clamp(clientY, 8, Math.max(8, window.innerHeight - 290)),
+      x: clamp(clientX, 8, Math.max(8, window.innerWidth - 216)),
+      y: clamp(clientY, 8, Math.max(8, window.innerHeight - 300)),
       trackId,
       clipId,
     });
