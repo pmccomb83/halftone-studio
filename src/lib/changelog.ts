@@ -14,6 +14,26 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.6.0',
+    date: '2026-12-29',
+    title: 'Header buttons on every page',
+    summary:
+      'The Install app and Download desktop app buttons now show on every non-Studio page, and the Library page menu stays in line with its heading.',
+    groups: [
+      {
+        title: 'Features',
+        items: ['Show the Install app and Download desktop app buttons on the Library, Download, Changelog, and About pages.'],
+      },
+      {
+        title: 'Fixes',
+        items: [
+          'Keep the page menu on the Library heading line and align its drop-down menu to stay on screen.',
+          'Align the Library page menu to the right edge of the header.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.5.0',
     date: '2026-12-29',
     title: 'Input gain in Audio setup',
