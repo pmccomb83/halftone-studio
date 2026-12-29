@@ -9712,7 +9712,7 @@ button.library-new {
 @media (max-width: 430px) {
   /* Keep the page menu on the heading line, at the right edge. */
   .topbar > .brand {
-    order: 1;
+    order: 0;
   }
 
   .topbar > .library-crumb {
