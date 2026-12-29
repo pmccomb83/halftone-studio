@@ -246,23 +246,6 @@ export function TransportBar({
         ) : null}
         <button
           type="button"
-          className={`transport-btn${loopActive ? ' is-active' : ''}`}
-          onClick={onLoopToggle}
-          disabled={loopDisabled}
-          aria-pressed={loopActive}
-          aria-label={loopActive ? 'Turn off the loop range' : 'Loop the selected range'}
-          title={
-            !loopRange
-              ? 'Drag on the ruler to set a loop range first'
-              : loopActive
-                ? 'Loop is on for the selected range. Click to turn it off.'
-                : 'Loop the selected range'
-          }
-        >
-          <Repeat size={15} strokeWidth={1.9} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
           className={`transport-btn record-btn${isRecording ? ' is-recording' : ''}`}
           onClick={onRecordToggle}
           disabled={recordDisabled}
@@ -291,6 +274,23 @@ export function TransportBar({
               <span className="record-dot" />
             )}
           </span>
+        </button>
+        <button
+          type="button"
+          className={`transport-btn${loopActive ? ' is-active' : ''}`}
+          onClick={onLoopToggle}
+          disabled={loopDisabled}
+          aria-pressed={loopActive}
+          aria-label={loopActive ? 'Turn off the loop range' : 'Loop the selected range'}
+          title={
+            !loopRange
+              ? 'Drag on the ruler to set a loop range first'
+              : loopActive
+                ? 'Loop is on for the selected range. Click to turn it off.'
+                : 'Loop the selected range'
+          }
+        >
+          <Repeat size={15} strokeWidth={1.9} aria-hidden="true" />
         </button>
       </div>
 
