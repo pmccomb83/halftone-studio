@@ -2,9 +2,6 @@ import type {
   AudioClip,
   LoopRange,
   MasterSettings,
-  PluginDefinition,
-  PluginInstance,
-  PluginParamDef,
   RecordedTake,
   Track,
 } from '../types';
@@ -56,150 +53,14 @@ type MasterChain = {
   warmth: number;
 };
 
-type LiveInsert = {
-  instanceId: string;
-  node: AudioWorkletNode;
-};
-
 type LiveTrackNode = {
   sources: AudioBufferSourceNode[];
   input: GainNode;
-  inserts: LiveInsert[];
   gain: GainNode;
   panner: StereoPannerNode;
   analyser: AnalyserNode;
   meterBuf: Float32Array<ArrayBuffer>;
 };
-
-type RegisteredPlugin = {
-  def: PluginDefinition;
-  prefix: string;
-  url: string;
-  loads: WeakMap<BaseAudioContext, Promise<void>>;
-};
-
-/** Imported plug-in modules, keyed by plug-in id. */
-const pluginRegistry = new Map<string, RegisteredPlugin>();
-
-/**
- * Keep the module registry in step with the imported plug-ins. Each module is
- * wrapped so its registerProcessor() names get a per-plug-in prefix, which
- * stops two plug-ins from overwriting each other's processor names.
- */
-export function syncPluginDefinitions(definitions: PluginDefinition[]): void {
-  const wanted = new Set(definitions.map((def) => def.id));
-  for (const [id, registered] of pluginRegistry) {
-    if (!wanted.has(id)) {
-      URL.revokeObjectURL(registered.url);
-      pluginRegistry.delete(id);
-    }
-  }
-  for (const def of definitions) {
-    const existing = pluginRegistry.get(def.id);
-    if (existing) {
-      existing.def = def;
-      continue;
-    }
-    const prefix = `ht_${def.id.replace(/[^a-zA-Z0-9_]/g, '_')}__`;
-    const wrapped = [
-      'const __htRegisterProcessor = globalThis.registerProcessor.bind(globalThis);',
-      `globalThis.registerProcessor = (name, ctor) => __htRegisterProcessor(${JSON.stringify(prefix)} + String(name), ctor);`,
-      def.source,
-    ].join('\n');
-    const url = URL.createObjectURL(new Blob([wrapped], { type: 'text/javascript' }));
-    pluginRegistry.set(def.id, { def, prefix, url, loads: new WeakMap() });
-  }
-}
-
-async function loadPluginModule(
-  ctx: BaseAudioContext,
-  pluginId: string,
-): Promise<RegisteredPlugin | null> {
-  const registered = pluginRegistry.get(pluginId);
-  if (!registered) return null;
-  const pending = registered.loads.get(ctx);
-  if (pending) {
-    await pending;
-    return registered;
-  }
-  if (!ctx.audioWorklet) return null;
-  const load = ctx.audioWorklet.addModule(registered.url);
-  registered.loads.set(ctx, load);
-  try {
-    await load;
-  } catch (error) {
-    registered.loads.delete(ctx);
-    throw error;
-  }
-  return registered;
-}
-
-function applyInsertParams(node: AudioWorkletNode, instance: PluginInstance): void {
-  node.parameters.forEach((param, name) => {
-    const value = instance.params?.[name];
-    if (typeof value === 'number' && Number.isFinite(value)) param.value = value;
-  });
-}
-
-async function createInsertNode(
-  ctx: BaseAudioContext,
-  instance: PluginInstance,
-): Promise<AudioWorkletNode | null> {
-  const registered = pluginRegistry.get(instance.pluginId);
-  if (!registered || !registered.def.processors.includes(instance.processor)) return null;
-  try {
-    const loaded = await loadPluginModule(ctx, instance.pluginId);
-    if (!loaded) return null;
-    const node = new AudioWorkletNode(ctx, loaded.prefix + instance.processor, {
-      numberOfInputs: 1,
-      numberOfOutputs: 1,
-      outputChannelCount: [2],
-      channelCount: 2,
-      channelCountMode: 'explicit',
-      channelInterpretation: 'speakers',
-    });
-    applyInsertParams(node, instance);
-    return node;
-  } catch (error) {
-    console.warn('Could not load plug-in insert.', error);
-    return null;
-  }
-}
-
-function insertChainSignature(inserts: PluginInstance[] | undefined): string {
-  return (inserts ?? [])
-    .map((item) => `${item.id}:${item.pluginId}:${item.processor}:${item.bypassed ? '1' : '0'}`)
-    .join(',');
-}
-
-/** Connect input through every active insert to output. */
-async function buildOfflineInsertChain(
-  ctx: BaseAudioContext,
-  inserts: PluginInstance[] | undefined,
-  input: AudioNode,
-  output: AudioNode,
-): Promise<void> {
-  let last: AudioNode = input;
-  for (const instance of inserts ?? []) {
-    if (instance.bypassed) continue;
-    const node = await createInsertNode(ctx, instance);
-    if (!node) continue;
-    last.connect(node);
-    last = node;
-  }
-  last.connect(output);
-}
-
-function paramLabel(name: string): string {
-  return (
-    name
-      .replace(/[_-]+/g, ' ')
-      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .replace(/^./, (char) => char.toUpperCase()) || name
-  );
-}
 
 type EngineCallbacks = {
   onPlaybackEnd?: () => void;
@@ -370,19 +231,18 @@ function clipGain(clip: AudioClip): number {
 }
 
 /** Changes that need playback to be rescheduled. Volume, pan, mute and solo stay live. */
-function arrangementSignature(tracks: Track[], masterInserts: PluginInstance[] = []): string {
-  return [
-    `master:${insertChainSignature(masterInserts)}`,
-    ...tracks.map(
+function arrangementSignature(tracks: Track[]): string {
+  return tracks
+    .map(
       (track) =>
-        `${track.id}(${insertChainSignature(track.inserts)}):${track.clips
+        `${track.id}:${track.clips
           .map(
             (clip) =>
               `${clip.id}@${clip.audioId}:${clip.start}:${clip.offset}:${clip.duration}:${clip.gainDb}`,
           )
           .join(',')}`,
-    ),
-  ].join('|');
+    )
+    .join('|');
 }
 
 function edgeFades(data: Float32Array, sampleRate: number): void {
@@ -419,7 +279,6 @@ export async function renderMix(
   master: MasterSettings,
   sampleRate: number,
   options: RenderOptions = {},
-  masterInserts: PluginInstance[] = [],
 ): Promise<AudioBuffer> {
   const musicalDuration = mixDuration(tracks);
   if (tracks.length === 0 || musicalDuration <= 0) {
@@ -436,11 +295,6 @@ export async function renderMix(
   if (!flat) {
     const chain = buildMasterChain(ctx, ctx.destination, master, false);
     destination = chain.input;
-    if (masterInserts.length > 0) {
-      const masterBus = ctx.createGain();
-      await buildOfflineInsertChain(ctx, masterInserts, masterBus, destination);
-      destination = masterBus;
-    }
   }
 
   const stemTrackId = options.stemTrackId;
@@ -456,10 +310,6 @@ export async function renderMix(
     panner.pan.value = clamp(track.pan, -1, 1);
     trackGain.connect(panner).connect(destination);
 
-    // Track inserts run before channel gain, the same as in live playback.
-    const trackInput = ctx.createGain();
-    await buildOfflineInsertChain(ctx, track.inserts, trackInput, trackGain);
-
     for (const clip of track.clips) {
       if (clip.duration <= 0) continue;
       const buffer = clipBuffer(ctx, clip, bufferCache);
@@ -468,7 +318,7 @@ export async function renderMix(
       source.buffer = buffer;
       const gain = ctx.createGain();
       gain.gain.value = clipGain(clip);
-      source.connect(gain).connect(trackInput);
+      source.connect(gain).connect(trackGain);
       source.start(
         Math.max(0, clip.start),
         Math.max(0, clip.offset),
@@ -507,11 +357,10 @@ export async function analyzeMix(
   tracks: Track[],
   master: MasterSettings,
   sampleRate = 48000,
-  masterInserts: PluginInstance[] = [],
 ): Promise<{ lufs: number; peak: number; before: number }> {
   const [flatBuffer, masteredBuffer] = await Promise.all([
-    renderMix(tracks, master, sampleRate, { flat: true }, masterInserts),
-    renderMix(tracks, master, sampleRate, { applyCeiling: true }, masterInserts),
+    renderMix(tracks, master, sampleRate, { flat: true }),
+    renderMix(tracks, master, sampleRate, { applyCeiling: true }),
   ]);
   return {
     lufs: integratedLoudnessOfBuffer(masteredBuffer),
@@ -538,14 +387,13 @@ export async function autoMaster(
   settings: MasterSettings,
   target: number,
   sampleRate = 48000,
-  masterInserts: PluginInstance[] = [],
 ): Promise<AutoMasterResult> {
   const duration = mixDuration(tracks);
   if (tracks.length === 0 || duration <= 0) {
     throw new Error('Record or import audio first, then let the master do its work.');
   }
 
-  const flatBuffer = await renderMix(tracks, settings, sampleRate, { flat: true }, masterInserts);
+  const flatBuffer = await renderMix(tracks, settings, sampleRate, { flat: true });
   const before = integratedLoudnessOfBuffer(flatBuffer);
   const flatPeak = peakDbOfBuffer(flatBuffer);
   if (!Number.isFinite(before) || flatPeak < -70) {
@@ -554,7 +402,7 @@ export async function autoMaster(
 
   const base: MasterSettings = { ...settings, bypass: false };
   let level = roundTo(clamp(settings.level, -12, 12), 1);
-  let buffer = await renderMix(tracks, { ...base, level }, sampleRate, { applyCeiling: true }, masterInserts);
+  let buffer = await renderMix(tracks, { ...base, level }, sampleRate, { applyCeiling: true });
   let lufs = integratedLoudnessOfBuffer(buffer);
   let peak = peakDbOfBuffer(buffer);
 
@@ -565,7 +413,7 @@ export async function autoMaster(
     const next = roundTo(clamp(level + delta, -12, 12), 1);
     if (Math.abs(next - level) < 0.05) break;
     level = next;
-    buffer = await renderMix(tracks, { ...base, level }, sampleRate, { applyCeiling: true }, masterInserts);
+    buffer = await renderMix(tracks, { ...base, level }, sampleRate, { applyCeiling: true });
     lufs = integratedLoudnessOfBuffer(buffer);
     peak = peakDbOfBuffer(buffer);
   }
@@ -584,13 +432,12 @@ export async function renderMasteredMix(
   tracks: Track[],
   master: MasterSettings,
   sampleRate: number,
-  masterInserts: PluginInstance[] = [],
 ): Promise<AudioBuffer> {
-  return renderMix(tracks, master, sampleRate, { applyCeiling: true }, masterInserts);
+  return renderMix(tracks, master, sampleRate, { applyCeiling: true });
 }
 
 /**
- * Render one track as a stereo WAV buffer with its clips, inserts, volume and
+ * Render one track as a stereo WAV buffer with its clips, volume and
  * pan, but without mute, solo or the master chain. The buffer keeps the full
  * arrangement length so it lines up with the song.
  */
@@ -612,10 +459,6 @@ export class StudioEngine {
   private masterChain: MasterChain | null = null;
   private masterSettings: MasterSettings = { ...DEFAULT_MASTER };
   private masterBus: GainNode | null = null;
-  private masterInsertDefs: PluginInstance[] = [];
-  private masterInsertNodes: LiveInsert[] = [];
-  private masterInsertSignature = '';
-  private masterBuildToken = 0;
 
   private inputStream: MediaStream | null = null;
   private inputSource: MediaStreamAudioSourceNode | null = null;
@@ -714,129 +557,6 @@ export class StudioEngine {
     if (this.ctx && this.masterChain) {
       applyMasterChain(this.masterChain, settings, this.ctx, true);
     }
-  }
-
-  /**
-   * Read processor names and parameter ranges from a candidate plug-in without
-   * saving it. Uses a throwaway AudioContext so the live graph stays untouched.
-   */
-  async probePlugin(def: PluginDefinition): Promise<Record<string, PluginParamDef[]>> {
-    const registered = pluginRegistry.get(def.id);
-    if (!registered) throw new Error('The plug-in module is not registered.');
-    const Ctor: typeof AudioContext | undefined =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) throw new Error('Web Audio is not supported in this browser.');
-    const ctx = new Ctor();
-    try {
-      if (!ctx.audioWorklet) {
-        throw new Error('This browser does not support AudioWorklet plug-ins.');
-      }
-      await ctx.audioWorklet.addModule(registered.url);
-      const result: Record<string, PluginParamDef[]> = {};
-      for (const processor of def.processors) {
-        let params: PluginParamDef[] = [];
-        try {
-          const node = new AudioWorkletNode(ctx, registered.prefix + processor, { numberOfInputs: 1, numberOfOutputs: 1 });
-          params = [];
-          node.parameters.forEach((param, name) => {
-            const defaultValue = param.defaultValue;
-            const minValue = Number.isFinite(param.minValue) ? param.minValue : -100;
-            const maxValue = Number.isFinite(param.maxValue) ? param.maxValue : 100;
-            params.push({
-              name,
-              label: paramLabel(name),
-              defaultValue: Number.isFinite(defaultValue) ? defaultValue : 0,
-              minValue,
-              maxValue: Math.max(maxValue, minValue + 0.001),
-            });
-          });
-          node.port.onmessage = null;
-        } catch (error) {
-          console.warn(`Could not start processor “${processor}”.`, error);
-          throw new Error(
-            `The processor “${processor}” could not start. Check that its name is unique and its code is valid.`,
-          );
-        }
-        result[processor] = params;
-      }
-      return result;
-    } finally {
-      void ctx.close().catch(() => undefined);
-    }
-  }
-
-  /** Apply master-bus inserts. Param edits update in place; chain edits rebuild. */
-  async setMasterInserts(inserts: PluginInstance[]): Promise<void> {
-    this.masterInsertDefs = inserts;
-    if (!this.ctx || !this.masterChain) return;
-    if (insertChainSignature(inserts) !== this.masterInsertSignature) {
-      await this.buildMasterInserts();
-      if (this.playing && this.playingSignature !== arrangementSignature(this.playingTracks, this.masterInsertDefs)) {
-        this.restartFromPosition(this.playingTracks);
-      }
-    } else {
-      const now = this.ctx.currentTime;
-      for (const item of this.masterInsertNodes) {
-        const instance = inserts.find((entry) => entry.id === item.instanceId);
-        if (!instance) continue;
-        item.node.parameters.forEach((param, name) => {
-          const value = instance.params?.[name];
-          if (typeof value === 'number' && Number.isFinite(value)) param.setTargetAtTime(value, now, 0.015);
-        });
-      }
-    }
-  }
-
-  private async buildMasterInserts(): Promise<void> {
-    const ctx = this.ctx;
-    const chain = this.masterChain;
-    const bus = this.masterBus;
-    if (!ctx || !chain || !bus) return;
-    const token = ++this.masterBuildToken;
-    const defs = this.masterInsertDefs;
-    for (const item of this.masterInsertNodes) {
-      try {
-        bus.disconnect(item.node);
-      } catch {
-        // Already disconnected.
-      }
-      try {
-        item.node.disconnect();
-      } catch {
-        // Already disconnected.
-      }
-    }
-    try {
-      bus.disconnect(chain.input);
-    } catch {
-      // Already disconnected.
-    }
-    this.masterInsertNodes = [];
-    const nodes: LiveInsert[] = [];
-    let last: AudioNode = bus;
-    for (const instance of defs) {
-      if (instance.bypassed) continue;
-      const node = await createInsertNode(ctx, instance);
-      if (token !== this.masterBuildToken) {
-        if (node) {
-          try {
-            node.disconnect();
-          } catch {
-            // Never connected.
-          }
-        }
-        return;
-      }
-      if (!node) continue;
-      last.connect(node);
-      last = node;
-      nodes.push({ instanceId: instance.id, node });
-    }
-    if (token !== this.masterBuildToken) return;
-    last.connect(chain.input);
-    this.masterInsertNodes = nodes;
-    this.masterInsertSignature = insertChainSignature(defs);
   }
 
   /** The gain the user set with the slider. Auto gain may lower it to avoid clipping. */
@@ -939,7 +659,6 @@ export class StudioEngine {
       this.masterChain = buildMasterChain(ctx, ctx.destination, this.masterSettings, false);
       this.masterBus = ctx.createGain();
       this.masterBus.connect(this.masterChain.input);
-      this.masterInsertSignature = '';
       this.outputAnalyser = ctx.createAnalyser();
       this.outputAnalyser.fftSize = 2048;
       this.outputAnalyser.smoothingTimeConstant = 0.4;
@@ -1306,9 +1025,9 @@ export class StudioEngine {
 
   syncMix(tracks: Track[]): void {
     this.mixDuration = mixDuration(tracks);
-    const signature = arrangementSignature(tracks, this.masterInsertDefs);
+    const signature = arrangementSignature(tracks);
 
-    // Clip and insert edits change the schedule. Restart from the same spot so
+    // Clip edits change the schedule. Restart from the same spot so
     // playback always matches what the timeline shows.
     if (this.playing && signature !== this.playingSignature) {
       this.restartFromPosition(tracks);
@@ -1323,16 +1042,6 @@ export class StudioEngine {
       if (!track) continue;
       node.gain.gain.setTargetAtTime(effectiveGain(track, anySolo), now, 0.015);
       node.panner.pan.setTargetAtTime(clamp(track.pan, -1, 1), now, 0.015);
-      for (const insert of node.inserts) {
-        const instance = track.inserts?.find((item) => item.id === insert.instanceId);
-        if (!instance) continue;
-        insert.node.parameters.forEach((param, name) => {
-          const value = instance.params?.[name];
-          if (typeof value === 'number' && Number.isFinite(value)) {
-            param.setTargetAtTime(value, now, 0.015);
-          }
-        });
-      }
     }
   }
 
@@ -1426,9 +1135,6 @@ export class StudioEngine {
 
     this.playingTracks = tracks;
     this.stopSources();
-    // Load the worklet modules before building the graph, so the first pass
-    // through a freshly imported insert does not drop audio.
-    await this.buildMasterInserts();
     const loop = this.effectiveLoop(total);
     let startFrom = clamp(from, 0, Math.max(0, total - 0.01));
     if (loop && (startFrom < loop.start - 0.001 || startFrom >= loop.end - 0.001)) {
@@ -1445,12 +1151,6 @@ export class StudioEngine {
       // Keep a live node even for silent tracks, so mute and solo changes
       // during playback take effect without a restart.
       const input = ctx.createGain();
-      const inserts: LiveInsert[] = [];
-      for (const instance of track.inserts ?? []) {
-        if (instance.bypassed) continue;
-        const node = await createInsertNode(ctx, instance);
-        if (node) inserts.push({ instanceId: instance.id, node });
-      }
       const gain = ctx.createGain();
       gain.gain.value = effectiveGain(track, anySolo);
       const panner = ctx.createStereoPanner();
@@ -1458,16 +1158,10 @@ export class StudioEngine {
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
       analyser.smoothingTimeConstant = 0.4;
-      let last: AudioNode = input;
-      for (const insert of inserts) {
-        last.connect(insert.node);
-        last = insert.node;
-      }
-      last.connect(gain).connect(panner).connect(analyser).connect(this.masterBus ?? this.masterChain!.input);
+      input.connect(gain).connect(panner).connect(analyser).connect(this.masterBus ?? this.masterChain!.input);
       this.trackNodes.set(track.id, {
         sources: [],
         input,
-        inserts,
         gain,
         panner,
         analyser,
@@ -1478,7 +1172,7 @@ export class StudioEngine {
     // Start after the worklet modules have loaded, so every track shares one clock.
     const when = ctx.currentTime + 0.045;
     this.playing = true;
-    this.playingSignature = arrangementSignature(tracks, this.masterInsertDefs);
+    this.playingSignature = arrangementSignature(tracks);
     this.startAtCtxTime = when;
     this.startFrom = startFrom;
     this.currentPosition = startFrom;
@@ -1598,7 +1292,6 @@ export class StudioEngine {
         source.disconnect();
       }
       node.input.disconnect();
-      for (const insert of node.inserts) insert.node.disconnect();
       node.gain.disconnect();
       node.panner.disconnect();
       node.analyser.disconnect();
@@ -2089,14 +1782,6 @@ export class StudioEngine {
     this.stopPreviewLoop();
     this.stopPlayback();
     this.releaseInput();
-    for (const item of this.masterInsertNodes) {
-      try {
-        item.node.disconnect();
-      } catch {
-        // Already disconnected.
-      }
-    }
-    this.masterInsertNodes = [];
     if (this.masterBus) {
       try {
         this.masterBus.disconnect();

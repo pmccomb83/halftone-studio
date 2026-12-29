@@ -31,7 +31,6 @@ import {
   renderMasteredMix,
   renderTrackStem,
   StudioEngine,
-  syncPluginDefinitions,
   type MetronomeSound,
 } from './audio/engine';
 import {
@@ -105,7 +104,6 @@ import {
   deleteLegacySession,
   deleteSong,
   loadLibrary,
-  loadPlugins,
   loadSong,
   loadVersions,
   saveAudio,
@@ -131,7 +129,6 @@ import type {
   MasterMetrics,
   MasterSettings,
   PermissionState,
-  PluginDefinition,
   PluginInstance,
   PresetId,
   RecordedTake,
@@ -1109,7 +1106,6 @@ export default function App() {
   const [timelineMode, setTimelineMode] = useState<TimelineDisplayMode>('time');
   const [master, setMaster] = useState<MasterSettings>(defaultMaster);
   const [masterInserts, setMasterInserts] = useState<PluginInstance[]>([]);
-  const [plugins, setPlugins] = useState<PluginDefinition[]>([]);
   const [target, setTarget] = useState<TargetLufs>(-14);
 
   const [selectedInputId, setSelectedInputId] = useState('');
@@ -1807,14 +1803,8 @@ export default function App() {
       const drumSamplesLoad = loadDrumSamples().catch((error) => {
         console.warn('Could not load the bundled drum samples.', error);
       });
-      const [snapshot, storedPlugins] = await Promise.all([
-        loadLibrary(),
-        loadPlugins(),
-        drumSamplesLoad,
-      ]);
+      const [snapshot] = await Promise.all([loadLibrary(), drumSamplesLoad]);
       if (cancelled) return;
-      setPlugins(storedPlugins);
-      syncPluginDefinitions(storedPlugins);
 
       let songs: LibrarySong[] = [];
       let settings = snapshot.settings;
@@ -2046,16 +2036,6 @@ export default function App() {
   }, [engine, master]);
 
   useEffect(() => {
-    syncPluginDefinitions(plugins);
-  }, [plugins]);
-
-  useEffect(() => {
-    void engine.setMasterInserts(masterInserts).catch((error) => {
-      console.warn('Could not apply the master inserts.', error);
-    });
-  }, [engine, masterInserts]);
-
-  useEffect(() => {
     engine.setInputGain(inputGainDb);
   }, [engine, inputGainDb]);
 
@@ -2266,7 +2246,7 @@ export default function App() {
     setMetrics((previous) => (previous.analyzing ? previous : { ...previous, analyzing: true }));
 
     const timer = window.setTimeout(() => {
-      analyzeMix(tracks, master, 48000, masterInserts)
+      analyzeMix(tracks, master, 48000)
         .then((result) => {
           if (cancelled || seq !== analysisSeqRef.current) return;
           setMetrics({
@@ -2287,7 +2267,7 @@ export default function App() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [hydrated, tracks, master, masterInserts]);
+  }, [hydrated, tracks, master]);
 
   const finishRecording = useCallback(async (): Promise<FinishedTake | null> => {
     try {
@@ -3598,7 +3578,7 @@ export default function App() {
     }
     setAutoBusy(true);
     try {
-      const result = await autoMaster(tracks, master, target, 48000, masterInserts);
+      const result = await autoMaster(tracks, master, target, 48000);
       setMaster(result.settings);
       setMetrics({
         lufs: result.lufs,
@@ -3648,11 +3628,11 @@ export default function App() {
       let buffer: AudioBuffer;
       let matchedSettings: MasterSettings | null = null;
       if (options.matchTarget && !master.bypass) {
-        const result = await autoMaster(tracks, master, target, options.sampleRate, masterInserts);
+        const result = await autoMaster(tracks, master, target, options.sampleRate);
         buffer = result.buffer;
         matchedSettings = result.settings;
       } else {
-        buffer = await renderMasteredMix(tracks, master, options.sampleRate, masterInserts);
+        buffer = await renderMasteredMix(tracks, master, options.sampleRate);
       }
       const wav = encodeWav(exportBufferChannels(buffer), options.sampleRate, options.bitDepth);
       downloadBlob(wav, filename);
