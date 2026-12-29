@@ -7,6 +7,7 @@ import {
   CloudCheck,
   Download,
   FolderDown,
+  Headphones,
   History,
   Info,
   LoaderCircle,
@@ -54,7 +55,6 @@ import { DeviceSelect } from './components/DeviceSelect';
 import { DownloadPage } from './components/DownloadPage';
 import { DrumEditor } from './components/DrumEditor';
 import { ExportModal } from './components/ExportModal';
-import { FxRack } from './components/FxRack';
 import { Knob } from './components/Knob';
 import { Library } from './components/Library';
 import { NotesPanel } from './components/NotesPanel';
@@ -78,7 +78,6 @@ import {
   countClips,
   defaultMaster,
   formatClock,
-  formatDuration,
   formatLufs,
   formatPeak,
   formatSigned,
@@ -103,14 +102,12 @@ import {
 } from './lib/presets';
 import {
   deleteLegacySession,
-  deletePlugin,
   deleteSong,
   loadLibrary,
   loadPlugins,
   loadSong,
   loadVersions,
   saveAudio,
-  savePlugin,
   saveSettings,
   saveSong,
   saveVersion,
@@ -126,6 +123,7 @@ import type {
   ClipMeta,
   BeforeInstallPromptEvent,
   DrumPattern,
+  DrumTimeSignature,
   ExportOptions,
   LibrarySong,
   LoopRange,
@@ -134,7 +132,6 @@ import type {
   PermissionState,
   PluginDefinition,
   PluginInstance,
-  PluginParamDef,
   PresetId,
   RecordedTake,
   SongKey,
@@ -234,13 +231,6 @@ function sanitizeInserts(raw: unknown): PluginInstance[] {
     });
   }
   return list;
-}
-
-/** Create a fresh insert with the processor's default parameter values. */
-function createInsertInstance(def: PluginDefinition, processor: string): PluginInstance {
-  const params: Record<string, number> = {};
-  for (const param of def.params[processor] ?? []) params[param.name] = param.defaultValue;
-  return { id: makeId(), pluginId: def.id, processor, bypassed: false, params };
 }
 
 function createDefaultTrack(existing: Track[]): Track {
@@ -348,6 +338,7 @@ type SongDraftState = {
   tracks: Track[];
   armedTrackId: string | null;
   tempo: number;
+  timeSignature: DrumTimeSignature;
   metronomeOn: boolean;
   master: MasterSettings;
   masterInserts: PluginInstance[];
@@ -363,6 +354,15 @@ function validTitle(value: unknown): string {
 /** Keep notes or lyrics as text, capped at the size limit. */
 function sanitizeNotes(value: unknown): string {
   return typeof value === 'string' ? value.slice(0, MAX_NOTES) : '';
+}
+
+const TIME_SIGNATURES: DrumTimeSignature[] = ['2/4', '3/4', '4/4', '5/4', '6/8', '7/8'];
+
+/** Read a song time signature. Unknown values use 4/4. */
+function sanitizeTimeSignature(value: unknown): DrumTimeSignature {
+  return typeof value === 'string' && TIME_SIGNATURES.includes(value as DrumTimeSignature)
+    ? (value as DrumTimeSignature)
+    : '4/4';
 }
 
 /** Keep a version comment as trimmed text, capped at the size limit. */
@@ -388,6 +388,7 @@ function makeSongDraft(id: string, state: SongDraftState): SongDraft {
     tracks: state.tracks.map(stripTrack),
     armedTrackId: state.armedTrackId,
     tempo: state.tempo,
+    timeSignature: state.timeSignature,
     metronomeOn: state.metronomeOn,
     master: state.master,
     masterInserts: state.masterInserts,
@@ -410,6 +411,7 @@ function blankSongState(title = 'Untitled session'): SongDraftState {
     tracks: [first],
     armedTrackId: first.id,
     tempo: DEFAULT_DRUM_BPM,
+    timeSignature: '4/4',
     metronomeOn: false,
     master: defaultMaster(),
     masterInserts: [],
@@ -426,6 +428,7 @@ function songSignature(draft: SongDraft): string {
     tracks: draft.tracks,
     armedTrackId: draft.armedTrackId,
     tempo: draft.tempo,
+    timeSignature: draft.timeSignature,
     metronomeOn: draft.metronomeOn,
     master: draft.master,
     masterInserts: draft.masterInserts,
@@ -452,6 +455,7 @@ const HISTORY_FIELDS: Array<keyof SongDraftState> = [
   'tracks',
   'armedTrackId',
   'tempo',
+  'timeSignature',
   'metronomeOn',
   'master',
   'masterInserts',
@@ -991,6 +995,7 @@ async function importSongFromZip(file: File): Promise<ImportedSong> {
       armedTrackId:
         (versionArmedOld && trackIds.get(versionArmedOld)) || versionTracks[0]?.id || null,
       tempo: tempoFromImportedDoc(item.doc.tempo, versionTracks),
+      timeSignature: sanitizeTimeSignature(item.doc.timeSignature),
       metronomeOn: item.doc.metronomeOn === true,
       master: sanitizeMaster(item.doc.master),
       masterInserts: sanitizeInserts(item.doc.masterInserts),
@@ -1021,6 +1026,7 @@ async function importSongFromZip(file: File): Promise<ImportedSong> {
     tracks,
     armedTrackId,
     tempo: tempoFromImportedDoc(project.tempo, tracks),
+    timeSignature: sanitizeTimeSignature(project.timeSignature),
     metronomeOn: project.metronomeOn === true,
     master: sanitizeMaster(project.master),
     masterInserts: sanitizeInserts(project.masterInserts),
@@ -1056,11 +1062,10 @@ export default function App() {
   const [songKey, setSongKey] = useState<SongKey>('');
   const [tracks, setTracks] = useState<Track[]>([]);
   const [tempo, setTempo] = useState(DEFAULT_DRUM_BPM);
+  const [timeSignature, setTimeSignature] = useState<DrumTimeSignature>('4/4');
   const [master, setMaster] = useState<MasterSettings>(defaultMaster);
   const [masterInserts, setMasterInserts] = useState<PluginInstance[]>([]);
   const [plugins, setPlugins] = useState<PluginDefinition[]>([]);
-  const [fxTarget, setFxTarget] = useState('master');
-  const [importingPlugin, setImportingPlugin] = useState(false);
   const [target, setTarget] = useState<TargetLufs>(-14);
 
   const [selectedInputId, setSelectedInputId] = useState('');
@@ -1084,7 +1089,10 @@ export default function App() {
   } | null>(null);
   const [loopRange, setLoopRange] = useState<LoopRange | null>(null);
   const [loopEnabled, setLoopEnabled] = useState(false);
-  const [loopWholeSong, setLoopWholeSong] = useState(false);
+  const [clipClipboard, setClipClipboard] = useState<{
+    clip: AudioClip;
+    sourceTrackId: string;
+  } | null>(null);
   const [metronomeOn, setMetronomeOn] = useState(false);
   const [metronomeVolume, setMetronomeVolume] = useState(0.8);
   const [metronomeSound, setMetronomeSound] = useState<MetronomeSound>('default');
@@ -1145,7 +1153,7 @@ export default function App() {
   const armedTrackIdRef = useRef<string | null>(null);
   const selectedClipRef = useRef<SelectedClip>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
-  const pluginInputRef = useRef<HTMLInputElement>(null);
+  const clipClipboardRef = useRef<{ clip: AudioClip; sourceTrackId: string } | null>(null);
   const studioMenuRef = useRef<HTMLDivElement>(null);
   const studioMenuButtonRef = useRef<HTMLButtonElement>(null);
   const masteringDialogRef = useRef<HTMLDivElement>(null);
@@ -1154,10 +1162,14 @@ export default function App() {
     togglePlay: () => void;
     deleteSelected: () => void;
     resetPlayhead: () => void;
+    copySelected: () => void;
+    pasteClip: () => void;
   }>({
     togglePlay: () => undefined,
     deleteSelected: () => undefined,
     resetPlayhead: () => undefined,
+    copySelected: () => undefined,
+    pasteClip: () => undefined,
   });
   const historyRef = useRef<{ past: HistoryEntry[]; present: HistoryEntry | null; future: HistoryEntry[] }>({
     past: [],
@@ -1194,6 +1206,7 @@ export default function App() {
     tracks,
     armedTrackId,
     tempo,
+    timeSignature,
     metronomeOn,
     master,
     masterInserts,
@@ -1206,6 +1219,7 @@ export default function App() {
     tracks,
     armedTrackId,
     tempo,
+    timeSignature,
     metronomeOn,
     master,
     masterInserts,
@@ -1234,6 +1248,7 @@ export default function App() {
     setNotes(state.notes);
     setSongKey(state.key);
     setTempo(state.tempo);
+    setTimeSignature(state.timeSignature);
     setMetronomeOn(state.metronomeOn);
     setMaster(state.master);
     setMasterInserts(state.masterInserts);
@@ -1250,11 +1265,6 @@ export default function App() {
       selectedClipRef.current = null;
       setSelectedClip(null);
     }
-    setFxTarget((previous) =>
-      previous === 'master' || state.tracks.some((track) => track.id === previous)
-        ? previous
-        : state.armedTrackId ?? 'master',
-    );
     setDrumEditor((previous) => {
       if (!previous || previous.trackId === null) return previous;
       const track = state.tracks.find((item) => item.id === previous.trackId);
@@ -1304,6 +1314,10 @@ export default function App() {
   useEffect(() => {
     selectedClipRef.current = selectedClip;
   }, [selectedClip]);
+
+  useEffect(() => {
+    clipClipboardRef.current = clipClipboard;
+  }, [clipClipboard]);
 
   useEffect(() => {
     isRecordingRef.current = isRecording;
@@ -1620,6 +1634,7 @@ export default function App() {
       const nextTitle = validTitle(doc.title);
       const nextNotes = sanitizeNotes(doc.notes);
       const nextTempo = inferSongTempo(doc, restoredTracks);
+      const nextTimeSignature = sanitizeTimeSignature(doc.timeSignature);
       const nextMetronomeOn = doc.metronomeOn === true;
       restoredTracks = retimeDrumTracks(restoredTracks, nextTempo).tracks;
       const nextKey = sanitizeSongKey(doc.key);
@@ -1633,6 +1648,7 @@ export default function App() {
         tracks: restoredTracks,
         armedTrackId: restoredArmed,
         tempo: nextTempo,
+        timeSignature: nextTimeSignature,
         metronomeOn: nextMetronomeOn,
         master: nextMaster,
         masterInserts: nextInserts,
@@ -1646,11 +1662,11 @@ export default function App() {
       setNotes(nextNotes);
       tempoRef.current = nextTempo;
       setTempo(nextTempo);
+      setTimeSignature(nextTimeSignature);
       setMetronomeOn(nextMetronomeOn);
       setSongKey(nextKey);
       setMaster(nextMaster);
       setMasterInserts(nextInserts);
-      setFxTarget(restoredTracks[0]?.id ?? 'master');
       setTarget(nextTarget);
       engine.setMasterSettings(nextMaster);
       setArmedTrackId(restoredArmed);
@@ -1660,7 +1676,6 @@ export default function App() {
       setDrumEditor(null);
       setLoopRange(null);
       setLoopEnabled(false);
-      setLoopWholeSong(false);
       setNotesOpen(false);
       audioSavedIdsRef.current = new Set(audioRecords.keys());
       if (!options.keepBaseline) {
@@ -1698,10 +1713,10 @@ export default function App() {
       setSongKey(blank.key);
       tempoRef.current = blank.tempo;
       setTempo(blank.tempo);
+      setTimeSignature(blank.timeSignature);
       setMetronomeOn(blank.metronomeOn);
       setMaster(blank.master);
       setMasterInserts(blank.masterInserts);
-      setFxTarget(blank.tracks[0]?.id ?? 'master');
       setTarget(blank.target);
       engine.setMasterSettings(blank.master);
       setArmedTrackId(blank.armedTrackId);
@@ -1711,7 +1726,6 @@ export default function App() {
       setDrumEditor(null);
       setLoopRange(null);
       setLoopEnabled(false);
-      setLoopWholeSong(false);
       setNotesOpen(false);
       audioSavedIdsRef.current = new Set();
       songIdRef.current = null;
@@ -1790,6 +1804,7 @@ export default function App() {
           tracks: legacyTracks,
           armedTrackId: legacyArmed,
           tempo: legacyTempo,
+          timeSignature: sanitizeTimeSignature(legacyDoc.timeSignature),
           metronomeOn: legacyDoc.metronomeOn === true,
           master: sanitizeMaster(legacyDoc.master),
           masterInserts: sanitizeInserts(legacyDoc.masterInserts),
@@ -1999,12 +2014,7 @@ export default function App() {
   }, [engine, tracks]);
 
   const duration = useMemo(() => mixDuration(tracks), [tracks]);
-  const effectiveLoopRange = useMemo<LoopRange | null>(() => {
-    if (loopWholeSong) {
-      return duration > 0.05 ? { start: 0, end: duration } : null;
-    }
-    return loopRange;
-  }, [loopWholeSong, loopRange, duration]);
+  const effectiveLoopRange = loopRange;
 
   useEffect(() => {
     engine.setLoop(loopEnabled ? effectiveLoopRange : null);
@@ -2050,6 +2060,7 @@ export default function App() {
           tracks,
           armedTrackId,
           tempo,
+          timeSignature,
           metronomeOn,
           master,
           masterInserts,
@@ -2065,6 +2076,7 @@ export default function App() {
       tracks,
       armedTrackId,
       tempo,
+      timeSignature,
       metronomeOn,
       master,
       masterInserts,
@@ -2093,6 +2105,7 @@ export default function App() {
       tracks,
       armedTrackId,
       tempo,
+      timeSignature,
       metronomeOn,
       master,
       masterInserts,
@@ -2143,6 +2156,7 @@ export default function App() {
     tracks,
     armedTrackId,
     tempo,
+    timeSignature,
     metronomeOn,
     master,
     masterInserts,
@@ -2410,10 +2424,6 @@ export default function App() {
 
   const clipCount = useMemo(() => countClips(tracks), [tracks]);
   const hasAudio = clipCount > 0;
-  const armedTrack = useMemo(
-    () => tracks.find((track) => track.id === armedTrackId) ?? null,
-    [tracks, armedTrackId],
-  );
   const drumEditorTrack = drumEditor
     ? tracks.find((track) => track.id === drumEditor.trackId) ?? null
     : null;
@@ -2865,32 +2875,15 @@ export default function App() {
     if (!range) {
       setLoopRange(null);
       setLoopEnabled(false);
-      setLoopWholeSong(false);
       return;
     }
     const start = Math.max(0, roundTo(range.start, 3));
     const end = Math.max(start + 0.05, roundTo(range.end, 3));
-    setLoopWholeSong(false);
     setLoopRange({ start, end });
     setLoopEnabled(true);
     if (!engine.isPlaying()) {
       engine.setPosition(start);
       setPosition(start);
-    }
-  };
-
-  const handleLoopWholeSong = () => {
-    if (duration <= 0.05) return;
-    if (loopWholeSong && loopEnabled) {
-      setLoopEnabled(false);
-      return;
-    }
-    setLoopWholeSong(true);
-    setLoopRange(null);
-    setLoopEnabled(true);
-    if (!engine.isPlaying()) {
-      engine.setPosition(0);
-      setPosition(0);
     }
   };
 
@@ -2938,152 +2931,6 @@ export default function App() {
     );
   };
 
-  const resolveFxTarget = (target: string): string =>
-    target === 'master' || tracksRef.current.some((track) => track.id === target) ? target : 'master';
-
-  const describeFxTarget = (target: string): string => {
-    if (target === 'master') return 'the master bus';
-    const index = tracksRef.current.findIndex((track) => track.id === target);
-    const track = index >= 0 ? tracksRef.current[index] : null;
-    return track ? `“${track.name.trim() || `Track ${index + 1}`}”` : 'the master bus';
-  };
-
-  const updateInsertList = (
-    target: string,
-    updater: (list: PluginInstance[]) => PluginInstance[],
-  ) => {
-    const resolved = resolveFxTarget(target);
-    if (resolved === 'master') {
-      setMasterInserts((previous) => updater(previous));
-      return;
-    }
-    applyTracks((previous) =>
-      previous.map((track) =>
-        track.id === resolved ? { ...track, inserts: updater(track.inserts ?? []) } : track,
-      ),
-    );
-  };
-
-  const handleImportPluginClick = () => {
-    if (importingPlugin || isRecording || autoBusy || exporting) return;
-    pluginInputRef.current?.click();
-  };
-
-  const handleImportPluginFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file || importingPlugin || isRecording || autoBusy || exporting) return;
-    if (/\.(vst3?|dll|dylib|so|component|au|aaxplugin)$/i.test(file.name)) {
-      notify(
-        'Native VST/VST3 plug-ins cannot run in a browser. Import a Web Audio plug-in (.js) instead.',
-        'error',
-      );
-      return;
-    }
-    if (!/\.(js|mjs)$/i.test(file.name)) {
-      notify('Choose a Web Audio plug-in file (.js).', 'error');
-      return;
-    }
-    setImportingPlugin(true);
-    try {
-      const source = await file.text();
-      const processors = Array.from(
-        new Set(
-          Array.from(source.matchAll(/registerProcessor\s*\(\s*(['"`])([^'"`]+)\1/g), (match) => match[2]),
-        ),
-      );
-      if (processors.length === 0) {
-        throw new Error(
-          'No AudioWorklet processor was found. The file must call registerProcessor with a processor name.',
-        );
-      }
-      const baseName = file.name.replace(/\.[^.]+$/, '').trim().slice(0, 40) || processors[0];
-      const def: PluginDefinition = {
-        id: makeId(),
-        name: baseName,
-        fileName: file.name,
-        source,
-        processors,
-        params: {},
-        importedAt: Date.now(),
-      };
-      syncPluginDefinitions([...plugins, def]);
-      let params: Record<string, PluginParamDef[]>;
-      try {
-        params = await engine.probePlugin(def);
-      } catch (error) {
-        syncPluginDefinitions(plugins);
-        throw error;
-      }
-      const saved: PluginDefinition = { ...def, params };
-      try {
-        await savePlugin(saved);
-      } catch (error) {
-        console.warn('Could not save the plug-in.', error);
-        notify('The plug-in loaded, but it could not be saved for later visits.', 'default');
-      }
-      const nextPlugins = [...plugins, saved];
-      setPlugins(nextPlugins);
-      syncPluginDefinitions(nextPlugins);
-      const target = resolveFxTarget(fxTarget);
-      updateInsertList(target, (list) => [
-        ...list,
-        createInsertInstance(saved, saved.processors[0]),
-      ]);
-      notify(`Plug-in “${saved.name}” imported and added to ${describeFxTarget(target)}.`, 'success');
-    } catch (error) {
-      notify(errorText(error, 'Could not import that plug-in.'), 'error');
-    } finally {
-      setImportingPlugin(false);
-    }
-  };
-
-  const handleAddInsert = (target: string, pluginId: string, processor: string) => {
-    if (isRecording || autoBusy || exporting) return;
-    const def = plugins.find((item) => item.id === pluginId);
-    if (!def || !def.processors.includes(processor)) return;
-    const resolved = resolveFxTarget(target);
-    updateInsertList(resolved, (list) => [...list, createInsertInstance(def, processor)]);
-    notify(`“${def.name}” added to ${describeFxTarget(resolved)}.`, 'success');
-  };
-
-  const handleRemoveInsert = (target: string, instanceId: string) => {
-    if (isRecording || autoBusy || exporting) return;
-    updateInsertList(target, (list) => list.filter((item) => item.id !== instanceId));
-  };
-
-  const handleUpdateInsert = (
-    target: string,
-    instanceId: string,
-    patch: { bypassed?: boolean; params?: Record<string, number> },
-  ) => {
-    updateInsertList(target, (list) =>
-      list.map((item) => {
-        if (item.id !== instanceId) return item;
-        if (patch.params) return { ...item, params: { ...item.params, ...patch.params } };
-        return { ...item, ...patch };
-      }),
-    );
-  };
-
-  const handleDeletePlugin = (pluginId: string) => {
-    if (isRecording || autoBusy || exporting) return;
-    const def = plugins.find((item) => item.id === pluginId);
-    const nextPlugins = plugins.filter((item) => item.id !== pluginId);
-    setPlugins(nextPlugins);
-    syncPluginDefinitions(nextPlugins);
-    void deletePlugin(pluginId).catch((error) => console.warn('Could not delete the plug-in.', error));
-    setMasterInserts((previous) => previous.filter((item) => item.pluginId !== pluginId));
-    applyTracks((previous) =>
-      previous.map((track) => {
-        const inserts = track.inserts ?? [];
-        const nextInserts = inserts.filter((item) => item.pluginId !== pluginId);
-        return nextInserts.length === inserts.length ? track : { ...track, inserts: nextInserts };
-      }),
-    );
-    if (def) notify(`Plug-in “${def.name}” removed.`);
-  };
-
   const handleAddTrack = () => {
     if (isRecording || transportBusy || autoBusy || exporting) return;
     const previous = tracksRef.current;
@@ -3093,7 +2940,6 @@ export default function App() {
     setTracks(next);
     setArmedTrackId(track.id);
     armedTrackIdRef.current = track.id;
-    setFxTarget(track.id);
   };
 
   const handleAddDrumTrack = () => {
@@ -3170,7 +3016,6 @@ export default function App() {
     const rendered = renderDrumPattern(nextPattern, DRUM_SAMPLE_RATE);
     setArmedTrackId(track.id);
     armedTrackIdRef.current = track.id;
-    setFxTarget(track.id);
 
     if (drumEditor.clipId) {
       const existing = track.clips.find((item) => item.id === drumEditor.clipId);
@@ -3354,7 +3199,6 @@ export default function App() {
     setTracks(nextTracks);
     setArmedTrackId(nextArmed);
     armedTrackIdRef.current = nextArmed;
-    if (fxTarget === trackId) setFxTarget(nextArmed ?? 'master');
     if (previousSelection?.trackId === trackId) {
       selectedClipRef.current = null;
       setSelectedClip(null);
@@ -3492,6 +3336,49 @@ export default function App() {
     selectedClipRef.current = selection;
     setSelectedClip(selection);
     notify(`“${copy.name.trim() || 'Clip'}” duplicated.`);
+  };
+
+  const handleCopyClip = (trackId: string, clipId: string) => {
+    const track = tracksRef.current.find((item) => item.id === trackId);
+    const clip = track?.clips.find((item) => item.id === clipId);
+    if (!track || !clip) return;
+    const next = { clip: { ...clip }, sourceTrackId: trackId };
+    clipClipboardRef.current = next;
+    setClipClipboard(next);
+    notify(`“${clip.name.trim() || 'Clip'}” copied.`);
+  };
+
+  const handlePasteClip = () => {
+    if (isRecording || autoBusy || exporting) return;
+    const copied = clipClipboardRef.current;
+    if (!copied) {
+      notify('Copy a clip first, then paste it at the playhead.', 'default');
+      return;
+    }
+    const previous = tracksRef.current;
+    const fits = (track: Track | undefined): track is Track =>
+      Boolean(track) && (!copied.clip.drum || track?.kind === 'drum');
+    const selectedTrack = previous.find((track) => track.id === armedTrackIdRef.current);
+    const sourceTrack = previous.find((track) => track.id === copied.sourceTrackId);
+    const target = fits(selectedTrack) ? selectedTrack : fits(sourceTrack) ? sourceTrack : null;
+    if (!target) {
+      notify(
+        copied.clip.drum ? 'Select a drum track to paste this beat.' : 'Select a track to paste this clip.',
+        'default',
+      );
+      return;
+    }
+    const start = roundTo(Math.max(0, engine.getPosition()), 3);
+    const pasted: AudioClip = { ...copied.clip, id: makeId(), start };
+    const nextTracks = previous.map((track) =>
+      track.id === target.id ? { ...track, clips: [...track.clips, pasted] } : track,
+    );
+    tracksRef.current = nextTracks;
+    setTracks(nextTracks);
+    const selection = { trackId: target.id, clipId: pasted.id };
+    selectedClipRef.current = selection;
+    setSelectedClip(selection);
+    notify(`“${pasted.name.trim() || 'Clip'}” pasted at ${formatClock(start, true)}.`, 'success');
   };
 
   const handleSplitClip = (trackId: string, clipId: string) => {
@@ -3862,6 +3749,13 @@ export default function App() {
     resetPlayhead: () => {
       void handleSeek(0);
     },
+    copySelected: () => {
+      const selection = selectedClipRef.current;
+      if (selection) handleCopyClip(selection.trackId, selection.clipId);
+    },
+    pasteClip: () => {
+      handlePasteClip();
+    },
   };
   saveActionRef.current = () => {
     if (isRecordingRef.current) {
@@ -3896,6 +3790,24 @@ export default function App() {
         event.preventDefault();
         keyboardActionsRef.current.deleteSelected();
       }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [view]);
+
+  // Ctrl/Cmd+C copies the selected clip, and Ctrl/Cmd+V pastes it at the playhead.
+  useEffect(() => {
+    if (view !== 'studio') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey) return;
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'c' && key !== 'v') return;
+      if (isTextEntryTarget(event.target as HTMLElement | null)) return;
+      if (document.querySelector('.modal-backdrop')) return;
+      event.preventDefault();
+      if (key === 'c') keyboardActionsRef.current.copySelected();
+      else keyboardActionsRef.current.pasteClip();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -4207,7 +4119,7 @@ export default function App() {
         />
       ) : (
         <>
-      <header className="topbar shell">
+      <header className="topbar shell studio-topbar">
         <div className="studio-menu" ref={studioMenuRef}>
           <button
             type="button"
@@ -4424,16 +4336,6 @@ export default function App() {
             aria-label="Session title"
           />
           <div className="project-lower">
-            <div
-              className="project-meta"
-              aria-label={`${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}, ${clipCount} ${clipCount === 1 ? 'clip' : 'clips'}, ${formatDuration(duration)} long`}
-            >
-              <span>{tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}</span>
-              <span className="dot-sep" aria-hidden="true" />
-              <span>{clipCount} {clipCount === 1 ? 'clip' : 'clips'}</span>
-              <span className="dot-sep" aria-hidden="true" />
-              <span>{formatDuration(duration)}</span>
-            </div>
             <label className="project-key">
               <span>Key</span>
               <select
@@ -4457,6 +4359,51 @@ export default function App() {
             </label>
           </div>
         </div>
+
+        <TransportBar
+          engine={engine}
+          isPlaying={isPlaying}
+          isRecording={isRecording}
+          transportBusy={transportBusy}
+          disabled={autoBusy || exporting}
+          hasAudio={hasAudio}
+          loopRange={effectiveLoopRange}
+          loopEnabled={loopEnabled}
+          tempo={tempo}
+          tempoDisabled={isRecording || transportBusy || autoBusy || exporting}
+          timeSignature={timeSignature}
+          metronomeOn={metronomeOn}
+          metronomeVolume={metronomeVolume}
+          metronomeSound={metronomeSound}
+          metronomePreviewing={metronomePreviewing}
+          metronomeMenuOpen={metronomeMenuOpen}
+          countInBars={countInBars}
+          countingIn={countingIn}
+          onPlayPause={() => {
+            void handlePlayPause();
+          }}
+          onResetPlayhead={() => {
+            void handleSeek(0);
+          }}
+          onStop={() => {
+            void handleStop();
+          }}
+          onLoopToggle={() => handleLoopEnabledChange(!loopEnabled)}
+          onRecordToggle={() => {
+            void handleRecordToggle();
+          }}
+          onTempoChange={handleTempoChange}
+          onTimeSignatureChange={(next) => setTimeSignature(sanitizeTimeSignature(next))}
+          onMetronomeToggle={() => setMetronomeOn((on) => !on)}
+          onMetronomeMenuChange={(open) => {
+            setMetronomeMenuOpen(open);
+            if (!open) setMetronomePreviewing(false);
+          }}
+          onMetronomeVolumeChange={setMetronomeVolume}
+          onMetronomeSoundChange={setMetronomeSound}
+          onMetronomePreviewToggle={() => setMetronomePreviewing((on) => !on)}
+          onCountInChange={setCountInBars}
+        />
 
         <div className="topbar-actions">
           <div className="save-cluster">
@@ -4486,56 +4433,6 @@ export default function App() {
       </header>
 
       <main className="shell studio-shell">
-        <TransportBar
-          engine={engine}
-          isPlaying={isPlaying}
-          isRecording={isRecording}
-          transportBusy={transportBusy}
-          disabled={autoBusy || exporting}
-          hasAudio={hasAudio}
-          loopWholeSong={loopWholeSong}
-          loopEnabled={loopEnabled}
-          armedTrackName={armedTrack?.name.trim() ?? ''}
-          totalDuration={duration}
-          tempo={tempo}
-          tempoDisabled={isRecording || transportBusy || autoBusy || exporting}
-          metronomeOn={metronomeOn}
-          metronomeVolume={metronomeVolume}
-          metronomeSound={metronomeSound}
-          metronomePreviewing={metronomePreviewing}
-          metronomeMenuOpen={metronomeMenuOpen}
-          countInBars={countInBars}
-          countingIn={countingIn}
-          monitorOn={monitorOn}
-          inputOpen={inputOpen}
-          onPlayPause={() => {
-            void handlePlayPause();
-          }}
-          onResetPlayhead={() => {
-            void handleSeek(0);
-          }}
-          onStop={() => {
-            void handleStop();
-          }}
-          onLoopWholeSong={handleLoopWholeSong}
-          onRecordToggle={() => {
-            void handleRecordToggle();
-          }}
-          onTempoChange={handleTempoChange}
-          onMetronomeToggle={() => setMetronomeOn((on) => !on)}
-          onMetronomeMenuChange={(open) => {
-            setMetronomeMenuOpen(open);
-            if (!open) setMetronomePreviewing(false);
-          }}
-          onMetronomeVolumeChange={setMetronomeVolume}
-          onMetronomeSoundChange={setMetronomeSound}
-          onMetronomePreviewToggle={() => setMetronomePreviewing((on) => !on)}
-          onCountInChange={setCountInBars}
-          onMonitorToggle={() => {
-            void handleMonitorToggle();
-          }}
-        />
-
         {setupOpen
           ? createPortal(
               <div
@@ -4641,6 +4538,26 @@ export default function App() {
             </div>
             <div className="io-foot">
               <Meter getLevel={getInputLevel} ariaLabel="Input level" />
+              <button
+                type="button"
+                className={`monitor-toggle io-monitor-btn${monitorOn ? ' is-on' : ''}`}
+                onClick={() => {
+                  void handleMonitorToggle();
+                }}
+                disabled={!inputOpen}
+                aria-pressed={monitorOn}
+                aria-label={`Monitor ${monitorOn ? 'on' : 'off'}`}
+                title={
+                  !inputOpen
+                    ? 'Enable input first, then turn on monitoring'
+                    : monitorOn
+                      ? 'Monitoring is on. Click to turn it off.'
+                      : 'Hear your input through the selected output'
+                }
+              >
+                <Headphones size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span>{monitorOn ? 'Monitoring' : 'Monitor'}</span>
+              </button>
               {!inputOpen ? (
                 <button
                   type="button"
@@ -4733,8 +4650,8 @@ export default function App() {
             disabled={autoBusy || exporting}
             loopRange={effectiveLoopRange}
             loopEnabled={loopEnabled}
+            hasClipboard={clipClipboard !== null}
             onLoopRangeChange={handleLoopRangeChange}
-            onLoopEnabledChange={handleLoopEnabledChange}
             onAddTrack={handleAddTrack}
             onAddDrumTrack={handleAddDrumTrack}
             onOpenDrumEditor={handleOpenDrumEditor}
@@ -4743,7 +4660,7 @@ export default function App() {
               void handleSeek(seconds);
             }}
             onSelectClip={setSelectedClip}
-            onArmTrack={handleArmTrack}
+            onSelectTrack={handleArmTrack}
             onUpdateTrack={updateTrack}
             onDeleteTrack={handleDeleteTrack}
             onDuplicateTrack={handleDuplicateTrack}
@@ -4758,22 +4675,10 @@ export default function App() {
             onDeleteClip={handleDeleteClip}
             onDuplicateClip={handleDuplicateClip}
             onSplitClip={handleSplitClip}
+            onCopyClip={handleCopyClip}
+            onPasteClip={handlePasteClip}
           />
 
-          <FxRack
-            tracks={tracks}
-            target={fxTarget}
-            masterInserts={masterInserts}
-            plugins={plugins}
-            importing={importingPlugin}
-            disabled={isRecording || autoBusy || exporting}
-            onTargetChange={setFxTarget}
-            onAddInsert={handleAddInsert}
-            onRemoveInsert={handleRemoveInsert}
-            onUpdateInsert={handleUpdateInsert}
-            onDeletePlugin={handleDeletePlugin}
-            onImportClick={handleImportPluginClick}
-          />
           </div>
 
           {masteringOpen
@@ -5036,18 +4941,6 @@ export default function App() {
           aria-hidden="true"
           onChange={(event) => {
             void handleImportFile(event);
-          }}
-        />
-
-        <input
-          ref={pluginInputRef}
-          type="file"
-          className="sr-only"
-          tabIndex={-1}
-          accept=".js,.mjs,text/javascript,application/javascript"
-          aria-hidden="true"
-          onChange={(event) => {
-            void handleImportPluginFile(event);
           }}
         />
 

@@ -2,15 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ChevronDown,
+  ClipboardPaste,
   Copy,
   Download,
   Drum,
   EllipsisVertical,
   GripVertical,
   LoaderCircle,
-  MousePointer2,
+  Pencil,
   Plus,
-  Repeat,
   Scissors,
   Trash2,
   Upload,
@@ -21,13 +22,10 @@ import { MiniWave } from './MiniWave';
 import type { AudioClip, LoopRange, Track } from '../types';
 import {
   clamp,
-  countClips,
   formatClock,
-  formatDuration,
   formatPan,
   formatSigned,
   gainToDb,
-  mixDuration,
   roundTo,
 } from '../lib/presets';
 
@@ -48,15 +46,15 @@ type ArrangementProps = {
   disabled: boolean;
   loopRange: LoopRange | null;
   loopEnabled: boolean;
+  hasClipboard: boolean;
   onLoopRangeChange: (range: LoopRange | null) => void;
-  onLoopEnabledChange: (enabled: boolean) => void;
   onAddTrack: () => void;
   onAddDrumTrack: () => void;
   onOpenDrumEditor: (trackId: string, clipId: string | null) => void;
   onImportClick: () => void;
   onSeek: (seconds: number) => void;
   onSelectClip: (selection: SelectedClip) => void;
-  onArmTrack: (trackId: string) => void;
+  onSelectTrack: (trackId: string) => void;
   onUpdateTrack: (trackId: string, patch: Partial<Track>) => void;
   onDeleteTrack: (trackId: string) => void;
   onDuplicateTrack: (trackId: string) => void;
@@ -82,6 +80,8 @@ type ArrangementProps = {
   onDeleteClip: (trackId: string, clipId: string) => void;
   onDuplicateClip: (trackId: string, clipId: string) => void;
   onSplitClip: (trackId: string, clipId: string) => void;
+  onCopyClip: (trackId: string, clipId: string) => void;
+  onPasteClip: () => void;
 };
 
 const MOVE_SNAP = 0.25;
@@ -146,6 +146,95 @@ function tickStepFor(visibleDuration: number): number {
 /* Track header                                                               */
 /* -------------------------------------------------------------------------- */
 
+type PanDialProps = {
+  value: number;
+  disabled: boolean;
+  label: string;
+  onChange: (value: number) => void;
+};
+
+/** Compact pan dial. Drag up or down, use arrow keys, or double-click to center. */
+function PanDial({ value, disabled, label, onChange }: PanDialProps) {
+  const dragRef = useRef<{ pointerId: number; startY: number; startValue: number } | null>(null);
+  const angle = value * 135;
+  const setPan = (next: number) => onChange(clamp(Math.round(next * 100) / 100, -1, 1));
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (disabled || (event.button !== 0 && event.pointerType === 'mouse')) return;
+    event.preventDefault();
+    event.currentTarget.focus();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = { pointerId: event.pointerId, startY: event.clientY, startValue: value };
+  };
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const fine = event.shiftKey ? 0.25 : 1;
+    setPan(drag.startValue + ((drag.startY - event.clientY) / 80) * 2 * fine);
+  };
+  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    let next: number | null = null;
+    if (event.key === 'ArrowUp' || event.key === 'ArrowRight') next = value + 0.05;
+    else if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') next = value - 0.05;
+    else if (event.key === 'PageUp') next = value + 0.25;
+    else if (event.key === 'PageDown') next = value - 0.25;
+    else if (event.key === 'Home') next = -1;
+    else if (event.key === 'End') next = 1;
+    if (next === null) return;
+    event.preventDefault();
+    setPan(next);
+  };
+
+  return (
+    <div
+      className={`pan-dial${Math.abs(value) < 0.04 ? ' is-center' : ''}`}
+      role="slider"
+      tabIndex={disabled ? -1 : 0}
+      aria-label={label}
+      aria-valuemin={-1}
+      aria-valuemax={1}
+      aria-valuenow={value}
+      aria-valuetext={formatPan(value)}
+      aria-disabled={disabled}
+      title={`${label} — drag up or down, use arrow keys, double-click to center`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onKeyDown={onKeyDown}
+      onDoubleClick={() => {
+        if (!disabled) setPan(0);
+      }}
+    >
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <circle className="pan-dial-track" cx="16" cy="16" r="12" />
+        <circle
+          className="pan-dial-value"
+          cx="16"
+          cy="16"
+          r="12"
+          strokeDasharray={`${Math.abs(value) * Math.PI * 12 * 0.75} ${2 * Math.PI * 12}`}
+          strokeDashoffset={value < 0 ? -Math.PI * 12 * 0.375 : 0}
+          transform="rotate(-45 16 16)"
+        />
+      </svg>
+      <span
+        className="pan-dial-pointer"
+        aria-hidden="true"
+        style={{ transform: `rotate(${angle}deg) translateY(-8px)` }}
+      />
+    </div>
+  );
+}
+
 type TrackHeaderProps = {
   track: Track;
   index: number;
@@ -187,7 +276,6 @@ function TrackHeader({
 }: TrackHeaderProps) {
   const audible = !track.muted && (!anySolo || track.soloed);
   const volumeFill = `${Math.min(100, (track.volume / 1.5) * 100)}%`;
-  const panFill = `${((track.pan + 1) / 2) * 100}%`;
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -235,6 +323,7 @@ function TrackHeader({
       className={`track-header${audible ? '' : ' is-silent'}${armed ? ' is-armed' : ''}${track.kind === 'drum' ? ' is-drum' : ''}${dragging ? ' is-dragging' : ''}${dropHint ? ` is-drop-${dropHint}` : ''}`}
       style={{ '--track-color': track.color } as CSSProperties}
       data-track-id={track.id}
+      onClick={() => onArm(track.id)}
     >
       <div className="th-top">
         <button
@@ -271,6 +360,30 @@ function TrackHeader({
           spellCheck={false}
           aria-label={`Track name for track ${index + 1}`}
         />
+        <div className="th-ms-group" role="group" aria-label={`Mute and solo for ${track.name}`}>
+          <button
+            type="button"
+            className={`ms-btn mute-btn${track.muted ? ' is-active' : ''}`}
+            onClick={() => onUpdate(track.id, { muted: !track.muted })}
+            disabled={disabled}
+            aria-pressed={track.muted}
+            aria-label={`Mute ${track.name}`}
+            title="Mute"
+          >
+            M
+          </button>
+          <button
+            type="button"
+            className={`ms-btn solo-btn${track.soloed ? ' is-active' : ''}`}
+            onClick={() => onUpdate(track.id, { soloed: !track.soloed })}
+            disabled={disabled}
+            aria-pressed={track.soloed}
+            aria-label={`Solo ${track.name}`}
+            title="Solo"
+          >
+            S
+          </button>
+        </div>
         {track.kind === 'drum' ? (
           <button
             type="button"
@@ -350,42 +463,8 @@ function TrackHeader({
       </div>
 
       <div className="th-actions">
-        <button
-          type="button"
-          className={`arm-btn${armed ? ' is-active' : ''}`}
-          onClick={() => onArm(track.id)}
-          disabled={isRecording}
-          aria-pressed={armed}
-          aria-label={`Arm ${track.name} for recording`}
-          title={armed ? 'Armed for recording' : 'Arm this track for recording'}
-        >
-          <span aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={`ms-btn mute-btn${track.muted ? ' is-active' : ''}`}
-          onClick={() => onUpdate(track.id, { muted: !track.muted })}
-          aria-pressed={track.muted}
-          aria-label={`Mute ${track.name}`}
-          title="Mute"
-        >
-          M
-        </button>
-        <button
-          type="button"
-          className={`ms-btn solo-btn${track.soloed ? ' is-active' : ''}`}
-          onClick={() => onUpdate(track.id, { soloed: !track.soloed })}
-          aria-pressed={track.soloed}
-          aria-label={`Solo ${track.name}`}
-          title="Solo"
-        >
-          S
-        </button>
-
-        <label className="th-slider">
-          <span>
-            Vol <b>{Math.round(track.volume * 100)}%</b>
-          </span>
+        <div className="th-control th-volume">
+          <span className="th-control-label">Vol</span>
           <input
             type="range"
             className="mini-range"
@@ -395,25 +474,52 @@ function TrackHeader({
             value={track.volume}
             onChange={(event) => onUpdate(track.id, { volume: Number(event.target.value) })}
             style={{ '--fill': volumeFill } as CSSProperties}
-            aria-label={`Volume for ${track.name}`}
+            disabled={disabled}
+            aria-label={`Volume slider for ${track.name}`}
           />
-        </label>
-        <label className="th-slider th-pan">
-          <span>
-            Pan <b>{formatPan(track.pan)}</b>
-          </span>
-          <input
-            type="range"
-            className="mini-range"
-            min={-1}
-            max={1}
-            step={0.01}
+          <label className="th-num">
+            <input
+              type="number"
+              min={0}
+              max={150}
+              step={1}
+              value={Math.round(track.volume * 100)}
+              disabled={disabled}
+              onChange={(event) => {
+                const value = event.target.valueAsNumber;
+                if (Number.isFinite(value)) onUpdate(track.id, { volume: clamp(value / 100, 0, 1.5) });
+              }}
+              aria-label={`Volume percent for ${track.name}`}
+              title="Volume percent, from 0 to 150"
+            />
+            <span>%</span>
+          </label>
+        </div>
+        <div className="th-control th-pan-control">
+          <span className="th-control-label">Pan</span>
+          <PanDial
             value={track.pan}
-            onChange={(event) => onUpdate(track.id, { pan: Number(event.target.value) })}
-            style={{ '--fill': panFill } as CSSProperties}
-            aria-label={`Stereo pan for ${track.name}`}
+            disabled={disabled}
+            label={`Pan dial for ${track.name}`}
+            onChange={(pan) => onUpdate(track.id, { pan })}
           />
-        </label>
+          <label className="th-num th-pan-num">
+            <input
+              type="number"
+              min={-100}
+              max={100}
+              step={1}
+              value={Math.round(track.pan * 100)}
+              disabled={disabled}
+              onChange={(event) => {
+                const value = event.target.valueAsNumber;
+                if (Number.isFinite(value)) onUpdate(track.id, { pan: clamp(value / 100, -1, 1) });
+              }}
+              aria-label={`Pan for ${track.name}, minus 100 is full left and 100 is full right`}
+              title={`Pan: ${formatPan(track.pan)}. Enter -100 for full left, 0 for center, 100 for full right.`}
+            />
+          </label>
+        </div>
       </div>
     </div>
   );
@@ -435,6 +541,7 @@ type ClipViewProps = {
   resolveDropTrack: (clientY: number) => { trackId: string; lane: HTMLElement } | null;
   onDropOnTrack: (toTrackId: string, start: number) => void;
   onOpenDrum?: () => void;
+  onOpenMenu: (clientX: number, clientY: number) => void;
 };
 
 function ClipView({
@@ -449,9 +556,20 @@ function ClipView({
   resolveDropTrack,
   onDropOnTrack,
   onOpenDrum,
+  onOpenMenu,
 }: ClipViewProps) {
   const clipRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
+  const longPressRef = useRef<number | null>(null);
+
+  const clearLongPress = () => {
+    if (longPressRef.current !== null) {
+      window.clearTimeout(longPressRef.current);
+      longPressRef.current = null;
+    }
+  };
+
+  useEffect(() => clearLongPress, []);
   const sourceSeconds = clip.sampleRate > 0 ? clip.data.length / clip.sampleRate : 0;
   const peaks = useMemo(
     () => clipPeakBuckets(clip.peaks, sourceSeconds, clip.offset, clip.duration, 46),
@@ -497,6 +615,22 @@ function ClipView({
     } catch {
       // Synthetic events may not have an active pointer to capture.
     }
+    if (event.pointerType === 'touch') {
+      const { clientX, clientY, pointerId } = event;
+      longPressRef.current = window.setTimeout(() => {
+        longPressRef.current = null;
+        const current = dragRef.current;
+        if (!current || current.moved || current.pointerId !== pointerId) return;
+        dragRef.current = null;
+        current.originLane.classList.remove('is-clip-dragging');
+        try {
+          el.releasePointerCapture(pointerId);
+        } catch {
+          // Pointer capture may already be released.
+        }
+        onOpenMenu(clientX, clientY);
+      }, 520);
+    }
     event.preventDefault();
   };
 
@@ -508,6 +642,7 @@ function ClipView({
     const dy = event.clientY - drag.startY;
     if (!drag.moved && Math.hypot(dx, dy) < 3) return;
     drag.moved = true;
+    clearLongPress();
     const dxSeconds = dx / drag.pxPerSec;
 
     if (drag.mode === 'move') {
@@ -566,6 +701,7 @@ function ClipView({
   };
 
   const finishDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    clearLongPress();
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     event.stopPropagation();
@@ -605,6 +741,7 @@ function ClipView({
   };
 
   const cancelDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    clearLongPress();
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
@@ -649,6 +786,13 @@ function ClipView({
       onPointerMove={handlePointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={cancelDrag}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        clearLongPress();
+        onSelect();
+        onOpenMenu(event.clientX, event.clientY);
+      }}
       onDoubleClick={(event) => {
         if (!clip.drum || disabled) return;
         event.stopPropagation();
@@ -694,184 +838,6 @@ function TimelinePlayhead({ engine, visibleDuration }: { engine: StudioEngine; v
   }, [engine, visibleDuration]);
 
   return <div className="timeline-playhead" ref={ref} aria-hidden="true" />;
-}
-
-/* -------------------------------------------------------------------------- */
-/* Clip inspector                                                             */
-/* -------------------------------------------------------------------------- */
-
-type ClipInspectorProps = {
-  track: Track;
-  clip: AudioClip;
-  tracks: Track[];
-  disabled: boolean;
-  onUpdateClip: ArrangementProps['onUpdateClip'];
-  onMoveClipToTrack: ArrangementProps['onMoveClipToTrack'];
-  onDuplicateClip: ArrangementProps['onDuplicateClip'];
-  onSplitClip: ArrangementProps['onSplitClip'];
-  onDeleteClip: ArrangementProps['onDeleteClip'];
-  onOpenDrum?: () => void;
-};
-
-function ClipInspector({
-  track,
-  clip,
-  tracks,
-  disabled,
-  onUpdateClip,
-  onMoveClipToTrack,
-  onDuplicateClip,
-  onSplitClip,
-  onDeleteClip,
-  onOpenDrum,
-}: ClipInspectorProps) {
-  const sourceSeconds = clip.sampleRate > 0 ? clip.data.length / clip.sampleRate : clip.duration;
-  const maxLength = Math.max(MIN_CLIP, roundTo(sourceSeconds - clip.offset, 2));
-
-  return (
-    <div className="clip-inspector">
-      <div className="ci-label-wrap">
-        <span className="panel-label light">Selected clip</span>
-        <span className="ci-meta">
-          {sourceSeconds.toFixed(1)}s source · {clip.sampleRate.toLocaleString()} Hz
-        </span>
-      </div>
-
-      <div className="ci-fields">
-        <label className="ci-field ci-name">
-          <span>Name</span>
-          <input
-            type="text"
-            value={clip.name}
-            maxLength={40}
-            spellCheck={false}
-            onChange={(event) => onUpdateClip(track.id, clip.id, { name: event.target.value })}
-            onBlur={(event) => {
-              if (!event.currentTarget.value.trim()) {
-                onUpdateClip(track.id, clip.id, { name: 'Untitled clip' });
-              }
-            }}
-            aria-label="Clip name"
-          />
-        </label>
-
-        <label className="ci-field">
-          <span>Track</span>
-          <select
-            value={track.id}
-            onChange={(event) => onMoveClipToTrack(track.id, clip.id, event.target.value)}
-            aria-label="Move clip to track"
-          >
-            {tracks
-              .map((item, index) => ({ item, index }))
-              .filter(({ item }) => !clip.drum || item.kind === 'drum')
-              .map(({ item, index }) => (
-                <option key={item.id} value={item.id}>
-                  {String(index + 1).padStart(2, '0')} · {item.name.trim() || `Track ${index + 1}`}
-                </option>
-              ))}
-          </select>
-        </label>
-
-        <label className="ci-field ci-number">
-          <span>Start</span>
-          <span className="ci-input-unit">
-            <input
-              type="number"
-              min={0}
-              step={0.1}
-              value={roundTo(clip.start, 2)}
-              onChange={(event) => {
-                const value = event.target.valueAsNumber;
-                if (Number.isFinite(value)) onUpdateClip(track.id, clip.id, { start: Math.max(0, value) });
-              }}
-              aria-label="Clip start in seconds"
-            />
-            <em>s</em>
-          </span>
-        </label>
-
-        <label className="ci-field ci-number">
-          <span>Length</span>
-          <span className="ci-input-unit">
-            <input
-              type="number"
-              min={MIN_CLIP}
-              max={maxLength}
-              step={0.1}
-              value={roundTo(clip.duration, 2)}
-              onChange={(event) => {
-                const value = event.target.valueAsNumber;
-                if (Number.isFinite(value)) onUpdateClip(track.id, clip.id, { duration: value });
-              }}
-              aria-label="Clip length in seconds"
-            />
-            <em>s</em>
-          </span>
-        </label>
-
-        <label className="ci-field ci-gain">
-          <span>
-            Clip gain <b>{formatSigned(clip.gainDb, 1, ' dB')}</b>
-          </span>
-          <input
-            type="range"
-            className="mini-range"
-            min={-12}
-            max={12}
-            step={0.5}
-            value={clip.gainDb}
-            onChange={(event) => onUpdateClip(track.id, clip.id, { gainDb: Number(event.target.value) })}
-            style={{ '--fill': `${((clip.gainDb + 12) / 24) * 100}%` } as CSSProperties}
-            aria-label="Clip gain"
-          />
-        </label>
-
-        <div className="ci-actions">
-          <button
-            type="button"
-            className="ci-btn"
-            onClick={() => onSplitClip(track.id, clip.id)}
-            disabled={disabled}
-            title="Split this clip at the playhead"
-          >
-            <Scissors size={14} strokeWidth={1.8} aria-hidden="true" />
-            <span>Split at playhead</span>
-          </button>
-          {clip.drum ? (
-            <button
-              type="button"
-              className="ci-btn"
-              onClick={onOpenDrum}
-              disabled={disabled}
-              title="Open this beat in the drum machine"
-            >
-              <Drum size={14} strokeWidth={1.8} aria-hidden="true" />
-              <span>Edit beat</span>
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="ci-btn"
-            onClick={() => onDuplicateClip(track.id, clip.id)}
-            disabled={disabled}
-          >
-            <Copy size={14} strokeWidth={1.8} aria-hidden="true" />
-            <span>Duplicate</span>
-          </button>
-          <button
-            type="button"
-            className="ci-btn ci-btn-danger"
-            onClick={() => onDeleteClip(track.id, clip.id)}
-            disabled={disabled}
-          >
-            <Trash2 size={14} strokeWidth={1.8} aria-hidden="true" />
-            <span>Delete</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -997,13 +963,6 @@ type TrackLevelsProps = {
 function TrackLevels({ engine, tracks, armedTrackId, anySolo, disabled, onUpdateTrack }: TrackLevelsProps) {
   return (
     <div className="track-levels" aria-label="Track levels">
-      <div className="levels-head">
-        <span className="eyebrow">
-          <span className="accent-dot" aria-hidden="true" />
-          Track levels
-        </span>
-        <span className="levels-note">Faders and output meters for each track</span>
-      </div>
       {tracks.length === 0 ? (
         <span className="levels-empty">Add a track to see its level.</span>
       ) : (
@@ -1045,15 +1004,15 @@ export function Arrangement({
   disabled,
   loopRange,
   loopEnabled,
+  hasClipboard,
   onLoopRangeChange,
-  onLoopEnabledChange,
   onAddTrack,
   onAddDrumTrack,
   onOpenDrumEditor,
   onImportClick,
   onSeek,
   onSelectClip,
-  onArmTrack,
+  onSelectTrack,
   onUpdateTrack,
   onDeleteTrack,
   onDuplicateTrack,
@@ -1066,10 +1025,10 @@ export function Arrangement({
   onDeleteClip,
   onDuplicateClip,
   onSplitClip,
+  onCopyClip,
+  onPasteClip,
 }: ArrangementProps) {
   const anySolo = useMemo(() => tracks.some((track) => track.soloed), [tracks]);
-  const totalDuration = useMemo(() => mixDuration(tracks), [tracks]);
-  const clipCount = useMemo(() => countClips(tracks), [tracks]);
   const tickStep = tickStepFor(visibleDuration);
   const ticks = useMemo(() => {
     const list: number[] = [];
@@ -1090,9 +1049,100 @@ export function Arrangement({
   const canReorderTracks = !disabled && !isRecording && !transportBusy;
   const shownLoopRange = draftRange ?? loopRange;
   const loopStateClass = draftRange ? ' is-draft' : loopEnabled ? ' is-active' : ' is-off';
-  const selectedTrack = selectedClip ? tracks.find((track) => track.id === selectedClip.trackId) : null;
-  const selected = selectedTrack
-    ? selectedTrack.clips.find((clip) => clip.id === selectedClip?.clipId) ?? null
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [addMenuPos, setAddMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const addMenuRef = useRef<HTMLDivElement>(null);
+  const [clipMenu, setClipMenu] = useState<{
+    x: number;
+    y: number;
+    trackId: string;
+    clipId: string;
+  } | null>(null);
+  const clipMenuRef = useRef<HTMLDivElement>(null);
+  const [renameTarget, setRenameTarget] = useState<{
+    trackId: string;
+    clipId: string;
+    value: string;
+  } | null>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+
+  const closeMenus = useCallback(() => {
+    setAddMenuOpen(false);
+    setClipMenu(null);
+  }, []);
+
+  useEffect(() => {
+    if (!addMenuOpen && !clipMenu) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (
+        addMenuRef.current?.contains(target) ||
+        addButtonRef.current?.contains(target) ||
+        clipMenuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      closeMenus();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeMenus();
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', closeMenus);
+    window.addEventListener('scroll', closeMenus, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', closeMenus);
+      window.removeEventListener('scroll', closeMenus, true);
+    };
+  }, [addMenuOpen, clipMenu, closeMenus]);
+
+  useEffect(() => {
+    if (!renameTarget) return;
+    renameInputRef.current?.focus();
+    renameInputRef.current?.select();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setRenameTarget(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [renameTarget]);
+
+  const toggleAddMenu = () => {
+    if (addMenuOpen) {
+      setAddMenuOpen(false);
+      return;
+    }
+    const rect = addButtonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setClipMenu(null);
+    setAddMenuPos({ top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) });
+    setAddMenuOpen(true);
+  };
+
+  const openClipMenu = (trackId: string, clipId: string, clientX: number, clientY: number) => {
+    setAddMenuOpen(false);
+    setClipMenu({
+      x: clamp(clientX, 8, Math.max(8, window.innerWidth - 200)),
+      y: clamp(clientY, 8, Math.max(8, window.innerHeight - 290)),
+      trackId,
+      clipId,
+    });
+  };
+
+  const commitRename = () => {
+    if (!renameTarget) return;
+    const name = renameTarget.value.trim() || 'Untitled clip';
+    onUpdateClip(renameTarget.trackId, renameTarget.clipId, { name });
+    onSelectClip({ trackId: renameTarget.trackId, clipId: renameTarget.clipId });
+    setRenameTarget(null);
+  };
+
+  const menuClip = clipMenu
+    ? tracks.find((track) => track.id === clipMenu.trackId)?.clips.find((clip) => clip.id === clipMenu.clipId) ?? null
     : null;
 
   const updateDraftRange = (range: LoopRange | null) => {
@@ -1395,85 +1445,78 @@ export function Arrangement({
 
   return (
     <section className="arrangement-panel" aria-label="Arrangement" data-armed-track={armedTrackId ?? ''}>
-      <header className="arr-head">
-        <div className="arr-toolbar">
-          <span className="eyebrow">
-            <span className="accent-dot" aria-hidden="true" />
-            Arrangement
-          </span>
-          <span className="arr-summary">
-            {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'} · {clipCount}{' '}
-            {clipCount === 1 ? 'clip' : 'clips'} · {formatDuration(totalDuration)}
-          </span>
-          <div className="loop-tools" role="group" aria-label="Loop range">
-            {loopRange ? (
-              <button
-                type="button"
-                className={`loop-toggle${loopEnabled ? ' is-active' : ''}`}
-                onClick={() => onLoopEnabledChange(!loopEnabled)}
-                disabled={disabled || isRecording}
-                aria-pressed={loopEnabled}
-                title={loopEnabled ? 'Turn loop playback off' : 'Turn loop playback on'}
-              >
-                <Repeat size={13} strokeWidth={2} aria-hidden="true" />
-                <span>Loop</span>
-                <span className="loop-time">
-                  {formatClock(loopRange.start, true)} – {formatClock(loopRange.end, true)}
-                </span>
-              </button>
-            ) : (
-              <span className="loop-empty">
-                <Repeat size={12} strokeWidth={2} aria-hidden="true" />
-                Drag on the ruler to set a loop range
-              </span>
-            )}
-          </div>
-        </div>
-        <div className="arr-actions">
-          <button
-            type="button"
-            className="arr-btn arr-btn-ghost"
-            onClick={onImportClick}
-            disabled={disabled || isRecording || importing}
-            title="Import an audio file as a clip on the armed track"
-          >
-            {importing ? (
-              <LoaderCircle size={15} className="spin" aria-hidden="true" />
-            ) : (
-              <Upload size={15} strokeWidth={1.9} aria-hidden="true" />
-            )}
-            <span>{importing ? 'Reading audio…' : 'Import audio'}</span>
-          </button>
-          <button
-            type="button"
-            className="arr-btn arr-btn-drum"
-            onClick={onAddDrumTrack}
-            disabled={disabled || isRecording}
-            title="Add a drum track and open the drum machine"
-          >
-            <Drum size={15} strokeWidth={1.9} aria-hidden="true" />
-            <span>Add drum track</span>
-          </button>
-          <button
-            type="button"
-            className="arr-btn arr-btn-solid"
-            onClick={onAddTrack}
-            disabled={disabled || isRecording}
-          >
-            <Plus size={15} strokeWidth={2.1} aria-hidden="true" />
-            <span>Add track</span>
-          </button>
-        </div>
-      </header>
-
       <div className="daw-scroll">
         <div className="daw">
           <div className="daw-left" ref={headerListRef}>
-            <div className="daw-corner">
-              <span className="panel-label light">Tracks</span>
-              <span className="count-badge" aria-label={`${tracks.length} tracks`}>
-                {tracks.length}
-              </span>
+            <div className="daw-corner add-track-corner">
+              <button
+                type="button"
+                className={`add-track-btn${addMenuOpen ? ' is-open' : ''}`}
+                ref={addButtonRef}
+                onClick={toggleAddMenu}
+                disabled={disabled || isRecording || importing}
+                aria-haspopup="menu"
+                aria-expanded={addMenuOpen}
+                title="Add a track"
+              >
+                {importing ? (
+                  <LoaderCircle size={13} className="spin" aria-hidden="true" />
+                ) : (
+                  <Plus size={14} strokeWidth={2.2} aria-hidden="true" />
+                )}
+                <span>{importing ? 'Reading audio…' : 'Add track'}</span>
+                <ChevronDown size={13} strokeWidth={2.1} className="add-track-caret" aria-hidden="true" />
+              </button>
+              {addMenuOpen && addMenuPos
+                ? createPortal(
+                    <div
+                      className="track-menu add-track-menu"
+                      role="menu"
+                      aria-label="Add track"
+                      ref={addMenuRef}
+                      style={{ top: addMenuPos.top, right: addMenuPos.right }}
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="track-menu-item"
+                        onClick={() => {
+                          closeMenus();
+                          onAddTrack();
+                        }}
+                      >
+                        <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                        <span>Blank</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="track-menu-item"
+                        onClick={() => {
+                          closeMenus();
+                          onImportClick();
+                        }}
+                        disabled={importing}
+                      >
+                        <Upload size={14} strokeWidth={1.8} aria-hidden="true" />
+                        <span>Import</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="track-menu-item"
+                        onClick={() => {
+                          closeMenus();
+                          onAddDrumTrack();
+                        }}
+                      >
+                        <Drum size={14} strokeWidth={1.8} aria-hidden="true" />
+                        <span>Drum track</span>
+                      </button>
+                    </div>,
+                    document.body,
+                  )
+                : null}
             </div>
             {tracks.map((track, index) => (
               <TrackHeader
@@ -1487,7 +1530,7 @@ export function Arrangement({
                 dragging={track.id === draggingTrackId}
                 dropHint={dropHintFor(index)}
                 canReorder={canReorderTracks}
-                onArm={onArmTrack}
+                onArm={onSelectTrack}
                 onUpdate={onUpdateTrack}
                 onDelete={onDeleteTrack}
                 onDuplicate={onDuplicateTrack}
@@ -1588,6 +1631,7 @@ export function Arrangement({
                         onOpenDrum={
                           clip.drum ? () => onOpenDrumEditor(track.id, clip.id) : undefined
                         }
+                        onOpenMenu={(x, y) => openClipMenu(track.id, clip.id, x, y)}
                       />
                     ))}
 
@@ -1596,8 +1640,8 @@ export function Arrangement({
                         {track.kind === 'drum'
                           ? 'Drum track — click the drum button in the track header to create a beat.'
                           : track.id === armedTrackId
-                            ? 'Armed — press Record, or import audio to add a clip.'
-                            : 'Empty track — arm it to record, or import audio.'}
+                            ? 'Selected — press Record, or add audio to this track.'
+                            : 'Empty track — select it to record or add audio.'}
                       </span>
                     ) : null}
 
@@ -1646,34 +1690,166 @@ export function Arrangement({
         onUpdateTrack={onUpdateTrack}
       />
 
-      <div className="clip-strip">
-        {selected && selectedTrack && selectedClip ? (
-          <ClipInspector
-            track={selectedTrack}
-            clip={selected}
-            tracks={tracks}
-            disabled={disabled || isRecording}
-            onUpdateClip={onUpdateClip}
-            onMoveClipToTrack={onMoveClipToTrack}
-            onDuplicateClip={onDuplicateClip}
-            onSplitClip={onSplitClip}
-            onDeleteClip={onDeleteClip}
-            onOpenDrum={selected.drum ? () => onOpenDrumEditor(selectedTrack.id, selected.id) : undefined}
-          />
-        ) : (
-          <div className="clip-hint">
-            <MousePointer2 size={16} strokeWidth={1.8} aria-hidden="true" />
-            <span>
-              <strong>Select a clip</strong> to split, duplicate, or delete it. Drag a clip to move
-              it, or drag it onto another track. Drag the edges of a selected clip to trim it. Drag
-              the ruler to set a loop range.
-            </span>
-            <span className="clip-hint-keys" aria-hidden="true">
-              <kbd>Space</kbd> play <kbd>Delete</kbd> remove clip
-            </span>
-          </div>
-        )}
-      </div>
+      {clipMenu && menuClip
+        ? createPortal(
+            <div
+              className="track-menu clip-menu"
+              role="menu"
+              aria-label={`Options for ${menuClip.name.trim() || 'clip'}`}
+              ref={clipMenuRef}
+              style={{ left: clipMenu.x, top: clipMenu.y }}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                className="track-menu-item"
+                onClick={() => {
+                  setRenameTarget({
+                    trackId: clipMenu.trackId,
+                    clipId: clipMenu.clipId,
+                    value: menuClip.name,
+                  });
+                  setClipMenu(null);
+                }}
+              >
+                <Pencil size={14} strokeWidth={1.8} aria-hidden="true" />
+                <span>Rename</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="track-menu-item"
+                onClick={() => {
+                  onCopyClip(clipMenu.trackId, clipMenu.clipId);
+                  setClipMenu(null);
+                }}
+              >
+                <Copy size={14} strokeWidth={1.8} aria-hidden="true" />
+                <span>Copy</span>
+                <span className="menu-shortcut" aria-hidden="true">Ctrl+C</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="track-menu-item"
+                onClick={() => {
+                  onPasteClip();
+                  setClipMenu(null);
+                }}
+                disabled={!hasClipboard || disabled || isRecording}
+              >
+                <ClipboardPaste size={14} strokeWidth={1.8} aria-hidden="true" />
+                <span>Paste at playhead</span>
+                <span className="menu-shortcut" aria-hidden="true">Ctrl+V</span>
+              </button>
+              <div className="track-menu-divider" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                className="track-menu-item"
+                onClick={() => {
+                  onSplitClip(clipMenu.trackId, clipMenu.clipId);
+                  setClipMenu(null);
+                }}
+                disabled={disabled || isRecording}
+              >
+                <Scissors size={14} strokeWidth={1.8} aria-hidden="true" />
+                <span>Split at playhead</span>
+              </button>
+              {menuClip.drum ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="track-menu-item"
+                  onClick={() => {
+                    onOpenDrumEditor(clipMenu.trackId, clipMenu.clipId);
+                    setClipMenu(null);
+                  }}
+                  disabled={disabled}
+                >
+                  <Drum size={14} strokeWidth={1.8} aria-hidden="true" />
+                  <span>Edit beat</span>
+                </button>
+              ) : null}
+              <button
+                type="button"
+                role="menuitem"
+                className="track-menu-item"
+                onClick={() => {
+                  onDuplicateClip(clipMenu.trackId, clipMenu.clipId);
+                  setClipMenu(null);
+                }}
+                disabled={disabled || isRecording}
+              >
+                <Copy size={14} strokeWidth={1.8} aria-hidden="true" />
+                <span>Duplicate</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="track-menu-item is-danger"
+                onClick={() => {
+                  onDeleteClip(clipMenu.trackId, clipMenu.clipId);
+                  setClipMenu(null);
+                }}
+                disabled={disabled || isRecording}
+              >
+                <Trash2 size={14} strokeWidth={1.8} aria-hidden="true" />
+                <span>Delete</span>
+              </button>
+            </div>,
+            document.body,
+          )
+        : null}
+
+      {renameTarget
+        ? createPortal(
+            <div
+              className="clip-rename-backdrop"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) setRenameTarget(null);
+              }}
+            >
+              <div
+                className="clip-rename-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="clip-rename-title"
+              >
+                <h2 id="clip-rename-title">Rename clip</h2>
+                <input
+                  ref={renameInputRef}
+                  type="text"
+                  value={renameTarget.value}
+                  maxLength={40}
+                  spellCheck={false}
+                  onChange={(event) =>
+                    setRenameTarget((current) =>
+                      current ? { ...current, value: event.target.value } : current,
+                    )
+                  }
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') commitRename();
+                  }}
+                  aria-label="Clip name"
+                />
+                <div className="clip-rename-actions">
+                  <button
+                    type="button"
+                    className="ci-btn"
+                    onClick={() => setRenameTarget(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button type="button" className="ci-btn clip-rename-save" onClick={commitRename}>
+                    Rename
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </section>
   );
 }
