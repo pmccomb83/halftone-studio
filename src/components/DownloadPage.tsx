@@ -12,7 +12,6 @@ import { PageMenu } from './PageMenu';
 
 type Props = {
   onOpenLibrary: () => void;
-  onOpenChangelog: () => void;
   onOpenAbout: () => void;
 };
 
@@ -42,7 +41,7 @@ function primaryLabel(installer: DesktopInstaller): string {
   return `Download for ${PLATFORM_TITLES[installer.os]}`;
 }
 
-export function DownloadPage({ onOpenLibrary, onOpenChangelog, onOpenAbout }: Props) {
+export function DownloadPage({ onOpenLibrary, onOpenAbout }: Props) {
   const detectedOs = useMemo(() => detectDesktopOs(), []);
   const recommended = useMemo(
     () => DESKTOP_INSTALLERS.filter((installer) => installer.os === detectedOs),
@@ -64,12 +63,7 @@ export function DownloadPage({ onOpenLibrary, onOpenChangelog, onOpenAbout }: Pr
           <Download size={14} strokeWidth={1.9} aria-hidden="true" />
           Download
         </span>
-        <PageMenu
-          current="download"
-          onOpenLibrary={onOpenLibrary}
-          onOpenChangelog={onOpenChangelog}
-          onOpenAbout={onOpenAbout}
-        />
+        <PageMenu current="download" onOpenLibrary={onOpenLibrary} onOpenAbout={onOpenAbout} />
       </header>
 
       <main className="shell download-page">

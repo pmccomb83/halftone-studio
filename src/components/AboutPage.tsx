@@ -53,12 +53,7 @@ export function AboutPage({
           <Info size={14} strokeWidth={1.9} aria-hidden="true" />
           About
         </span>
-        <PageMenu
-          current="about"
-          onOpenLibrary={onOpenLibrary}
-          onOpenChangelog={onOpenChangelog}
-          onOpenAbout={onOpenAbout}
-        />
+        <PageMenu current="about" onOpenLibrary={onOpenLibrary} onOpenAbout={onOpenAbout} />
       </header>
 
       <main className="shell download-page about-page">

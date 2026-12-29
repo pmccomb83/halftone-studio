@@ -5,7 +5,6 @@ import { PageMenu } from './PageMenu';
 
 type Props = {
   onOpenLibrary: () => void;
-  onOpenChangelog: () => void;
   onOpenAbout: () => void;
 };
 
@@ -20,7 +19,7 @@ function formatDate(value: string): string {
   });
 }
 
-export function ChangelogPage({ onOpenLibrary, onOpenChangelog, onOpenAbout }: Props) {
+export function ChangelogPage({ onOpenLibrary, onOpenAbout }: Props) {
   const latest = CHANGELOG[0];
 
   return (
@@ -37,12 +36,7 @@ export function ChangelogPage({ onOpenLibrary, onOpenChangelog, onOpenAbout }: P
           <Sparkles size={14} strokeWidth={1.9} aria-hidden="true" />
           Changelog
         </span>
-        <PageMenu
-          current="changelog"
-          onOpenLibrary={onOpenLibrary}
-          onOpenChangelog={onOpenChangelog}
-          onOpenAbout={onOpenAbout}
-        />
+        <PageMenu current="changelog" onOpenLibrary={onOpenLibrary} onOpenAbout={onOpenAbout} />
       </header>
 
       <main className="shell download-page changelog-page">
