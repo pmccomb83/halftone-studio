@@ -1001,10 +1001,15 @@ export class StudioEngine {
     ) {
       return;
     }
-    this.loopRange = next;
-    if (!this.playing || !this.ctx) return;
+    if (!this.playing || !this.ctx) {
+      this.loopRange = next;
+      return;
+    }
 
+    // Read the position with the old loop still active, so turning the loop
+    // off continues from the current playhead instead of the unwrapped time.
     const position = this.getPosition();
+    this.loopRange = next;
     let restartAt = position;
     if (next && (position < next.start - 0.01 || position >= next.end - 0.01)) {
       restartAt = next.start;
