@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { Info, LibraryBig, Menu, Sparkles } from 'lucide-react';
+import { Info, LibraryBig, Menu } from 'lucide-react';
 import { REPO_URL } from '../lib/downloads';
 import { routePath } from '../lib/router';
 
@@ -8,7 +8,6 @@ export type PageName = 'library' | 'download' | 'changelog' | 'about';
 type Props = {
   current: PageName;
   onOpenLibrary: () => void;
-  onOpenChangelog: () => void;
   onOpenAbout: () => void;
 };
 
@@ -28,7 +27,6 @@ function GitHubIcon() {
 export function PageMenu({
   current,
   onOpenLibrary,
-  onOpenChangelog,
   onOpenAbout,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -85,10 +83,6 @@ export function PageMenu({
           <a role="menuitem" {...itemProps('about', onOpenAbout)}>
             <Info size={14} strokeWidth={1.9} aria-hidden="true" />
             <span className="studio-menu-label">About</span>
-          </a>
-          <a role="menuitem" {...itemProps('changelog', onOpenChangelog)}>
-            <Sparkles size={14} strokeWidth={1.9} aria-hidden="true" />
-            <span className="studio-menu-label">Changelog</span>
           </a>
           <a role="menuitem" {...itemProps('library', onOpenLibrary)}>
             <LibraryBig size={14} strokeWidth={1.9} aria-hidden="true" />

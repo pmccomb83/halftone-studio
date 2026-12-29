@@ -26,7 +26,6 @@ type Props = {
   onDeleteSong: (id: string) => void;
   onImportSong: (file: File) => void;
   onOpenDownload: () => void;
-  onOpenChangelog: () => void;
   onOpenAbout: () => void;
   canInstall: boolean;
   onInstall: () => void;
@@ -50,7 +49,6 @@ export function Library({
   onDeleteSong,
   onImportSong,
   onOpenDownload,
-  onOpenChangelog,
   onOpenAbout,
   canInstall,
   onInstall,
@@ -112,7 +110,6 @@ export function Library({
           <PageMenu
             current="library"
             onOpenLibrary={() => undefined}
-            onOpenChangelog={onOpenChangelog}
             onOpenAbout={onOpenAbout}
           />
         </div>

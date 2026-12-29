@@ -4129,9 +4129,6 @@ export default function App() {
           onOpenDownload={() => {
             void handleGoDownload();
           }}
-          onOpenChangelog={() => {
-            void handleGoChangelog();
-          }}
           onOpenAbout={() => {
             void handleGoAbout();
           }}
@@ -4146,9 +4143,6 @@ export default function App() {
           onOpenLibrary={() => {
             void handleGoLibrary();
           }}
-          onOpenChangelog={() => {
-            void handleGoChangelog();
-          }}
           onOpenAbout={() => {
             void handleGoAbout();
           }}
@@ -4157,9 +4151,6 @@ export default function App() {
         <ChangelogPage
           onOpenLibrary={() => {
             void handleGoLibrary();
-          }}
-          onOpenChangelog={() => {
-            void handleGoChangelog();
           }}
           onOpenAbout={() => {
             void handleGoAbout();
