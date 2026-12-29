@@ -282,6 +282,7 @@ function TrackHeader({
 }: TrackHeaderProps) {
   const audible = !track.muted && (!anySolo || track.soloed);
   const volumeFill = `${Math.min(100, (track.volume / 1.5) * 100)}%`;
+  const panText = String(Math.round(track.pan * 100));
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -532,7 +533,8 @@ function TrackHeader({
               min={-100}
               max={100}
               step={1}
-              value={Math.round(track.pan * 100)}
+              value={panText}
+              style={{ width: `${Math.max(2, panText.length)}ch` }}
               disabled={disabled}
               onChange={(event) => {
                 const value = event.target.valueAsNumber;

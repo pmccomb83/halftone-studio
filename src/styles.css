@@ -8265,12 +8265,14 @@ button.library-new {
 }
 
 .th-pan-num input {
-  width: 46px;
-  padding: 0 2px;
+  box-sizing: content-box;
+  width: 2ch;
+  padding: 0 1px;
 }
 
 .th-pan-control {
   flex: 0 0 auto;
+  gap: 3px;
 }
 
 .pan-dial {
@@ -8653,8 +8655,9 @@ button.library-new {
 }
 
 .th-pan-num input {
-  width: 46px;
-  padding: 0 2px;
+  box-sizing: content-box;
+  width: 2ch;
+  padding: 0 1px;
 }
 
 .th-volume .mini-range {
@@ -8970,12 +8973,16 @@ button.library-new {
   }
 
   .th-pan-num input {
-    width: 40px;
-    padding: 0 2px;
+    width: 2ch;
+    padding: 0 1px;
+  }
+
+  .th-pan-control {
+    gap: 3px;
   }
 
   .th-pan-control .th-num {
-    margin-left: auto;
+    margin-left: 0;
   }
 
   .pan-dial {
