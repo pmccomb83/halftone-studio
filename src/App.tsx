@@ -4393,14 +4393,6 @@ export default function App() {
           ) : null}
         </div>
 
-        <div className="brand">
-          <img src="/icon.svg" alt="" width={42} height={42} className="brand-mark" />
-          <span className="brand-text">
-            <span className="brand-name">halftone</span>
-            <span className="brand-tag">studio</span>
-          </span>
-        </div>
-
         <div className="project">
           <input
             className="project-title"
