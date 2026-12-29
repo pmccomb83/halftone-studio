@@ -10602,3 +10602,24 @@ button.library-new {
     padding-right: 16px;
   }
 }
+
+/* Track volume and pan inputs stay quiet until hover or focus, like the track name. */
+
+.th-num {
+  border-color: transparent;
+  background: transparent;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    box-shadow 0.15s;
+}
+
+.th-num:hover {
+  border-color: var(--line);
+}
+
+.th-num:focus-within {
+  border-color: var(--line-strong);
+  background: #14161a;
+  box-shadow: 0 0 0 2px rgba(242, 107, 69, 0.12);
+}
