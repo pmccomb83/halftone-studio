@@ -10524,3 +10524,81 @@ button.library-new {
   margin-left: auto;
   color: var(--orange-bright);
 }
+
+/* Studio fills the window. The page stays fixed and the track area scrolls. */
+
+.app-studio {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app-studio .studio-topbar {
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding-left: 28px;
+  padding-right: 28px;
+}
+
+.app-studio .studio-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 8px;
+}
+
+.app-studio .workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 8px;
+}
+
+.app-studio .studio-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.app-studio .arrangement-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app-studio .daw-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.app-studio .track-levels {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 760px) {
+  .app-studio .studio-topbar {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+}
+
+@media (max-width: 640px) {
+  .app-studio .studio-topbar {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}

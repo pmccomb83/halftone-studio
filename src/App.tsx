@@ -4018,7 +4018,7 @@ export default function App() {
   }, [studioMenuOpen, closeStudioMenu]);
 
   return (
-    <div className="app">
+    <div className={view === 'studio' ? 'app app-studio' : 'app'}>
       <div className="grain" aria-hidden="true" />
       <h1 className="sr-only">Halftone Studio — record and master music</h1>
 
