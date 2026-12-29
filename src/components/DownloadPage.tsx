@@ -64,6 +64,7 @@ export function DownloadPage({
   return (
     <>
       <header className="topbar shell">
+        <PageMenu current="download" onOpenLibrary={onOpenLibrary} onOpenAbout={onOpenAbout} />
         <div className="brand">
           <img src="/icon.svg" alt="" width={42} height={42} className="brand-mark" />
           <span className="brand-text">
@@ -81,7 +82,6 @@ export function DownloadPage({
           showDownload={showDownload}
           onOpenDownload={onOpenDownload}
         />
-        <PageMenu current="download" onOpenLibrary={onOpenLibrary} onOpenAbout={onOpenAbout} />
       </header>
 
       <main className="shell download-page">

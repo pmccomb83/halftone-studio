@@ -67,6 +67,11 @@ export function Library({
   return (
     <>
       <header className="topbar shell">
+        <PageMenu
+          current="library"
+          onOpenLibrary={() => undefined}
+          onOpenAbout={onOpenAbout}
+        />
         <div className="brand">
           <img src="/icon.svg" alt="" width={42} height={42} className="brand-mark" />
           <span className="brand-text">
@@ -83,11 +88,6 @@ export function Library({
           onInstall={onInstall}
           showDownload={showDownload}
           onOpenDownload={onOpenDownload}
-        />
-        <PageMenu
-          current="library"
-          onOpenLibrary={() => undefined}
-          onOpenAbout={onOpenAbout}
         />
       </header>
 

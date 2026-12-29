@@ -37,6 +37,7 @@ export function ChangelogPage({
   return (
     <>
       <header className="topbar shell">
+        <PageMenu current="changelog" onOpenLibrary={onOpenLibrary} onOpenAbout={onOpenAbout} />
         <div className="brand">
           <img src="/icon.svg" alt="" width={42} height={42} className="brand-mark" />
           <span className="brand-text">
@@ -54,7 +55,6 @@ export function ChangelogPage({
           showDownload={showDownload}
           onOpenDownload={onOpenDownload}
         />
-        <PageMenu current="changelog" onOpenLibrary={onOpenLibrary} onOpenAbout={onOpenAbout} />
       </header>
 
       <main className="shell download-page changelog-page">
