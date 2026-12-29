@@ -4480,9 +4480,6 @@ export default function App() {
           metronomeMenuOpen={metronomeMenuOpen}
           countInBars={countInBars}
           countingIn={countingIn}
-          inputGainDb={inputGainDb}
-          inputAutoGain={inputAutoGain}
-          inputGainEffectiveDb={inputGainEffectiveDb}
           monitorOn={monitorOn}
           inputOpen={inputOpen}
           onPlayPause={() => {
@@ -4508,8 +4505,6 @@ export default function App() {
           onMetronomeSoundChange={setMetronomeSound}
           onMetronomePreviewToggle={() => setMetronomePreviewing((on) => !on)}
           onCountInChange={setCountInBars}
-          onInputGainChange={setInputGainDb}
-          onInputAutoGainToggle={() => setInputAutoGain((on) => !on)}
           onMonitorToggle={() => {
             void handleMonitorToggle();
           }}
@@ -4574,6 +4569,49 @@ export default function App() {
                 detail={inputDetail}
                 ariaLabel="Input device"
               />
+              <div className="gain-control io-gain">
+                <div className="gain-control-head">
+                  <span className="mini-label">
+                    Input gain{' '}
+                    <b>
+                      {formatSigned(inputAutoGain ? inputGainEffectiveDb : inputGainDb, 1, ' dB')}
+                    </b>
+                  </span>
+                  <button
+                    type="button"
+                    className={`auto-gain-toggle${inputAutoGain ? ' is-on' : ''}`}
+                    onClick={() => setInputAutoGain((on) => !on)}
+                    aria-pressed={inputAutoGain}
+                    aria-label={`Auto gain ${inputAutoGain ? 'on' : 'off'}`}
+                    title={
+                      inputAutoGain
+                        ? inputGainEffectiveDb < inputGainDb - 0.05
+                          ? 'Auto gain is lowering the input to avoid clipping. Click to turn it off.'
+                          : 'Auto gain is on. It lowers the input when it would clip. Click to turn it off.'
+                        : 'Auto gain is off. Click to lower the input automatically when it would clip.'
+                    }
+                  >
+                    Auto
+                  </button>
+                </div>
+                <input
+                  type="range"
+                  className="dark-range"
+                  min={-12}
+                  max={12}
+                  step={0.5}
+                  value={inputGainDb}
+                  disabled={inputAutoGain}
+                  onChange={(event) => setInputGainDb(Number(event.target.value))}
+                  aria-label="Input gain"
+                  title={
+                    inputAutoGain
+                      ? 'Auto gain is on. Turn it off to set the input gain.'
+                      : 'Input gain setting'
+                  }
+                  style={{ '--fill': `${((inputGainDb + 12) / 24) * 100}%` } as CSSProperties}
+                />
+              </div>
             </div>
             <div className="io-foot">
               <Meter getLevel={getInputLevel} ariaLabel="Input level" />
