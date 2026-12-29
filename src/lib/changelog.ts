@@ -14,6 +14,18 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.4.2',
+    date: '2026-12-29',
+    title: 'Page menu cleanup',
+    summary: 'The Changelog link is removed from the page menu. Open the changelog from the About page.',
+    groups: [
+      {
+        title: 'Improvements',
+        items: ['Remove the Changelog link from the page menu. Open the changelog from the About page.'],
+      },
+    ],
+  },
+  {
     version: '1.4.1',
     date: '2026-12-28',
     title: 'Mobile Library header',
