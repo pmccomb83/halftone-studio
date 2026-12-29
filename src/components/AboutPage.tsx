@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react';
 import { Info } from 'lucide-react';
 import type { UpdateCheckResult } from '../lib/updates';
+import { PageHeaderActions } from './PageHeaderActions';
 import { PageMenu } from './PageMenu';
 
 const FREEBUFF_URL = 'https://freebuff.com/';
@@ -19,6 +20,10 @@ type Props = {
   onOpenLibrary: () => void;
   onOpenChangelog: () => void;
   onOpenAbout: () => void;
+  onOpenDownload: () => void;
+  canInstall: boolean;
+  onInstall: () => void;
+  showDownload: boolean;
 };
 
 function isPlainClick(event: MouseEvent): boolean {
@@ -38,6 +43,10 @@ export function AboutPage({
   onOpenLibrary,
   onOpenChangelog,
   onOpenAbout,
+  onOpenDownload,
+  canInstall,
+  onInstall,
+  showDownload,
 }: Props) {
   return (
     <>
@@ -53,6 +62,12 @@ export function AboutPage({
           <Info size={14} strokeWidth={1.9} aria-hidden="true" />
           About
         </span>
+        <PageHeaderActions
+          canInstall={canInstall}
+          onInstall={onInstall}
+          showDownload={showDownload}
+          onOpenDownload={onOpenDownload}
+        />
         <PageMenu current="about" onOpenLibrary={onOpenLibrary} onOpenAbout={onOpenAbout} />
       </header>
 

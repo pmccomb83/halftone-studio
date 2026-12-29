@@ -8,11 +8,16 @@ import {
   type DesktopInstaller,
   type DesktopOs,
 } from '../lib/downloads';
+import { PageHeaderActions } from './PageHeaderActions';
 import { PageMenu } from './PageMenu';
 
 type Props = {
   onOpenLibrary: () => void;
   onOpenAbout: () => void;
+  onOpenDownload: () => void;
+  canInstall: boolean;
+  onInstall: () => void;
+  showDownload: boolean;
 };
 
 const OS_LABEL: Record<DesktopOs, string> = {
@@ -41,7 +46,14 @@ function primaryLabel(installer: DesktopInstaller): string {
   return `Download for ${PLATFORM_TITLES[installer.os]}`;
 }
 
-export function DownloadPage({ onOpenLibrary, onOpenAbout }: Props) {
+export function DownloadPage({
+  onOpenLibrary,
+  onOpenAbout,
+  onOpenDownload,
+  canInstall,
+  onInstall,
+  showDownload,
+}: Props) {
   const detectedOs = useMemo(() => detectDesktopOs(), []);
   const recommended = useMemo(
     () => DESKTOP_INSTALLERS.filter((installer) => installer.os === detectedOs),
@@ -63,6 +75,12 @@ export function DownloadPage({ onOpenLibrary, onOpenAbout }: Props) {
           <Download size={14} strokeWidth={1.9} aria-hidden="true" />
           Download
         </span>
+        <PageHeaderActions
+          canInstall={canInstall}
+          onInstall={onInstall}
+          showDownload={showDownload}
+          onOpenDownload={onOpenDownload}
+        />
         <PageMenu current="download" onOpenLibrary={onOpenLibrary} onOpenAbout={onOpenAbout} />
       </header>
 
