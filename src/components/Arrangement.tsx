@@ -1758,7 +1758,6 @@ export function Arrangement({
               ref={timelineMenuRef}
               style={{ left: timelineMenu.x, top: timelineMenu.y }}
             >
-              <span className="timeline-menu-title">Show timeline as</span>
               <button
                 type="button"
                 role="menuitemradio"
