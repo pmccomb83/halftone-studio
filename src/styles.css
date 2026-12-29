@@ -8831,9 +8831,9 @@ button.library-new {
   }
 }
 
-/* Phones: condense the track column, and give each control a larger touch area. */
+/* Narrow screens: condense the track column, and give each control a larger touch area. */
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .app-studio .daw {
     --lane-h: 120px;
   }
