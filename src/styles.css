@@ -8988,3 +8988,11 @@ button.library-new {
     margin-top: -4.5px;
   }
 }
+
+/* On phones, hide the bottom track level sliders. Volume and pan stay in each track header. */
+
+@media (max-width: 760px) {
+  .app-studio .track-levels {
+    display: none;
+  }
+}
