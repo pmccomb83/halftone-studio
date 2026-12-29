@@ -9444,16 +9444,13 @@ button.library-new {
 }
 
 .page-menu {
-  margin-left: auto;
-}
-
-.library-header-actions .page-menu {
   margin-left: 0;
 }
 
-/* Keep the page menu at the right edge, after the Library header actions. */
-.library-header-actions + .page-menu {
-  margin-left: 0;
+/* The Studio menu is the first header item, so open its panel to the right. */
+.topbar > .studio-menu .studio-menu-panel {
+  right: auto;
+  left: 0;
 }
 
 .about-page {
@@ -9710,18 +9707,9 @@ button.library-new {
 }
 
 @media (max-width: 430px) {
-  /* Keep the page menu on the heading line, at the right edge. */
-  .topbar > .brand {
-    order: 0;
-  }
-
+  /* Keep the page menu on the heading line, left of the logo. */
   .topbar > .library-crumb {
     order: 2;
-  }
-
-  .topbar > .page-menu {
-    order: 3;
-    margin-left: auto;
   }
 
   .topbar > .library-header-actions {
