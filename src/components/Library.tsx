@@ -79,6 +79,11 @@ export function Library({
           <LibraryBig size={14} strokeWidth={1.9} aria-hidden="true" />
           Library
         </span>
+        <PageMenu
+          current="library"
+          onOpenLibrary={() => undefined}
+          onOpenAbout={onOpenAbout}
+        />
         <div className="library-header-actions">
           {canInstall ? (
             <button
@@ -107,11 +112,6 @@ export function Library({
               <span>Download desktop app</span>
             </a>
           ) : null}
-          <PageMenu
-            current="library"
-            onOpenLibrary={() => undefined}
-            onOpenAbout={onOpenAbout}
-          />
         </div>
       </header>
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { Info, LibraryBig, Menu } from 'lucide-react';
 import { REPO_URL } from '../lib/downloads';
 import { routePath } from '../lib/router';
@@ -30,8 +30,30 @@ export function PageMenu({
   onOpenAbout,
 }: Props) {
   const [open, setOpen] = useState(false);
+  const [align, setAlign] = useState<'left' | 'right'>('right');
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  const updateAlign = useCallback(() => {
+    const button = buttonRef.current;
+    if (!button) return;
+    const rect = button.getBoundingClientRect();
+    const width = panelRef.current?.offsetWidth ?? 218;
+    const margin = 8;
+    const spaceRight = window.innerWidth - rect.left;
+    const spaceLeft = rect.right;
+    if (spaceRight >= width + margin) setAlign('left');
+    else if (spaceLeft >= width + margin) setAlign('right');
+    else setAlign(spaceRight >= spaceLeft ? 'left' : 'right');
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updateAlign();
+    window.addEventListener('resize', updateAlign);
+    return () => window.removeEventListener('resize', updateAlign);
+  }, [open, updateAlign]);
 
   useEffect(() => {
     if (!open) return;
@@ -79,7 +101,12 @@ export function PageMenu({
         <Menu size={17} strokeWidth={2} aria-hidden="true" />
       </button>
       {open ? (
-        <div className="studio-menu-panel" role="menu" aria-label="Page menu">
+        <div
+          className={`studio-menu-panel${align === 'left' ? ' is-align-left' : ''}`}
+          ref={panelRef}
+          role="menu"
+          aria-label="Page menu"
+        >
           <a role="menuitem" {...itemProps('about', onOpenAbout)}>
             <Info size={14} strokeWidth={1.9} aria-hidden="true" />
             <span className="studio-menu-label">About</span>

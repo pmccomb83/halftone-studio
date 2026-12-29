@@ -319,6 +319,11 @@ button:disabled {
   box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.85);
 }
 
+.studio-menu-panel.is-align-left {
+  right: auto;
+  left: 0;
+}
+
 .studio-menu-item {
   display: flex;
   align-items: center;
@@ -9443,6 +9448,11 @@ button.library-new {
 }
 
 .library-header-actions .page-menu {
+  margin-left: 0;
+}
+
+/* Keep the page menu next to the Library heading, not at the far edge. */
+.library-crumb + .page-menu {
   margin-left: 0;
 }
 
