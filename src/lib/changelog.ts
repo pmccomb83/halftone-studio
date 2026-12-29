@@ -14,6 +14,21 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.5.0',
+    date: '2026-12-29',
+    title: 'Input gain in Audio setup',
+    summary:
+      'The input gain slider and the Auto gain toggle now live in the Audio setup dialog.',
+    groups: [
+      {
+        title: 'Improvements',
+        items: [
+          'Move the input gain slider and the Auto gain toggle from the transport bar into the input card of the Audio setup dialog.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.4.2',
     date: '2026-12-29',
     title: 'Page menu cleanup',
