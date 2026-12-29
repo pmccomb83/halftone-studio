@@ -73,7 +73,6 @@ import { mapDevices } from './lib/devices';
 import { parseRoute, pushRoute, replaceRoute } from './lib/router';
 import {
   PRESETS,
-  SONG_KEY_GROUPS,
   TARGETS,
   clamp,
   countClips,
@@ -4415,29 +4414,6 @@ export default function App() {
             spellCheck={false}
             aria-label="Session title"
           />
-          <div className="project-lower">
-            <label className="project-key">
-              <span>Key</span>
-              <select
-                value={songKey}
-                onChange={(event) => handleSongKeyChange(event.target.value as SongKey)}
-                disabled={isRecording || autoBusy || exporting}
-                aria-label="Song key"
-                title="Song key. Changing between keys transposes audio clips."
-              >
-                <option value="">Not set</option>
-                {SONG_KEY_GROUPS.map((group) => (
-                  <optgroup key={group.label} label={group.label}>
-                    {group.keys.map((key) => (
-                      <option key={key} value={key}>
-                        {key}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
-          </div>
         </div>
 
         <TransportBar
@@ -4449,6 +4425,9 @@ export default function App() {
           hasAudio={hasAudio}
           loopRange={effectiveLoopRange}
           loopEnabled={loopEnabled}
+          songKey={songKey}
+          songKeyDisabled={isRecording || autoBusy || exporting}
+          onSongKeyChange={handleSongKeyChange}
           tempo={tempo}
           tempoDisabled={isRecording || transportBusy || autoBusy || exporting}
           timeSignature={timeSignature}

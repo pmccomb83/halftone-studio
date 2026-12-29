@@ -12,8 +12,8 @@ import {
 } from 'lucide-react';
 import type { MetronomeSound, StudioEngine } from '../audio/engine';
 import { DRUM_BPM_MAX, DRUM_BPM_MIN, sanitizeTempo } from '../audio/drums';
-import { formatSigned } from '../lib/presets';
-import type { DrumTimeSignature, LoopRange } from '../types';
+import { formatSigned, SONG_KEY_GROUPS } from '../lib/presets';
+import type { DrumTimeSignature, LoopRange, SongKey } from '../types';
 import { Timecode } from './Timecode';
 
 type TransportBarProps = {
@@ -25,6 +25,8 @@ type TransportBarProps = {
   hasAudio: boolean;
   loopRange: LoopRange | null;
   loopEnabled: boolean;
+  songKey: SongKey;
+  songKeyDisabled: boolean;
   tempo: number;
   tempoDisabled: boolean;
   timeSignature: DrumTimeSignature;
@@ -40,6 +42,7 @@ type TransportBarProps = {
   onStop: () => void;
   onLoopToggle: () => void;
   onRecordToggle: () => void;
+  onSongKeyChange: (key: SongKey) => void;
   onTempoChange: (bpm: number) => void;
   onTimeSignatureChange: (timeSignature: DrumTimeSignature) => void;
   onMetronomeToggle: () => void;
@@ -96,6 +99,8 @@ export function TransportBar({
   hasAudio,
   loopRange,
   loopEnabled,
+  songKey,
+  songKeyDisabled,
   tempo,
   tempoDisabled,
   timeSignature,
@@ -111,6 +116,7 @@ export function TransportBar({
   onStop,
   onLoopToggle,
   onRecordToggle,
+  onSongKeyChange,
   onTempoChange,
   onTimeSignatureChange,
   onMetronomeToggle,
@@ -295,6 +301,30 @@ export function TransportBar({
       <div className="header-time">
         <Timecode engine={engine} />
       </div>
+
+      <label
+        className="header-key"
+        title="Song key. Changing between keys transposes audio clips."
+      >
+        <select
+          value={songKey}
+          onChange={(event) => onSongKeyChange(event.target.value as SongKey)}
+          disabled={songKeyDisabled}
+          aria-label="Song key"
+          title="Song key. Changing between keys transposes audio clips."
+        >
+          <option value="">Key</option>
+          {SONG_KEY_GROUPS.map((group) => (
+            <optgroup key={group.label} label={group.label}>
+              {group.keys.map((key) => (
+                <option key={key} value={key}>
+                  {key}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
 
       <div className="transport-group transport-tools" role="group" aria-label="Timing and metronome">
         <span className="timing-group">
