@@ -10623,3 +10623,13 @@ button.library-new {
   background: #14161a;
   box-shadow: 0 0 0 2px rgba(242, 107, 69, 0.12);
 }
+
+/* Add track keeps its natural width in the Tracks column header. */
+
+.add-track-corner {
+  justify-content: flex-start;
+}
+
+.add-track-btn {
+  width: auto;
+}

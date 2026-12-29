@@ -1089,7 +1089,7 @@ export function Arrangement({
   const shownLoopRange = draftRange ?? loopRange;
   const loopStateClass = draftRange ? ' is-draft' : loopEnabled ? ' is-active' : ' is-off';
   const [addMenuOpen, setAddMenuOpen] = useState(false);
-  const [addMenuPos, setAddMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const [addMenuPos, setAddMenuPos] = useState<{ top: number; left: number } | null>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
   const [clipMenu, setClipMenu] = useState<{
@@ -1162,7 +1162,7 @@ export function Arrangement({
     const rect = addButtonRef.current?.getBoundingClientRect();
     if (!rect) return;
     setClipMenu(null);
-    setAddMenuPos({ top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) });
+    setAddMenuPos({ top: rect.bottom + 4, left: Math.max(8, rect.left) });
     setAddMenuOpen(true);
   };
 
@@ -1526,7 +1526,7 @@ export function Arrangement({
                       role="menu"
                       aria-label="Add track"
                       ref={addMenuRef}
-                      style={{ top: addMenuPos.top, right: addMenuPos.right }}
+                      style={{ top: addMenuPos.top, left: addMenuPos.left }}
                     >
                       <button
                         type="button"
