@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import {
   ArrowRight,
-  Download,
   LibraryBig,
   LoaderCircle,
   Plus,
   SlidersHorizontal,
-  Smartphone,
   StickyNote,
   Trash2,
   Upload,
@@ -14,6 +12,7 @@ import {
 } from 'lucide-react';
 import { formatDuration, formatRelativeTime } from '../lib/presets';
 import { routePath } from '../lib/router';
+import { PageHeaderActions } from './PageHeaderActions';
 import { PageMenu } from './PageMenu';
 import type { LibrarySong } from '../types';
 
@@ -79,40 +78,17 @@ export function Library({
           <LibraryBig size={14} strokeWidth={1.9} aria-hidden="true" />
           Library
         </span>
-        <div className="library-header-actions">
-          {canInstall ? (
-            <button
-              type="button"
-              className="install-btn"
-              onClick={onInstall}
-              aria-label="Install app"
-              title="Install app"
-            >
-              <Smartphone size={16} strokeWidth={1.8} aria-hidden="true" />
-              <span className="install-label">Install app</span>
-            </button>
-          ) : null}
-          {showDownload ? (
-            <a
-              className="library-link library-download-link"
-              href={routePath({ name: 'download' })}
-              onClick={(event) => {
-                if (!isPlainClick(event)) return;
-                event.preventDefault();
-                onOpenDownload();
-              }}
-              title="Download the desktop app"
-            >
-              <Download size={15} strokeWidth={1.9} aria-hidden="true" />
-              <span>Download desktop app</span>
-            </a>
-          ) : null}
-          <PageMenu
-            current="library"
-            onOpenLibrary={() => undefined}
-            onOpenAbout={onOpenAbout}
-          />
-        </div>
+        <PageHeaderActions
+          canInstall={canInstall}
+          onInstall={onInstall}
+          showDownload={showDownload}
+          onOpenDownload={onOpenDownload}
+        />
+        <PageMenu
+          current="library"
+          onOpenLibrary={() => undefined}
+          onOpenAbout={onOpenAbout}
+        />
       </header>
 
       <main className="shell library-page">

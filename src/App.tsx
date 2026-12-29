@@ -4146,6 +4146,14 @@ export default function App() {
           onOpenAbout={() => {
             void handleGoAbout();
           }}
+          onOpenDownload={() => {
+            void handleGoDownload();
+          }}
+          canInstall={canShowInstallButton() && installPrompt !== null}
+          showDownload={!isNativeDesktopApp()}
+          onInstall={() => {
+            void handleInstall();
+          }}
         />
       ) : view === 'changelog' ? (
         <ChangelogPage
@@ -4154,6 +4162,14 @@ export default function App() {
           }}
           onOpenAbout={() => {
             void handleGoAbout();
+          }}
+          onOpenDownload={() => {
+            void handleGoDownload();
+          }}
+          canInstall={canShowInstallButton() && installPrompt !== null}
+          showDownload={!isNativeDesktopApp()}
+          onInstall={() => {
+            void handleInstall();
           }}
         />
       ) : view === 'about' ? (
@@ -4179,6 +4195,14 @@ export default function App() {
           }}
           onOpenAbout={() => {
             void handleGoAbout();
+          }}
+          onOpenDownload={() => {
+            void handleGoDownload();
+          }}
+          canInstall={canShowInstallButton() && installPrompt !== null}
+          showDownload={!isNativeDesktopApp()}
+          onInstall={() => {
+            void handleInstall();
           }}
         />
       ) : (

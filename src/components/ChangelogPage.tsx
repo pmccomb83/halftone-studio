@@ -1,11 +1,16 @@
 import { Sparkles } from 'lucide-react';
 import { CHANGELOG } from '../lib/changelog';
 import { RELEASES_URL } from '../lib/downloads';
+import { PageHeaderActions } from './PageHeaderActions';
 import { PageMenu } from './PageMenu';
 
 type Props = {
   onOpenLibrary: () => void;
   onOpenAbout: () => void;
+  onOpenDownload: () => void;
+  canInstall: boolean;
+  onInstall: () => void;
+  showDownload: boolean;
 };
 
 function formatDate(value: string): string {
@@ -19,7 +24,14 @@ function formatDate(value: string): string {
   });
 }
 
-export function ChangelogPage({ onOpenLibrary, onOpenAbout }: Props) {
+export function ChangelogPage({
+  onOpenLibrary,
+  onOpenAbout,
+  onOpenDownload,
+  canInstall,
+  onInstall,
+  showDownload,
+}: Props) {
   const latest = CHANGELOG[0];
 
   return (
@@ -36,6 +48,12 @@ export function ChangelogPage({ onOpenLibrary, onOpenAbout }: Props) {
           <Sparkles size={14} strokeWidth={1.9} aria-hidden="true" />
           Changelog
         </span>
+        <PageHeaderActions
+          canInstall={canInstall}
+          onInstall={onInstall}
+          showDownload={showDownload}
+          onOpenDownload={onOpenDownload}
+        />
         <PageMenu current="changelog" onOpenLibrary={onOpenLibrary} onOpenAbout={onOpenAbout} />
       </header>
 
