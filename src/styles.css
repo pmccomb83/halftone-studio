@@ -9056,7 +9056,7 @@ button.library-new {
   }
 }
 
-/* Phone header: keep every control in view, with 44px high tap targets. */
+/* Phone header: larger play controls, visible BPM, and no sideways scrolling. */
 
 @media (max-width: 560px) {
   .app-studio .studio-topbar {
@@ -9088,18 +9088,37 @@ button.library-new {
 
   .header-transport .transport-btn,
   .header-transport .record-btn {
-    width: 24px;
-    height: 44px;
+    width: 30px;
+    height: 48px;
+  }
+
+  .header-transport .transport-group.transport .transport-btn:nth-child(2) {
+    width: 40px;
   }
 
   .header-transport .transport-btn svg {
-    width: 16px;
-    height: 16px;
+    width: 18px;
+    height: 18px;
+  }
+
+  .header-transport .transport-group.transport .transport-btn:nth-child(2) svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .header-transport .record-btn .record-glyph {
+    width: 18px;
+    height: 18px;
+  }
+
+  .header-transport .record-dot {
+    width: 12px;
+    height: 12px;
   }
 
   .header-transport .header-time {
-    height: 44px;
-    padding: 0 2px;
+    height: 48px;
+    padding: 0 1px;
   }
 
   .header-transport .header-time .timecode-current {
@@ -9107,14 +9126,14 @@ button.library-new {
   }
 
   .header-transport .header-key {
-    height: 44px;
+    height: 48px;
     padding: 1px;
   }
 
   .header-transport .header-key select {
     width: 82px;
     max-width: 82px;
-    height: 40px;
+    height: 44px;
     padding: 0 10px 0 4px;
     font-size: 16px;
     appearance: none;
@@ -9138,23 +9157,26 @@ button.library-new {
   .header-transport .timing-group {
     flex: 0 0 auto;
     gap: 2px;
-    height: 44px;
+    height: 48px;
     padding: 0;
     justify-content: flex-start;
   }
 
   .header-transport .tempo-input-wrap {
+    flex-direction: column;
+    justify-content: center;
     gap: 0;
-    height: 44px;
-    padding: 0 2px;
+    height: 48px;
+    padding: 0 1px;
   }
 
   .header-transport .tempo-input-wrap input {
     width: 30px;
     min-width: 0;
-    height: 42px;
+    height: 28px;
     padding: 0;
     font-size: 16px;
+    line-height: 1;
     appearance: none;
     -webkit-appearance: none;
     -moz-appearance: textfield;
@@ -9167,13 +9189,17 @@ button.library-new {
   }
 
   .header-transport .tempo-input-wrap em {
-    display: none;
+    display: block;
+    margin-top: 1px;
+    font-size: 8px;
+    line-height: 1;
+    letter-spacing: 0.04em;
   }
 
   .header-transport .time-sig-control select {
     width: 44px;
     min-width: 0;
-    height: 44px;
+    height: 48px;
     padding: 0 10px 0 4px;
     font-size: 16px;
     appearance: none;
@@ -9184,7 +9210,7 @@ button.library-new {
   }
 
   .header-transport .metronome-control {
-    height: 44px;
+    height: 48px;
   }
 
   .header-transport .metronome-toggle {
@@ -9204,9 +9230,9 @@ button.library-new {
   }
 }
 
-/* Wider phones can give the controls more width. */
+/* Wider phones keep one row and give more width to the play button. */
 
-@media (min-width: 420px) and (max-width: 560px) {
+@media (min-width: 430px) and (max-width: 560px) {
   .app-studio .studio-topbar {
     padding-left: 12px;
     padding-right: 12px;
@@ -9219,29 +9245,17 @@ button.library-new {
 
   .header-transport .transport-btn,
   .header-transport .record-btn {
-    width: 28px;
+    width: 29px;
   }
 
-  .header-transport .tempo-input-wrap input {
-    width: 34px;
-  }
-
-  .header-transport .time-sig-control select {
-    width: 46px;
-  }
-
-  .header-transport .metronome-toggle {
-    width: 30px;
-  }
-
-  .header-transport .metronome-caret {
-    width: 20px;
+  .header-transport .transport-group.transport .transport-btn:nth-child(2) {
+    width: 40px;
   }
 }
 
-/* Narrow phones: wrap the header into two rows so every tap target stays large. */
+/* Phones below 430px wrap the header into two rows so the play buttons stay large. */
 
-@media (max-width: 389px) {
+@media (max-width: 429px) {
   .topbar.studio-topbar .header-transport {
     position: relative;
     flex-wrap: wrap;
@@ -9252,6 +9266,10 @@ button.library-new {
   .header-transport .transport-btn,
   .header-transport .record-btn {
     width: 32px;
+  }
+
+  .header-transport .transport-group.transport .transport-btn:nth-child(2) {
+    width: 42px;
   }
 
   .header-transport .header-key select {
