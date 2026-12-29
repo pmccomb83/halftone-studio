@@ -9451,8 +9451,8 @@ button.library-new {
   margin-left: 0;
 }
 
-/* Keep the page menu next to the Library heading, not at the far edge. */
-.library-crumb + .page-menu {
+/* Keep the page menu at the right edge, after the Library header actions. */
+.library-header-actions + .page-menu {
   margin-left: 0;
 }
 
@@ -9710,6 +9710,24 @@ button.library-new {
 }
 
 @media (max-width: 430px) {
+  /* Keep the page menu on the heading line, at the right edge. */
+  .topbar > .brand {
+    order: 1;
+  }
+
+  .topbar > .library-crumb {
+    order: 2;
+  }
+
+  .topbar > .page-menu {
+    order: 3;
+    margin-left: auto;
+  }
+
+  .topbar > .library-header-actions {
+    order: 4;
+  }
+
   .library-header-actions {
     width: 100%;
     align-items: center;
