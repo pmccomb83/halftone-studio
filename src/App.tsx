@@ -38,6 +38,7 @@ import {
   DRUM_SAMPLE_RATE,
   defaultDrumPattern,
   loadDrumSamples,
+  patternSteps,
   renderDrumPattern,
   sanitizeDrumPattern,
   sanitizeTempo,
@@ -325,14 +326,18 @@ function changeDrumTimeSignature(
     let trackChanged = false;
     const clips = track.clips.map((clip) => {
       if (!clip.drum) return clip;
-      const pattern = setDrumPatternTimeSig(clip.drum, target);
-      if (pattern === clip.drum) return clip;
+      const oldPattern = clip.drum;
+      const pattern = setDrumPatternTimeSig(oldPattern, target);
+      if (pattern === oldPattern) return clip;
+      const oldSteps = patternSteps(oldPattern.bars, oldPattern.timeSig);
+      const nextSteps = patternSteps(pattern.bars, pattern.timeSig);
       const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
       trackChanged = true;
       changed = true;
       return {
         ...clip,
         audioId: makeId(),
+        start: roundTo(clip.start * (nextSteps / Math.max(1, oldSteps)), 3),
         offset: 0,
         duration: rendered.duration,
         sampleRate: DRUM_SAMPLE_RATE,
@@ -466,7 +471,6 @@ function songSignature(draft: SongDraft): string {
     notes: draft.notes,
     key: draft.key,
     tracks: draft.tracks,
-    armedTrackId: draft.armedTrackId,
     tempo: draft.tempo,
     timeSignature: draft.timeSignature,
     metronomeOn: draft.metronomeOn,

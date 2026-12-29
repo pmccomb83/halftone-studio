@@ -1170,8 +1170,8 @@ export function Arrangement({
     setAddMenuOpen(false);
     setClipMenu(null);
     setTimelineMenu({
-      x: clamp(clientX, 8, Math.max(8, window.innerWidth - 200)),
-      y: clamp(clientY, 8, Math.max(8, window.innerHeight - 120)),
+      x: clamp(clientX, 8, Math.max(8, window.innerWidth - 216)),
+      y: clamp(clientY, 8, Math.max(8, window.innerHeight - 100)),
     });
   };
 
