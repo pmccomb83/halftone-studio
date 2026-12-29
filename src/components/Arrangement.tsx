@@ -3,7 +3,6 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent a
 import { createPortal } from 'react-dom';
 import {
   Check,
-  ChevronDown,
   ClipboardPaste,
   Copy,
   Download,
@@ -1519,7 +1518,6 @@ export function Arrangement({
                   <Plus size={14} strokeWidth={2.2} aria-hidden="true" />
                 )}
                 <span>{importing ? 'Reading audio…' : 'Add track'}</span>
-                <ChevronDown size={13} strokeWidth={2.1} className="add-track-caret" aria-hidden="true" />
               </button>
               {addMenuOpen && addMenuPos
                 ? createPortal(
