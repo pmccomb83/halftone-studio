@@ -190,8 +190,8 @@ export function TransportBar({
     if (next !== tempo) onTempoChange(next);
   };
 
-  const showStop = isPlaying || isRecording || countingIn;
-  const recordDisabled = transportBusy || disabled;
+  const showStop = isPlaying || isRecording;
+  const recordDisabled = (transportBusy && !countingIn) || disabled;
   const loopActive = loopEnabled && Boolean(loopRange);
   const loopDisabled = !loopRange || isRecording || transportBusy || disabled;
 
@@ -232,14 +232,12 @@ export function TransportBar({
             className="transport-btn"
             onClick={onStop}
             disabled={
-              countingIn
-                ? disabled
-                : (!isPlaying && !isRecording && engine.getPosition() <= 0.001) ||
-                  transportBusy ||
-                  disabled
+              (!isPlaying && !isRecording && engine.getPosition() <= 0.001) ||
+              transportBusy ||
+              disabled
             }
-            aria-label={countingIn ? 'Cancel count-in' : 'Stop and return to start'}
-            title={countingIn ? 'Cancel count-in' : 'Stop and return to start'}
+            aria-label="Stop and return to start"
+            title="Stop and return to start"
           >
             <Square size={13} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
           </button>
@@ -252,14 +250,14 @@ export function TransportBar({
           aria-pressed={isRecording}
           aria-label={
             countingIn
-              ? 'Counting in before recording'
+              ? 'Cancel count-in'
               : isRecording
                 ? 'Stop recording and save clip'
                 : 'Start recording on the selected track at the playhead'
           }
           title={
             countingIn
-              ? 'Count-in is playing. Press Stop to cancel.'
+              ? 'Count-in is playing. Click to cancel.'
               : isRecording
                 ? 'Stop recording and save the clip'
                 : 'Record at the playhead on the selected track'

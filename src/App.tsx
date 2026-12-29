@@ -2522,7 +2522,13 @@ export default function App() {
   }, [engine, isRecording]);
 
   const handleRecordToggle = async () => {
-    if (transportBusy || autoBusy || exporting) return;
+    if (autoBusy || exporting) return;
+    if (countingInRef.current) {
+      countInCancelRef.current = true;
+      engine.cancelCountIn();
+      return;
+    }
+    if (transportBusy) return;
     if (isRecording) {
       setTransportBusy(true);
       const done = await finishRecording();
