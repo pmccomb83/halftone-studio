@@ -8943,11 +8943,32 @@ button.library-new {
 
 }
 
-/* Phone touch targets: larger volume, pan, and timing controls that are easy to tap. */
+/* Mobile touch targets: every control gets a tap area of at least 44 by 44 pixels. */
 
 @media (max-width: 760px) {
   .app-studio .daw {
-    --lane-h: 144px;
+    --ruler-h: 48px;
+    --lane-h: 156px;
+  }
+
+  .app-studio .daw-left {
+    flex: 0 0 236px;
+    width: 236px;
+  }
+
+  .daw-corner {
+    padding: 0 8px;
+  }
+
+  .add-track-btn {
+    height: 44px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .add-track-btn svg {
+    width: 16px;
+    height: 16px;
   }
 
   .track-header {
@@ -8956,11 +8977,11 @@ button.library-new {
   }
 
   .th-top {
-    height: 36px;
+    height: 44px;
   }
 
   .th-name {
-    height: 36px;
+    height: 44px;
     padding: 1px 4px;
     font-size: 16px;
   }
@@ -8968,8 +8989,18 @@ button.library-new {
   .th-ms-group .ms-btn,
   .th-more,
   .th-beat {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .th-ms-group .ms-btn {
+    font-size: 13px;
+  }
+
+  .th-more svg,
+  .th-beat svg {
+    width: 20px;
+    height: 20px;
   }
 
   .th-actions {
@@ -9002,15 +9033,15 @@ button.library-new {
   }
 
   .th-volume .mini-range::-webkit-slider-thumb {
-    width: 22px;
-    height: 22px;
-    margin-top: -9px;
+    width: 26px;
+    height: 26px;
+    margin-top: -11px;
     border-width: 2px;
   }
 
   .th-volume .mini-range::-moz-range-thumb {
-    width: 22px;
-    height: 22px;
+    width: 26px;
+    height: 26px;
     border-width: 2px;
   }
 
@@ -9020,9 +9051,14 @@ button.library-new {
     font-size: 10px;
   }
 
+  .th-volume .th-num {
+    min-width: 44px;
+    justify-content: center;
+  }
+
   .th-num input {
     width: 3ch;
-    height: 42px;
+    height: 44px;
     font-size: 16px;
   }
 
@@ -9033,17 +9069,96 @@ button.library-new {
 
   .th-pan-num input {
     min-width: 38px;
-    height: 42px;
+    height: 44px;
   }
 
   .pan-dial {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
   }
 
   .th-beat {
-    right: 8px;
+    right: 56px;
     bottom: 8px;
+  }
+
+  .track-menu {
+    min-width: 196px;
+  }
+
+  .track-menu-item {
+    gap: 10px;
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 14px;
+  }
+
+  .track-menu-item svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .metronome-menu {
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .metro-tap-range,
+  .metro-volume-range {
+    height: 44px;
+  }
+
+  .metro-tap-range::-webkit-slider-thumb,
+  .metro-volume-range::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+    margin-top: -9.5px;
+  }
+
+  .metro-tap-range::-moz-range-thumb,
+  .metro-volume-range::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+  }
+
+  .metro-tap-field {
+    height: 44px;
+    padding: 0 10px;
+  }
+
+  .metro-tap-field input {
+    width: 52px;
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .metro-tap-btn {
+    min-width: 56px;
+    height: 44px;
+    padding: 0 16px;
+    font-size: 14px;
+  }
+
+  .metro-select {
+    height: 44px;
+    padding: 0 10px;
+    font-size: 16px;
+  }
+
+  .metro-play-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .metro-play-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .metro-segment {
+    height: 44px;
+    padding: 0 10px;
+    font-size: 14px;
   }
 }
 
@@ -9056,22 +9171,53 @@ button.library-new {
   }
 }
 
-/* Phone header: larger play controls, visible BPM, and no sideways scrolling. */
+/* Mobile header: 44px touch targets, visible BPM, and wrapping instead of sideways scrolling. */
 
-@media (max-width: 560px) {
+@media (max-width: 760px) {
   .app-studio .studio-topbar {
     padding-left: 8px;
     padding-right: 8px;
   }
 
+  .app-studio .studio-menu-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .app-studio .studio-menu-btn svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .app-studio .studio-menu-panel {
+    min-width: min(260px, calc(100vw - 16px));
+    max-height: calc(100dvh - 72px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .app-studio .studio-menu-item {
+    gap: 10px;
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 14px;
+  }
+
+  .app-studio .studio-menu-item svg {
+    width: 18px;
+    height: 18px;
+  }
+
   .app-studio .project-title {
+    min-height: 44px;
     font-size: 16px;
   }
 
   .topbar.studio-topbar .header-transport {
-    flex-wrap: nowrap;
-    justify-content: space-between;
-    gap: 0;
+    position: relative;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 4px;
     margin-right: -8px;
     margin-left: -8px;
     overflow: visible;
@@ -9088,41 +9234,41 @@ button.library-new {
 
   .header-transport .transport-btn,
   .header-transport .record-btn {
-    width: 30px;
+    width: 44px;
     height: 48px;
   }
 
   .header-transport .transport-group.transport .transport-btn:nth-child(2) {
-    width: 40px;
+    width: 48px;
   }
 
   .header-transport .transport-btn svg {
-    width: 18px;
-    height: 18px;
-  }
-
-  .header-transport .transport-group.transport .transport-btn:nth-child(2) svg {
     width: 20px;
     height: 20px;
   }
 
+  .header-transport .transport-group.transport .transport-btn:nth-child(2) svg {
+    width: 22px;
+    height: 22px;
+  }
+
   .header-transport .record-btn .record-glyph {
-    width: 18px;
-    height: 18px;
+    width: 20px;
+    height: 20px;
   }
 
   .header-transport .record-dot {
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
   }
 
   .header-transport .header-time {
     height: 48px;
-    padding: 0 1px;
+    padding: 0 2px;
   }
 
   .header-transport .header-time .timecode-current {
-    font-size: 11px;
+    font-size: 11.5px;
   }
 
   .header-transport .header-key {
@@ -9134,19 +9280,19 @@ button.library-new {
     width: 82px;
     max-width: 82px;
     height: 44px;
-    padding: 0 10px 0 4px;
+    padding: 0 12px 0 6px;
     font-size: 16px;
     appearance: none;
     -webkit-appearance: none;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Cpath d='M1.5 2.5 4 5l2.5-2.5' fill='none' stroke='%238f98a6' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
-    background-position: right 2px center;
+    background-position: right 3px center;
   }
 
   .header-transport .transport-tools {
     flex: 0 0 auto;
     width: auto;
-    gap: 2px;
+    gap: 4px;
     padding: 0;
     border: 0;
     border-radius: 0;
@@ -9156,27 +9302,29 @@ button.library-new {
 
   .header-transport .timing-group {
     flex: 0 0 auto;
-    gap: 2px;
+    gap: 4px;
     height: 48px;
     padding: 0;
     justify-content: flex-start;
   }
 
   .header-transport .tempo-input-wrap {
-    flex-direction: column;
+    position: relative;
+    flex-direction: row;
     justify-content: center;
     gap: 0;
     height: 48px;
-    padding: 0 1px;
+    padding: 0;
   }
 
   .header-transport .tempo-input-wrap input {
-    width: 30px;
+    width: 44px;
     min-width: 0;
-    height: 28px;
-    padding: 0;
+    height: 44px;
+    padding: 0 0 8px;
     font-size: 16px;
     line-height: 1;
+    text-align: center;
     appearance: none;
     -webkit-appearance: none;
     -moz-appearance: textfield;
@@ -9189,119 +9337,65 @@ button.library-new {
   }
 
   .header-transport .tempo-input-wrap em {
+    position: absolute;
+    right: 0;
+    bottom: 2px;
+    left: 0;
     display: block;
-    margin-top: 1px;
+    margin: 0;
     font-size: 8px;
     line-height: 1;
     letter-spacing: 0.04em;
+    text-align: center;
+    pointer-events: none;
   }
 
   .header-transport .time-sig-control select {
-    width: 44px;
+    width: 48px;
     min-width: 0;
-    height: 48px;
-    padding: 0 10px 0 4px;
+    height: 44px;
+    padding: 0 11px 0 6px;
     font-size: 16px;
     appearance: none;
     -webkit-appearance: none;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Cpath d='M1.5 2.5 4 5l2.5-2.5' fill='none' stroke='%238f98a6' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
-    background-position: right 2px center;
+    background-position: right 3px center;
   }
 
   .header-transport .metronome-control {
+    position: static;
     height: 48px;
   }
 
   .header-transport .metronome-toggle {
-    width: 28px;
+    width: 44px;
+  }
+
+  .header-transport .metronome-toggle svg {
+    width: 20px;
+    height: 20px;
   }
 
   .header-transport .metronome-caret {
-    width: 18px;
+    width: 44px;
+  }
+
+  .header-transport .metronome-caret svg {
+    width: 16px;
+    height: 16px;
   }
 
   .header-transport .metronome-menu {
     position: absolute;
     top: calc(100% + 10px);
-    right: 4px;
-    left: auto;
-    width: min(272px, calc(100vw - 24px));
-  }
-}
-
-/* Wider phones keep one row and give more width to the play button. */
-
-@media (min-width: 430px) and (max-width: 560px) {
-  .app-studio .studio-topbar {
-    padding-left: 12px;
-    padding-right: 12px;
-  }
-
-  .topbar.studio-topbar .header-transport {
-    margin-right: -12px;
-    margin-left: -12px;
-  }
-
-  .header-transport .transport-btn,
-  .header-transport .record-btn {
-    width: 29px;
-  }
-
-  .header-transport .transport-group.transport .transport-btn:nth-child(2) {
-    width: 40px;
-  }
-}
-
-/* Phones below 430px wrap the header into two rows so the play buttons stay large. */
-
-@media (max-width: 429px) {
-  .topbar.studio-topbar .header-transport {
-    position: relative;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 6px 4px;
-  }
-
-  .header-transport .transport-btn,
-  .header-transport .record-btn {
-    width: 32px;
-  }
-
-  .header-transport .transport-group.transport .transport-btn:nth-child(2) {
-    width: 42px;
-  }
-
-  .header-transport .header-key select {
-    width: 74px;
-    max-width: 74px;
-  }
-
-  .header-transport .tempo-input-wrap input {
-    width: 32px;
-  }
-
-  .header-transport .time-sig-control select {
-    width: 46px;
-  }
-
-  .header-transport .metronome-toggle {
-    width: 30px;
-  }
-
-  .header-transport .metronome-caret {
-    width: 20px;
-  }
-
-  .header-transport .metronome-control {
-    position: static;
-  }
-
-  .header-transport .metronome-menu {
-    top: calc(100% + 10px);
     right: 0;
     left: 0;
+    width: min(272px, calc(100vw - 24px));
+    max-height: calc(100dvh - 210px);
     margin: 0 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 }
 
