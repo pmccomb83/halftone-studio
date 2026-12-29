@@ -7969,10 +7969,10 @@ button.library-new {
   align-items: center;
   gap: 4px;
   height: 34px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: #1b1e23;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .header-transport .tempo-control {
@@ -8033,9 +8033,9 @@ button.library-new {
   display: inline-flex;
   align-items: stretch;
   height: 34px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: #1b1e23;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .header-transport .metronome-toggle,
@@ -8553,7 +8553,7 @@ button.library-new {
     flex: 0 0 auto;
     gap: 2px;
     height: 36px;
-    padding: 2px;
+    padding: 0;
     justify-content: flex-start;
   }
 
@@ -8941,65 +8941,6 @@ button.library-new {
     flex: 0 0 auto;
   }
 
-  .th-volume .mini-range {
-    flex: 1 1 auto;
-    min-width: 0;
-    height: 32px;
-  }
-
-  .th-volume .mini-range::-webkit-slider-runnable-track {
-    height: 5px;
-  }
-
-  .th-volume .mini-range::-webkit-slider-thumb {
-    width: 18px;
-    height: 18px;
-    margin-top: -6.5px;
-  }
-
-  .th-volume .mini-range::-moz-range-thumb {
-    width: 14px;
-    height: 14px;
-  }
-
-  .th-num {
-    gap: 1px;
-    height: 32px;
-    padding: 0 4px;
-    border-color: var(--line);
-    border-radius: 7px;
-    background: #14161a;
-    font-size: 10px;
-  }
-
-  .th-num input {
-    width: 30px;
-    height: 28px;
-    font-size: 12px;
-  }
-
-  .th-pan-num input {
-    width: 2ch;
-    padding: 0 1px;
-  }
-
-  .th-pan-control {
-    gap: 3px;
-  }
-
-  .th-pan-control .th-num {
-    margin-left: 0;
-  }
-
-  .pan-dial {
-    width: 34px;
-    height: 34px;
-  }
-
-  .pan-dial-pointer {
-    height: 9px;
-    margin-top: -4.5px;
-  }
 }
 
 /* On phones, hide the bottom track level sliders. Volume and pan stay in each track header. */
