@@ -37,6 +37,7 @@ import {
   voiceLabel,
 } from '../audio/drums';
 import { clamp } from '../lib/presets';
+import { useDraggableModal } from '../lib/useDraggableModal';
 import type {
   DrumBars,
   DrumKitId,
@@ -113,6 +114,7 @@ export function DrumEditor({
   const dragRef = useRef<DragState | null>(null);
   const lastTapRef = useRef<{ key: string; time: number } | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const dragProps = useDraggableModal(dialogRef);
 
   const timeSig = pattern.timeSig;
   const beatSteps = stepsPerBeat(timeSig);
@@ -423,8 +425,9 @@ export function DrumEditor({
         aria-labelledby="drum-title"
         tabIndex={-1}
         ref={dialogRef}
+        {...dragProps}
       >
-        <div className="drum-head">
+        <div className="drum-head" data-modal-drag-handle>
           <div className="drum-heading">
             <span className="drum-badge" aria-hidden="true">
               <Drum size={20} strokeWidth={1.8} />

@@ -19,6 +19,7 @@ import {
 import type { StudioEngine } from '../audio/engine';
 import { clipPeakBuckets } from '../audio/peaks';
 import { MiniWave } from './MiniWave';
+import { useDraggableModal } from '../lib/useDraggableModal';
 import type { AudioClip, DrumTimeSignature, LoopRange, Track } from '../types';
 import {
   clamp,
@@ -1126,6 +1127,8 @@ export function Arrangement({
     value: string;
   } | null>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
+  const renameDialogRef = useRef<HTMLDivElement>(null);
+  const renameDragProps = useDraggableModal(renameDialogRef, Boolean(renameTarget));
 
   const closeMenus = useCallback(() => {
     setAddMenuOpen(false);
@@ -1937,8 +1940,12 @@ export function Arrangement({
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="clip-rename-title"
+                ref={renameDialogRef}
+                {...renameDragProps}
               >
-                <h2 id="clip-rename-title">Rename clip</h2>
+                <h2 id="clip-rename-title" data-modal-drag-handle>
+                  Rename clip
+                </h2>
                 <input
                   ref={renameInputRef}
                   type="text"

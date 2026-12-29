@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { History, LoaderCircle, RotateCcw, X } from 'lucide-react';
 import { formatDuration, summarizeSong } from '../lib/presets';
 import { loadVersions, type StoredVersion } from '../lib/storage';
+import { useDraggableModal } from '../lib/useDraggableModal';
 
 type Props = {
   songId: string | null;
@@ -41,6 +42,7 @@ export function VersionHistory({
   const [versions, setVersions] = useState<StoredVersion[]>([]);
   const [loading, setLoading] = useState(Boolean(songId));
   const dialogRef = useRef<HTMLDivElement>(null);
+  const dragProps = useDraggableModal(dialogRef);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -94,12 +96,13 @@ export function VersionHistory({
         aria-labelledby="history-title"
         tabIndex={-1}
         ref={dialogRef}
+        {...dragProps}
       >
         <button type="button" className="modal-close" onClick={onClose} aria-label="Close version history">
           <X size={18} />
         </button>
 
-        <div className="export-heading">
+        <div className="export-heading" data-modal-drag-handle>
           <div className="export-badge version-badge" aria-hidden="true">
             <History size={24} strokeWidth={1.8} />
           </div>

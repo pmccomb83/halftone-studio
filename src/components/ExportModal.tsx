@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Download, LoaderCircle, X } from 'lucide-react';
 import type { ExportOptions, MasterMetrics, TargetLufs } from '../types';
 import { formatDuration, formatLufs, formatPeak } from '../lib/presets';
+import { useDraggableModal } from '../lib/useDraggableModal';
 
 type ExportModalProps = {
   title: string;
@@ -32,6 +33,7 @@ export function ExportModal({
   const [sampleRate, setSampleRate] = useState<44100 | 48000>(48000);
   const [matchTarget, setMatchTarget] = useState(!bypassed);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const dragProps = useDraggableModal(dialogRef);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -63,6 +65,7 @@ export function ExportModal({
         aria-labelledby="export-title"
         tabIndex={-1}
         ref={dialogRef}
+        {...dragProps}
       >
         <button
           type="button"
@@ -74,7 +77,7 @@ export function ExportModal({
           <X size={18} />
         </button>
 
-        <div className="export-heading">
+        <div className="export-heading" data-modal-drag-handle>
           <div className="export-badge" aria-hidden="true">
             <span className="export-badge-ring" />
             <span className="export-badge-core" />

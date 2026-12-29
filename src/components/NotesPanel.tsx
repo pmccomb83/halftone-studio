@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { StickyNote, X } from 'lucide-react';
+import { useDraggableModal } from '../lib/useDraggableModal';
 
 type Props = {
   songTitle: string;
@@ -12,6 +13,7 @@ type Props = {
 /** Notes and lyrics for the open song. Changes are kept in the draft until you save. */
 export function NotesPanel({ songTitle, value, maxLength, onChange, onClose }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const dragProps = useDraggableModal(dialogRef);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -46,12 +48,13 @@ export function NotesPanel({ songTitle, value, maxLength, onChange, onClose }: P
         aria-describedby="notes-copy"
         tabIndex={-1}
         ref={dialogRef}
+        {...dragProps}
       >
         <button type="button" className="modal-close" onClick={onClose} aria-label="Close notes">
           <X size={18} />
         </button>
 
-        <div className="export-heading">
+        <div className="export-heading" data-modal-drag-handle>
           <div className="export-badge version-badge notes-badge" aria-hidden="true">
             <StickyNote size={24} strokeWidth={1.8} />
           </div>

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Save, X } from 'lucide-react';
+import { useDraggableModal } from '../lib/useDraggableModal';
 
 type Props = {
   songTitle: string;
@@ -22,6 +23,7 @@ export function SaveCommentDialog({
   onCancel,
 }: Props) {
   const dialogRef = useRef<HTMLFormElement>(null);
+  const dragProps = useDraggableModal(dialogRef);
   const fieldRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -56,6 +58,7 @@ export function SaveCommentDialog({
         aria-describedby="save-comment-copy"
         tabIndex={-1}
         ref={dialogRef}
+        {...dragProps}
         onSubmit={(event) => {
           event.preventDefault();
           onSubmit();
@@ -65,7 +68,7 @@ export function SaveCommentDialog({
           <X size={18} />
         </button>
 
-        <div className="export-heading">
+        <div className="export-heading" data-modal-drag-handle>
           <div className="export-badge version-badge" aria-hidden="true">
             <Save size={24} strokeWidth={1.8} />
           </div>

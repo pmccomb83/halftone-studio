@@ -71,6 +71,7 @@ import {
 } from './lib/updates';
 import { mapDevices } from './lib/devices';
 import { parseRoute, pushRoute, replaceRoute } from './lib/router';
+import { useDraggableModal } from './lib/useDraggableModal';
 import {
   PRESETS,
   TARGETS,
@@ -1201,6 +1202,10 @@ export default function App() {
   const studioMenuButtonRef = useRef<HTMLButtonElement>(null);
   const masteringDialogRef = useRef<HTMLDivElement>(null);
   const setupDialogRef = useRef<HTMLDivElement>(null);
+  const leaveDialogRef = useRef<HTMLDivElement>(null);
+  const setupDragProps = useDraggableModal(setupDialogRef, setupOpen);
+  const masteringDragProps = useDraggableModal(masteringDialogRef, masteringOpen);
+  const leaveDragProps = useDraggableModal(leaveDialogRef, leavePrompt);
   const keyboardActionsRef = useRef<{
     togglePlay: () => void;
     deleteSelected: () => void;
@@ -4506,6 +4511,7 @@ export default function App() {
                   aria-labelledby="setup-title"
                   tabIndex={-1}
                   ref={setupDialogRef}
+                  {...setupDragProps}
                 >
                   <button
                     type="button"
@@ -4515,7 +4521,7 @@ export default function App() {
                   >
                     <X size={18} />
                   </button>
-                  <div className="master-head setup-head">
+                  <div className="master-head setup-head" data-modal-drag-handle>
                     <div>
                       <span className="eyebrow on-dark">
                         <span className="accent-dot" aria-hidden="true" />
@@ -4758,6 +4764,7 @@ export default function App() {
                     aria-labelledby="mastering-title"
                     tabIndex={-1}
                     ref={masteringDialogRef}
+                    {...masteringDragProps}
                   >
                     <button
                       type="button"
@@ -4768,7 +4775,7 @@ export default function App() {
                       <X size={18} />
                     </button>
           <aside className="master-panel" aria-label="Mastering chain">
-            <div className="master-head">
+            <div className="master-head" data-modal-drag-handle>
               <div>
                 <span className="eyebrow on-dark">
                   <span className="accent-dot" aria-hidden="true" />
@@ -5096,8 +5103,10 @@ export default function App() {
             aria-labelledby="leave-title"
             aria-describedby="leave-copy"
             tabIndex={-1}
+            ref={leaveDialogRef}
+            {...leaveDragProps}
           >
-            <div className="export-heading">
+            <div className="export-heading" data-modal-drag-handle>
               <div className="export-badge leave-badge" aria-hidden="true">
                 <TriangleAlert size={24} strokeWidth={1.8} />
               </div>
