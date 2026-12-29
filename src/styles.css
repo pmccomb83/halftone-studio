@@ -8830,3 +8830,161 @@ button.library-new {
     width: 260px;
   }
 }
+
+/* Phones: condense the track column, and give each control a larger touch area. */
+
+@media (max-width: 640px) {
+  .app-studio .daw {
+    --lane-h: 120px;
+  }
+
+  .app-studio .daw-left {
+    flex: 0 0 208px;
+    width: 208px;
+  }
+
+  .daw-corner {
+    padding: 0 4px;
+  }
+
+  .add-track-btn {
+    height: 26px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+
+  .track-header {
+    justify-content: flex-start;
+    gap: 5px;
+    padding: 5px 8px;
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--track-color) 70%, transparent);
+  }
+
+  .track-header.is-armed {
+    box-shadow: inset 3px 0 0 var(--track-color);
+  }
+
+  .th-top {
+    gap: 3px;
+    height: 32px;
+  }
+
+  .th-grip,
+  .th-index,
+  .th-swatch {
+    display: none;
+  }
+
+  .th-name {
+    height: 32px;
+    margin-left: 0;
+    padding: 1px 3px;
+    font-size: 12.5px;
+  }
+
+  .th-ms-group {
+    gap: 3px;
+  }
+
+  .th-ms-group .ms-btn {
+    width: 30px;
+    height: 32px;
+    border-radius: 8px;
+    font-size: 11px;
+  }
+
+  .th-beat,
+  .th-more {
+    width: 30px;
+    height: 32px;
+    border-radius: 8px;
+  }
+
+  .th-beat svg,
+  .th-more svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .th-beat {
+    position: absolute;
+    right: 68px;
+    bottom: 6px;
+  }
+
+  .th-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+  }
+
+  .th-control {
+    width: 100%;
+    gap: 5px;
+  }
+
+  .th-control-label {
+    flex: 0 0 20px;
+    font-size: 9px;
+  }
+
+  .th-volume {
+    flex: 0 0 auto;
+  }
+
+  .th-volume .mini-range {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 32px;
+  }
+
+  .th-volume .mini-range::-webkit-slider-runnable-track {
+    height: 5px;
+  }
+
+  .th-volume .mini-range::-webkit-slider-thumb {
+    width: 18px;
+    height: 18px;
+    margin-top: -6.5px;
+  }
+
+  .th-volume .mini-range::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+  }
+
+  .th-num {
+    gap: 1px;
+    height: 32px;
+    padding: 0 4px;
+    border-color: var(--line);
+    border-radius: 7px;
+    background: #14161a;
+    font-size: 10px;
+  }
+
+  .th-num input {
+    width: 30px;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  .th-pan-num input {
+    width: 40px;
+    padding: 0 2px;
+  }
+
+  .th-pan-control .th-num {
+    margin-left: auto;
+  }
+
+  .pan-dial {
+    width: 34px;
+    height: 34px;
+  }
+
+  .pan-dial-pointer {
+    height: 9px;
+    margin-top: -4.5px;
+  }
+}
