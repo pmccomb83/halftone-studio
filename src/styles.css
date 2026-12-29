@@ -8719,9 +8719,12 @@ button.library-new {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
+  width: 100%;
+  max-width: none;
   min-height: 0;
+  margin: 0;
+  padding: 0;
   overflow: hidden;
-  padding-bottom: 8px;
 }
 
 .app-studio .workspace {
