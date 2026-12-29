@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Check,
   ChevronDown,
   ClipboardPaste,
   Copy,
@@ -19,7 +20,7 @@ import {
 import type { StudioEngine } from '../audio/engine';
 import { clipPeakBuckets } from '../audio/peaks';
 import { MiniWave } from './MiniWave';
-import type { AudioClip, LoopRange, Track } from '../types';
+import type { AudioClip, DrumTimeSignature, LoopRange, Track } from '../types';
 import {
   clamp,
   formatClock,
@@ -30,6 +31,8 @@ import {
 } from '../lib/presets';
 
 export type SelectedClip = { trackId: string; clipId: string } | null;
+
+export type TimelineDisplayMode = 'time' | 'beats';
 
 type ArrangementProps = {
   engine: StudioEngine;
@@ -47,6 +50,10 @@ type ArrangementProps = {
   loopRange: LoopRange | null;
   loopEnabled: boolean;
   hasClipboard: boolean;
+  tempo: number;
+  timeSignature: DrumTimeSignature;
+  timelineMode: TimelineDisplayMode;
+  onTimelineModeChange: (mode: TimelineDisplayMode) => void;
   onLoopRangeChange: (range: LoopRange | null) => void;
   onAddTrack: () => void;
   onAddDrumTrack: () => void;
@@ -1005,6 +1012,10 @@ export function Arrangement({
   loopRange,
   loopEnabled,
   hasClipboard,
+  tempo,
+  timeSignature,
+  timelineMode,
+  onTimelineModeChange,
   onLoopRangeChange,
   onAddTrack,
   onAddDrumTrack,
@@ -1031,10 +1042,39 @@ export function Arrangement({
   const anySolo = useMemo(() => tracks.some((track) => track.soloed), [tracks]);
   const tickStep = tickStepFor(visibleDuration);
   const ticks = useMemo(() => {
-    const list: number[] = [];
-    for (let t = 0; t < visibleDuration - 0.001; t += tickStep) list.push(t);
+    const list: Array<{ time: number; label: string }> = [];
+    if (timelineMode === 'time') {
+      for (let t = 0; t < visibleDuration - 0.001; t += tickStep) {
+        list.push({ time: t, label: formatClock(t) });
+      }
+      return list;
+    }
+    const [rawNum, rawDen] = timeSignature.split('/').map(Number);
+    const numerator = rawNum > 0 ? rawNum : 4;
+    const denominator = rawDen > 0 ? rawDen : 4;
+    const beatSeconds = (60 / Math.max(20, tempo)) * (4 / denominator);
+    const barSeconds = beatSeconds * numerator;
+    const beatsVisible = visibleDuration / beatSeconds;
+    const barsVisible = visibleDuration / barSeconds;
+    if (beatsVisible <= 24) {
+      for (let i = 0; i < 200; i += 1) {
+        const time = i * beatSeconds;
+        if (time >= visibleDuration - 0.001) break;
+        const bar = Math.floor(i / numerator) + 1;
+        const beat = (i % numerator) + 1;
+        list.push({ time, label: `${bar}.${beat}` });
+      }
+      return list;
+    }
+    const barStep = Math.max(1, Math.ceil(barsVisible / 16));
+    for (let i = 0; i < 200; i += 1) {
+      const barIndex = i * barStep;
+      const time = barIndex * barSeconds;
+      if (time >= visibleDuration - 0.001) break;
+      list.push({ time, label: String(barIndex + 1) });
+    }
     return list;
-  }, [visibleDuration, tickStep]);
+  }, [visibleDuration, tickStep, timelineMode, tempo, timeSignature]);
 
   const gridStep = `${(tickStep / visibleDuration) * 100}%`;
   const [draftRange, setDraftRange] = useState<LoopRange | null>(null);
@@ -1060,6 +1100,8 @@ export function Arrangement({
     clipId: string;
   } | null>(null);
   const clipMenuRef = useRef<HTMLDivElement>(null);
+  const [timelineMenu, setTimelineMenu] = useState<{ x: number; y: number } | null>(null);
+  const timelineMenuRef = useRef<HTMLDivElement>(null);
   const [renameTarget, setRenameTarget] = useState<{
     trackId: string;
     clipId: string;
@@ -1070,16 +1112,18 @@ export function Arrangement({
   const closeMenus = useCallback(() => {
     setAddMenuOpen(false);
     setClipMenu(null);
+    setTimelineMenu(null);
   }, []);
 
   useEffect(() => {
-    if (!addMenuOpen && !clipMenu) return;
+    if (!addMenuOpen && !clipMenu && !timelineMenu) return;
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       if (
         addMenuRef.current?.contains(target) ||
         addButtonRef.current?.contains(target) ||
-        clipMenuRef.current?.contains(target)
+        clipMenuRef.current?.contains(target) ||
+        timelineMenuRef.current?.contains(target)
       ) {
         return;
       }
@@ -1098,7 +1142,7 @@ export function Arrangement({
       window.removeEventListener('resize', closeMenus);
       window.removeEventListener('scroll', closeMenus, true);
     };
-  }, [addMenuOpen, clipMenu, closeMenus]);
+  }, [addMenuOpen, clipMenu, timelineMenu, closeMenus]);
 
   useEffect(() => {
     if (!renameTarget) return;
@@ -1123,8 +1167,18 @@ export function Arrangement({
     setAddMenuOpen(true);
   };
 
+  const openTimelineMenu = (clientX: number, clientY: number) => {
+    setAddMenuOpen(false);
+    setClipMenu(null);
+    setTimelineMenu({
+      x: clamp(clientX, 8, Math.max(8, window.innerWidth - 200)),
+      y: clamp(clientY, 8, Math.max(8, window.innerHeight - 120)),
+    });
+  };
+
   const openClipMenu = (trackId: string, clipId: string, clientX: number, clientY: number) => {
     setAddMenuOpen(false);
+    setTimelineMenu(null);
     setClipMenu({
       x: clamp(clientX, 8, Math.max(8, window.innerWidth - 200)),
       y: clamp(clientY, 8, Math.max(8, window.innerHeight - 290)),
@@ -1542,7 +1596,14 @@ export function Arrangement({
             ))}
           </div>
 
-          <div className="daw-right">
+          <div
+            className="daw-right"
+            onContextMenu={(event) => {
+              if ((event.target as HTMLElement).closest('.clip')) return;
+              event.preventDefault();
+              openTimelineMenu(event.clientX, event.clientY);
+            }}
+          >
             <div
               ref={rulerRef}
               className="daw-ruler"
@@ -1552,7 +1613,7 @@ export function Arrangement({
               onPointerCancel={(event) => finishRulerPointer(event, true)}
               role="slider"
               tabIndex={-1}
-              aria-label="Timeline ruler. Click to move the playhead. Drag to select a loop range. Drag an existing loop to move it, or drag its ends to resize it."
+              aria-label="Timeline ruler. Click to move the playhead. Drag to select a loop range. Drag an existing loop to move it, or drag its ends to resize it. Right-click to switch between time and beats."
               aria-valuemin={0}
               aria-valuemax={Math.round(visibleDuration)}
               aria-valuenow={Math.round(clamp(position, 0, visibleDuration))}
@@ -1591,11 +1652,11 @@ export function Arrangement({
               ) : null}
               {ticks.map((tick) => (
                 <span
-                  key={tick}
+                  key={tick.time}
                   className="ruler-tick"
-                  style={{ left: `${(tick / visibleDuration) * 100}%` }}
+                  style={{ left: `${(tick.time / visibleDuration) * 100}%` }}
                 >
-                  {formatClock(tick)}
+                  {tick.label}
                 </span>
               ))}
             </div>
@@ -1689,6 +1750,51 @@ export function Arrangement({
         disabled={disabled}
         onUpdateTrack={onUpdateTrack}
       />
+
+      {timelineMenu
+        ? createPortal(
+            <div
+              className="track-menu timeline-menu"
+              role="menu"
+              aria-label="Timeline display"
+              ref={timelineMenuRef}
+              style={{ left: timelineMenu.x, top: timelineMenu.y }}
+            >
+              <span className="timeline-menu-title">Show timeline as</span>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={timelineMode === 'time'}
+                className={`track-menu-item${timelineMode === 'time' ? ' is-checked' : ''}`}
+                onClick={() => {
+                  onTimelineModeChange('time');
+                  closeMenus();
+                }}
+              >
+                <span>Time</span>
+                {timelineMode === 'time' ? (
+                  <Check size={14} strokeWidth={2} className="menu-check" aria-hidden="true" />
+                ) : null}
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={timelineMode === 'beats'}
+                className={`track-menu-item${timelineMode === 'beats' ? ' is-checked' : ''}`}
+                onClick={() => {
+                  onTimelineModeChange('beats');
+                  closeMenus();
+                }}
+              >
+                <span>Beats</span>
+                {timelineMode === 'beats' ? (
+                  <Check size={14} strokeWidth={2} className="menu-check" aria-hidden="true" />
+                ) : null}
+              </button>
+            </div>,
+            document.body,
+          )
+        : null}
 
       {clipMenu && menuClip
         ? createPortal(

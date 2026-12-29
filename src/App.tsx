@@ -48,7 +48,7 @@ import { computePeaks } from './audio/peaks';
 import { transposeAudio } from './audio/transpose';
 import { downloadBlob, encodeWav } from './audio/wav';
 import { createZip, readZip, type ZipEntry } from './audio/zip';
-import { Arrangement, type SelectedClip } from './components/Arrangement';
+import { Arrangement, type SelectedClip, type TimelineDisplayMode } from './components/Arrangement';
 import { AboutPage } from './components/AboutPage';
 import { ChangelogPage } from './components/ChangelogPage';
 import { DeviceSelect } from './components/DeviceSelect';
@@ -1063,6 +1063,7 @@ export default function App() {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [tempo, setTempo] = useState(DEFAULT_DRUM_BPM);
   const [timeSignature, setTimeSignature] = useState<DrumTimeSignature>('4/4');
+  const [timelineMode, setTimelineMode] = useState<TimelineDisplayMode>('time');
   const [master, setMaster] = useState<MasterSettings>(defaultMaster);
   const [masterInserts, setMasterInserts] = useState<PluginInstance[]>([]);
   const [plugins, setPlugins] = useState<PluginDefinition[]>([]);
@@ -4651,6 +4652,10 @@ export default function App() {
             loopRange={effectiveLoopRange}
             loopEnabled={loopEnabled}
             hasClipboard={clipClipboard !== null}
+            tempo={tempo}
+            timeSignature={timeSignature}
+            timelineMode={timelineMode}
+            onTimelineModeChange={setTimelineMode}
             onLoopRangeChange={handleLoopRangeChange}
             onAddTrack={handleAddTrack}
             onAddDrumTrack={handleAddDrumTrack}

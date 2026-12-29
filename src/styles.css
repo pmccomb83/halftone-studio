@@ -10499,3 +10499,28 @@ button.library-new {
     width: 304px;
   }
 }
+
+.timeline-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 190px;
+}
+
+.timeline-menu-title {
+  padding: 5px 9px 4px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.timeline-menu .track-menu-item.is-checked {
+  color: var(--ink);
+}
+
+.timeline-menu .menu-check {
+  margin-left: auto;
+  color: var(--orange-bright);
+}
