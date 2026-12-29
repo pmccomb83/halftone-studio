@@ -185,11 +185,19 @@ button:disabled {
    -------------------------------------------------------------------------- */
 
 .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
   display: flex;
   align-items: center;
   gap: 22px;
   padding-top: 20px;
   padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
 }
 
 /* Keep the header above the Studio body so its menus show over the transport bar. */
