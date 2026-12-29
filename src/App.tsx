@@ -376,6 +376,16 @@ function pickArmedTrack(tracks: Track[], rawArmed: unknown): string | null {
   return tracks[0]?.id ?? null;
 }
 
+/** Keep the saved track selection as a map from song ID to track ID. */
+function sanitizeSelectedTracks(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const selected: Record<string, string> = {};
+  for (const [songId, trackId] of Object.entries(value as Record<string, unknown>)) {
+    if (songId && typeof trackId === 'string' && trackId) selected[songId] = trackId;
+  }
+  return selected;
+}
+
 type SongDraft = Omit<StoredSong, 'updatedAt' | 'revision'>;
 
 function makeSongDraft(id: string, state: SongDraftState): SongDraft {
@@ -1190,6 +1200,7 @@ export default function App() {
   const countInCancelRef = useRef(false);
   const inputEndedHandlerRef = useRef<() => Promise<void>>(async () => undefined);
   const songIdRef = useRef<string | null>(null);
+  const selectedTracksRef = useRef<Record<string, string>>({});
   const viewRef = useRef(view);
   viewRef.current = view;
   const busySwitchRef = useRef(false);
@@ -1624,7 +1635,10 @@ export default function App() {
       options: { keepBaseline?: boolean } = {},
     ) => {
       let restoredTracks = restoreTracksFromSession(doc, audioRecords);
-      let restoredArmed = pickArmedTrack(restoredTracks, doc.armedTrackId);
+      let restoredArmed = pickArmedTrack(
+        restoredTracks,
+        selectedTracksRef.current[id] ?? doc.armedTrackId,
+      );
       if (restoredTracks.length === 0) {
         const first = createDefaultTrack([]);
         restoredTracks = [first];
@@ -1831,6 +1845,7 @@ export default function App() {
             inputAutoGain:
               typeof legacyDoc.inputAutoGain === 'boolean' ? legacyDoc.inputAutoGain : true,
             timelineMode: legacyDoc.timelineMode === 'beats' ? 'beats' : 'time',
+            selectedTracks: sanitizeSelectedTracks(legacyDoc.selectedTracks),
           };
           settings = legacySettings;
           await saveSettings(legacySettings);
@@ -1887,6 +1902,7 @@ export default function App() {
         typeof settings?.inputAutoGain === 'boolean' ? settings.inputAutoGain : true;
       const savedTimelineMode: TimelineDisplayMode =
         settings?.timelineMode === 'beats' ? 'beats' : 'time';
+      selectedTracksRef.current = sanitizeSelectedTracks(settings?.selectedTracks);
       setTimelineMode(savedTimelineMode);
       setSelectedInputId(savedInputId);
       setSelectedOutputId(savedOutputId);
@@ -2168,6 +2184,15 @@ export default function App() {
     target,
   ]);
 
+  // Remember the selected track for each song.
+  useEffect(() => {
+    if (!hydrated) return;
+    const activeSongId = songIdRef.current;
+    if (!activeSongId || !armedTrackId) return;
+    if (!tracks.some((track) => track.id === armedTrackId)) return;
+    selectedTracksRef.current = { ...selectedTracksRef.current, [activeSongId]: armedTrackId };
+  }, [hydrated, songId, armedTrackId, tracks]);
+
   // Remember the audio routing and the open song between visits.
   useEffect(() => {
     if (!hydrated) return;
@@ -2179,10 +2204,20 @@ export default function App() {
         inputGainDb,
         inputAutoGain,
         timelineMode,
+        selectedTracks: selectedTracksRef.current,
       }).catch((error) => console.warn('Could not save the settings.', error));
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [hydrated, songId, selectedInputId, selectedOutputId, inputGainDb, inputAutoGain, timelineMode]);
+  }, [
+    hydrated,
+    songId,
+    armedTrackId,
+    selectedInputId,
+    selectedOutputId,
+    inputGainDb,
+    inputAutoGain,
+    timelineMode,
+  ]);
 
   // Measure loudness and peak after the mix or the master settles.
   useEffect(() => {

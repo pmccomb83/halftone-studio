@@ -65,6 +65,8 @@ export type LibrarySettings = {
   inputAutoGain: boolean;
   /** Show the timeline ruler in time or in beats. */
   timelineMode?: 'time' | 'beats';
+  /** Last selected track for each song, by song ID. */
+  selectedTracks?: Record<string, string>;
 };
 
 /** Loose shape for reading saved data. Validate fields before use. */
@@ -89,6 +91,7 @@ export type LoadedStoredSession = {
   inputGainDb?: unknown;
   inputAutoGain?: unknown;
   timelineMode?: unknown;
+  selectedTracks?: unknown;
   updatedAt?: unknown;
 };
 
