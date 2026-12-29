@@ -8943,6 +8943,350 @@ button.library-new {
 
 }
 
+/* Phone touch targets: larger volume, pan, and timing controls that are easy to tap. */
+
+@media (max-width: 760px) {
+  .app-studio .daw {
+    --lane-h: 144px;
+  }
+
+  .track-header {
+    gap: 4px;
+    padding: 6px 8px;
+  }
+
+  .th-top {
+    height: 36px;
+  }
+
+  .th-name {
+    height: 36px;
+    padding: 1px 4px;
+    font-size: 16px;
+  }
+
+  .th-ms-group .ms-btn,
+  .th-more,
+  .th-beat {
+    width: 36px;
+    height: 36px;
+  }
+
+  .th-actions {
+    gap: 4px;
+  }
+
+  .th-control {
+    gap: 5px;
+    min-height: 44px;
+  }
+
+  .th-control-label {
+    flex: 0 0 20px;
+    font-size: 10px;
+  }
+
+  .th-volume .mini-range {
+    flex: 1 1 44px;
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .th-volume .mini-range::-webkit-slider-runnable-track {
+    height: 4px;
+  }
+
+  .th-volume .mini-range::-moz-range-track,
+  .th-volume .mini-range::-moz-range-progress {
+    height: 4px;
+  }
+
+  .th-volume .mini-range::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+    margin-top: -9px;
+    border-width: 2px;
+  }
+
+  .th-volume .mini-range::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+    border-width: 2px;
+  }
+
+  .th-num {
+    height: 44px;
+    padding: 0 4px;
+    font-size: 10px;
+  }
+
+  .th-num input {
+    width: 38px;
+    height: 42px;
+    font-size: 16px;
+  }
+
+  .th-pan-num {
+    min-width: 44px;
+    justify-content: center;
+  }
+
+  .th-pan-num input {
+    min-width: 38px;
+    height: 42px;
+  }
+
+  .pan-dial {
+    width: 40px;
+    height: 40px;
+  }
+
+  .th-beat {
+    right: 8px;
+    bottom: 8px;
+  }
+}
+
+/* On touch screens, show a light box around the volume and pan fields. */
+
+@media (hover: none), (pointer: coarse) {
+  .th-num {
+    border-color: var(--line);
+    background: #14161a;
+  }
+}
+
+/* Phone header: keep every control in view, with 44px high tap targets. */
+
+@media (max-width: 560px) {
+  .app-studio .studio-topbar {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .app-studio .project-title {
+    font-size: 16px;
+  }
+
+  .topbar.studio-topbar .header-transport {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 0;
+    margin-right: -8px;
+    margin-left: -8px;
+    overflow: visible;
+    scrollbar-width: none;
+  }
+
+  .header-transport .transport-group.transport {
+    flex: 0 0 auto;
+    width: auto;
+    gap: 0;
+    padding: 0;
+    justify-content: flex-start;
+  }
+
+  .header-transport .transport-btn,
+  .header-transport .record-btn {
+    width: 24px;
+    height: 44px;
+  }
+
+  .header-transport .transport-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .header-transport .header-time {
+    height: 44px;
+    padding: 0 2px;
+  }
+
+  .header-transport .header-time .timecode-current {
+    font-size: 11px;
+  }
+
+  .header-transport .header-key {
+    height: 44px;
+    padding: 1px;
+  }
+
+  .header-transport .header-key select {
+    width: 82px;
+    max-width: 82px;
+    height: 40px;
+    padding: 0 10px 0 4px;
+    font-size: 16px;
+    appearance: none;
+    -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Cpath d='M1.5 2.5 4 5l2.5-2.5' fill='none' stroke='%238f98a6' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 2px center;
+  }
+
+  .header-transport .transport-tools {
+    flex: 0 0 auto;
+    width: auto;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    justify-content: flex-start;
+  }
+
+  .header-transport .timing-group {
+    flex: 0 0 auto;
+    gap: 2px;
+    height: 44px;
+    padding: 0;
+    justify-content: flex-start;
+  }
+
+  .header-transport .tempo-input-wrap {
+    gap: 0;
+    height: 44px;
+    padding: 0 2px;
+  }
+
+  .header-transport .tempo-input-wrap input {
+    width: 30px;
+    min-width: 0;
+    height: 42px;
+    padding: 0;
+    font-size: 16px;
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: textfield;
+  }
+
+  .header-transport .tempo-input-wrap input::-webkit-inner-spin-button,
+  .header-transport .tempo-input-wrap input::-webkit-outer-spin-button {
+    margin: 0;
+    -webkit-appearance: none;
+  }
+
+  .header-transport .tempo-input-wrap em {
+    display: none;
+  }
+
+  .header-transport .time-sig-control select {
+    width: 44px;
+    min-width: 0;
+    height: 44px;
+    padding: 0 10px 0 4px;
+    font-size: 16px;
+    appearance: none;
+    -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Cpath d='M1.5 2.5 4 5l2.5-2.5' fill='none' stroke='%238f98a6' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 2px center;
+  }
+
+  .header-transport .metronome-control {
+    height: 44px;
+  }
+
+  .header-transport .metronome-toggle {
+    width: 28px;
+  }
+
+  .header-transport .metronome-caret {
+    width: 18px;
+  }
+
+  .header-transport .metronome-menu {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 4px;
+    left: auto;
+    width: min(272px, calc(100vw - 24px));
+  }
+}
+
+/* Wider phones can give the controls more width. */
+
+@media (min-width: 420px) and (max-width: 560px) {
+  .app-studio .studio-topbar {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .topbar.studio-topbar .header-transport {
+    margin-right: -12px;
+    margin-left: -12px;
+  }
+
+  .header-transport .transport-btn,
+  .header-transport .record-btn {
+    width: 28px;
+  }
+
+  .header-transport .tempo-input-wrap input {
+    width: 34px;
+  }
+
+  .header-transport .time-sig-control select {
+    width: 46px;
+  }
+
+  .header-transport .metronome-toggle {
+    width: 30px;
+  }
+
+  .header-transport .metronome-caret {
+    width: 20px;
+  }
+}
+
+/* Narrow phones: wrap the header into two rows so every tap target stays large. */
+
+@media (max-width: 389px) {
+  .topbar.studio-topbar .header-transport {
+    position: relative;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 4px;
+  }
+
+  .header-transport .transport-btn,
+  .header-transport .record-btn {
+    width: 32px;
+  }
+
+  .header-transport .header-key select {
+    width: 74px;
+    max-width: 74px;
+  }
+
+  .header-transport .tempo-input-wrap input {
+    width: 32px;
+  }
+
+  .header-transport .time-sig-control select {
+    width: 46px;
+  }
+
+  .header-transport .metronome-toggle {
+    width: 30px;
+  }
+
+  .header-transport .metronome-caret {
+    width: 20px;
+  }
+
+  .header-transport .metronome-control {
+    position: static;
+  }
+
+  .header-transport .metronome-menu {
+    top: calc(100% + 10px);
+    right: 0;
+    left: 0;
+    margin: 0 auto;
+  }
+}
+
 /* On phones, hide the bottom track level sliders. Volume and pan stay in each track header. */
 
 @media (max-width: 760px) {
