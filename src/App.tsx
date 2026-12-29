@@ -4260,26 +4260,6 @@ export default function App() {
                 className="studio-menu-item"
                 onClick={() => {
                   closeStudioMenu();
-                  openExport();
-                }}
-                disabled={!hasAudio || autoBusy || exporting || isRecording}
-                title={
-                  !hasAudio
-                    ? 'Record or import audio first'
-                    : isRecording
-                      ? 'Stop recording first'
-                      : 'Export your mastered mix'
-                }
-              >
-                <Download size={14} strokeWidth={1.9} aria-hidden="true" />
-                <span className="studio-menu-label">Export master</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-menu-item"
-                onClick={() => {
-                  closeStudioMenu();
                   void handleExportSong();
                 }}
                 disabled={!hasAudio || autoBusy || exporting || isRecording}
@@ -4297,6 +4277,26 @@ export default function App() {
                   <FolderDown size={14} strokeWidth={1.9} aria-hidden="true" />
                 )}
                 <span className="studio-menu-label">Export song</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="studio-menu-item"
+                onClick={() => {
+                  closeStudioMenu();
+                  openExport();
+                }}
+                disabled={!hasAudio || autoBusy || exporting || isRecording}
+                title={
+                  !hasAudio
+                    ? 'Record or import audio first'
+                    : isRecording
+                      ? 'Stop recording first'
+                      : 'Export your mastered mix'
+                }
+              >
+                <Download size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span className="studio-menu-label">Export master</span>
               </button>
               <div className="studio-menu-divider" role="separator" />
               <button
