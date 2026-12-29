@@ -151,7 +151,7 @@ export const TRACK_COLORS = ['#F26B45', '#3FA08A', '#E0A93B', '#8B7BD8', '#DE6D9
 
 export function defaultMaster(): MasterSettings {
   return {
-    bypass: false,
+    bypass: true,
     preset: 'streaming',
     ...PRESET_MAP.streaming.values,
   };
@@ -419,7 +419,7 @@ export function sanitizeMaster(input: unknown): MasterSettings {
     ? (raw.preset as ActivePresetId)
     : 'custom';
   return {
-    bypass: Boolean(raw.bypass),
+    bypass: typeof raw.bypass === 'boolean' ? raw.bypass : fallback.bypass,
     preset,
     low: isFiniteNumber(raw.low) ? clamp(raw.low, -6, 6) : fallback.low,
     mid: isFiniteNumber(raw.mid) ? clamp(raw.mid, -6, 6) : fallback.mid,
