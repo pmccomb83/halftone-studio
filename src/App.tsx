@@ -4139,15 +4139,15 @@ export default function App() {
         />
       ) : (
         <>
-          <header className="relative z-40 flex flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-border bg-surface px-4 pt-[calc(8px+env(safe-area-inset-top))] pb-2 shadow-[0_1px_0_rgba(0,0,0,0.4)] md:grid md:grid-cols-[1fr_auto_1fr] lg:px-7">
-            <div className="relative z-[1] flex min-w-0 items-center gap-2.5 justify-self-start md:col-start-1 md:row-start-1">
+          <header className="relative z-40 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-surface px-4 pt-[calc(8px+env(safe-area-inset-top))] pb-2 shadow-[0_1px_0_rgba(0,0,0,0.4)] max-[760px]:px-2 md:grid md:grid-cols-[1fr_auto_1fr] lg:px-7">
+            <div className="relative z-[1] flex min-w-0 items-center gap-2.5 justify-self-start max-[760px]:flex-1 md:col-start-1 md:row-start-1">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     type="button"
                     variant="outline"
                     size="icon-sm"
-                    className="size-[34px] shrink-0 rounded-[9px] border-border bg-surface text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:bg-surface-strong hover:text-foreground"
+                    className="size-[34px] shrink-0 rounded-[9px] border-border bg-surface text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:bg-surface-strong hover:text-foreground max-[760px]:size-10"
                     aria-label="Studio menu"
                     title="Studio menu"
                   >
@@ -4312,7 +4312,7 @@ export default function App() {
               </DropdownMenu>
 
               <Input
-                className="h-auto w-full min-w-0 rounded-lg border-transparent bg-transparent px-2 py-0.5 font-serif text-base font-medium tracking-[-0.01em] text-foreground shadow-none transition-colors placeholder:text-muted-foreground hover:border-border focus-visible:border-input focus-visible:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/20 md:max-w-[230px] md:text-sm"
+                className="h-auto w-full min-w-0 rounded-lg border-transparent bg-transparent px-2 py-0.5 font-serif text-base font-medium tracking-[-0.01em] text-foreground shadow-none transition-colors placeholder:text-muted-foreground hover:border-border focus-visible:border-input focus-visible:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/20 max-[760px]:min-h-10 max-[760px]:py-2 md:max-w-[230px] md:text-sm"
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 onKeyDown={(event) => {

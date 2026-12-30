@@ -1106,7 +1106,7 @@ type TrackLevelsProps = {
 function TrackLevels({ engine, tracks, armedTrackId, anySolo, disabled, onUpdateTrack }: TrackLevelsProps) {
   return (
     <div
-      className="mt-2 rounded-lg border border-border bg-[#1b1e23] p-2"
+      className="mt-2 rounded-lg border border-border bg-[#1b1e23] p-2 max-[760px]:hidden"
       aria-label="Track levels"
     >
       {tracks.length === 0 ? (
@@ -1571,11 +1571,11 @@ export function Arrangement({
 
   return (
     <section
-      className="min-w-0 rounded-lg border border-border bg-[#14161a] p-2"
+      className="flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border border-border bg-[#14161a] p-2"
       aria-label="Arrangement"
       data-armed-track={armedTrackId ?? ''}
     >
-      <div className="overflow-x-auto pb-1 [scrollbar-width:thin]">
+      <div className="min-h-0 flex-1 overflow-auto pb-1 [scrollbar-width:thin]">
         <div className="flex min-w-[660px] overflow-hidden rounded-md border border-border bg-[#16181c] [--lane-h:96px] [--ruler-h:28px]">
           <div
             className="w-[332px] flex-none border-r border-border bg-[#1c1f24] max-[760px]:w-[288px] max-[560px]:w-[280px]"
