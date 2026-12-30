@@ -11,7 +11,9 @@ const FREEBUFF_URL = 'https://freebuff.com/';
 const ISSUES_URL = 'https://github.com/pmccomb83/studio/issues';
 
 const HEADER_CLASS =
-  'sticky top-0 z-40 mx-auto flex w-full max-w-[1400px] flex-wrap items-center gap-3.5 border-b border-border bg-background/90 px-4 pt-3 pb-2.5 backdrop-blur-md min-[641px]:px-5 min-[761px]:px-7 min-[981px]:flex-nowrap';
+  'sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur-md';
+const HEADER_INNER_CLASS =
+  'mx-auto flex w-full max-w-[1400px] flex-wrap items-center gap-3.5 px-4 pt-3 pb-2.5 min-[641px]:px-5 min-[761px]:px-7 min-[981px]:flex-nowrap';
 const SHELL_CLASS =
   'mx-auto w-full max-w-[1400px] px-4 pb-2 min-[641px]:px-5 min-[761px]:px-7';
 const BRAND_CLASS = 'flex flex-none items-center gap-2';
@@ -72,28 +74,30 @@ export function AboutPage({
   return (
     <>
       <header className={HEADER_CLASS}>
-        <PageMenu current="about" onOpenLibrary={onOpenLibrary} onOpenAbout={onOpenAbout} />
-        <div className={BRAND_CLASS}>
-          <img src="/icon.svg" alt="" width={34} height={34} className="block size-[34px] rounded-lg" />
-          <span className="flex flex-col gap-0.5 leading-none">
-            <span className="font-sans text-xl font-bold tracking-[-0.03em] text-foreground">
-              halftone
+        <div className={HEADER_INNER_CLASS}>
+          <PageMenu current="about" onOpenLibrary={onOpenLibrary} onOpenAbout={onOpenAbout} />
+          <div className={BRAND_CLASS}>
+            <img src="/icon.svg" alt="" width={34} height={34} className="block size-[34px] rounded-lg" />
+            <span className="flex flex-col gap-0.5 leading-none">
+              <span className="font-sans text-xl font-bold tracking-[-0.03em] text-foreground">
+                halftone
+              </span>
+              <span className="mt-0.5 pl-0.5 font-mono text-[8px] uppercase tracking-[0.2em] text-muted-foreground">
+                studio
+              </span>
             </span>
-            <span className="mt-0.5 pl-0.5 font-mono text-[8px] uppercase tracking-[0.2em] text-muted-foreground">
-              studio
-            </span>
+          </div>
+          <span className={CRUMB_CLASS}>
+            <Info size={14} strokeWidth={1.9} aria-hidden="true" />
+            About
           </span>
+          <PageHeaderActions
+            canInstall={canInstall}
+            onInstall={onInstall}
+            showDownload={showDownload}
+            onOpenDownload={onOpenDownload}
+          />
         </div>
-        <span className={CRUMB_CLASS}>
-          <Info size={14} strokeWidth={1.9} aria-hidden="true" />
-          About
-        </span>
-        <PageHeaderActions
-          canInstall={canInstall}
-          onInstall={onInstall}
-          showDownload={showDownload}
-          onOpenDownload={onOpenDownload}
-        />
       </header>
 
       <main className={SHELL_CLASS}>

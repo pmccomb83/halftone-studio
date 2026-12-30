@@ -110,39 +110,41 @@ export function Library({
 
   return (
     <>
-      <header className="sticky top-0 z-40 mx-auto flex w-full max-w-[1400px] flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-border bg-background/90 px-4 pt-[calc(14px+env(safe-area-inset-top))] pb-3 backdrop-blur-md min-[641px]:px-5 min-[701px]:pt-[calc(20px+env(safe-area-inset-top))] min-[701px]:pb-3.5 min-[761px]:px-7 min-[981px]:flex-nowrap min-[981px]:gap-x-[22px]">
-        <PageMenu
-          current="library"
-          onOpenLibrary={() => undefined}
-          onOpenAbout={onOpenAbout}
-        />
-        <div className="flex flex-none items-center gap-[11px] max-[430px]:gap-2">
-          <img
-            src="/icon.svg"
-            alt=""
-            width={42}
-            height={42}
-            className="block size-[42px] rounded-xl shadow-[0_7px_16px_-8px_rgba(28,27,24,0.6)] max-[430px]:size-9 max-[430px]:rounded-[10px]"
+      <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur-md">
+        <div className="mx-auto flex w-full max-w-[1400px] flex-wrap items-center gap-x-4 gap-y-2.5 px-4 pt-[calc(14px+env(safe-area-inset-top))] pb-3 min-[641px]:px-5 min-[701px]:pt-[calc(20px+env(safe-area-inset-top))] min-[701px]:pb-3.5 min-[761px]:px-7 min-[981px]:flex-nowrap min-[981px]:gap-x-[22px]">
+          <PageMenu
+            current="library"
+            onOpenLibrary={() => undefined}
+            onOpenAbout={onOpenAbout}
           />
-          <span className="flex flex-col leading-none">
-            <span className="font-serif text-[26px] font-semibold tracking-[-0.035em] text-foreground max-[430px]:text-[23px]">
-              halftone
+          <div className="flex flex-none items-center gap-[11px] max-[430px]:gap-2">
+            <img
+              src="/icon.svg"
+              alt=""
+              width={42}
+              height={42}
+              className="block size-[42px] rounded-xl shadow-[0_7px_16px_-8px_rgba(28,27,24,0.6)] max-[430px]:size-9 max-[430px]:rounded-[10px]"
+            />
+            <span className="flex flex-col leading-none">
+              <span className="font-serif text-[26px] font-semibold tracking-[-0.035em] text-foreground max-[430px]:text-[23px]">
+                halftone
+              </span>
+              <span className="mt-1 pl-0.5 font-mono text-[8.5px] tracking-[0.25em] uppercase text-muted-foreground">
+                studio
+              </span>
             </span>
-            <span className="mt-1 pl-0.5 font-mono text-[8.5px] tracking-[0.25em] uppercase text-muted-foreground">
-              studio
-            </span>
+          </div>
+          <span className="ml-1 inline-flex items-center gap-[7px] self-center border-l border-border pl-[18px] font-mono text-[9.5px] font-medium tracking-[0.16em] whitespace-nowrap text-muted-foreground uppercase max-[430px]:ml-0 max-[430px]:pl-3">
+            <LibraryBig size={14} strokeWidth={1.9} aria-hidden="true" />
+            Library
           </span>
+          <PageHeaderActions
+            canInstall={canInstall}
+            onInstall={onInstall}
+            showDownload={showDownload}
+            onOpenDownload={onOpenDownload}
+          />
         </div>
-        <span className="ml-1 inline-flex items-center gap-[7px] self-center border-l border-border pl-[18px] font-mono text-[9.5px] font-medium tracking-[0.16em] whitespace-nowrap text-muted-foreground uppercase max-[430px]:ml-0 max-[430px]:pl-3">
-          <LibraryBig size={14} strokeWidth={1.9} aria-hidden="true" />
-          Library
-        </span>
-        <PageHeaderActions
-          canInstall={canInstall}
-          onInstall={onInstall}
-          showDownload={showDownload}
-          onOpenDownload={onOpenDownload}
-        />
       </header>
 
       <main className="mx-auto w-full max-w-[1400px] px-4 pb-2 min-[641px]:px-5 min-[761px]:px-7">
