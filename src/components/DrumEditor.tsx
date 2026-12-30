@@ -438,39 +438,19 @@ export function DrumEditor({
   };
 
   const renderVoiceCell = (voiceId: DrumVoiceId, label: string) => (
-    <div
-      className={cn(
-        'sticky left-0 z-10 flex min-w-0 items-center gap-[3px] bg-[#1b1e23] shadow-[4px_0_0_0_#1b1e23]',
-        isMobileLayout && 'h-11 gap-0',
-      )}
-    >
+    <div className="sticky left-0 z-10 flex min-w-0 items-center gap-[3px] bg-[#1b1e23] shadow-[4px_0_0_0_#1b1e23]">
       <Button
         type="button"
         variant="ghost"
         onClick={() => auditionHit(voiceId)}
         title={`Play ${label}`}
-        className={cn(
-          'min-w-0 flex-1 justify-start gap-1.5 rounded-md border border-[var(--line)] bg-[#1f2228] px-1.5 pl-2 text-[11px] font-semibold whitespace-nowrap text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[#282c33] hover:text-ink',
-          isMobileLayout
-            ? 'h-11 w-full rounded-lg pr-[22px] pl-[5px] text-[10px] leading-[1.1] whitespace-normal'
-            : 'h-9',
-        )}
+        className="h-9 min-w-0 flex-1 justify-start gap-1.5 rounded-md border border-[var(--line)] bg-[#1f2228] px-1.5 pl-2 text-[11px] font-semibold whitespace-nowrap text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[#282c33] hover:text-ink"
       >
         <span
-          className={cn(
-            'size-[7px] shrink-0 rounded-full bg-[var(--voice-color,var(--orange))]',
-            isMobileLayout && 'size-1.5',
-          )}
+          className="size-[7px] shrink-0 rounded-full bg-[var(--voice-color,var(--orange))]"
           aria-hidden="true"
         />
-        <span
-          className={cn(
-            'overflow-hidden text-ellipsis',
-            isMobileLayout && 'line-clamp-2 whitespace-normal',
-          )}
-        >
-          {label}
-        </span>
+        <span className="overflow-hidden text-ellipsis">{label}</span>
       </Button>
       <Button
         type="button"
@@ -480,12 +460,7 @@ export function DrumEditor({
         disabled={visibleVoices.length <= 1}
         title={visibleVoices.length <= 1 ? 'Keep at least one voice' : `Remove ${label}`}
         aria-label={`Remove ${label} voice`}
-        className={cn(
-          'w-6 rounded-md text-muted-foreground hover:border hover:border-[rgba(212,78,56,0.5)] hover:bg-[rgba(212,78,56,0.12)] hover:text-[#ff9c8a] disabled:opacity-30 disabled:hover:border-transparent disabled:hover:bg-transparent',
-          isMobileLayout
-            ? 'absolute top-0 right-0 h-11 w-[22px] rounded-lg'
-            : 'h-9',
-        )}
+        className="h-9 w-6 rounded-md text-muted-foreground hover:border hover:border-[rgba(212,78,56,0.5)] hover:bg-[rgba(212,78,56,0.12)] hover:text-[#ff9c8a] disabled:opacity-30 disabled:hover:border-transparent disabled:hover:bg-transparent"
       >
         <X size={12} strokeWidth={2.2} aria-hidden="true" />
       </Button>
@@ -507,7 +482,7 @@ export function DrumEditor({
         type="button"
         className={cn(
           'group relative grid place-items-center rounded-md border border-[var(--line)] bg-[#181a1f] p-0 transition-colors select-none [touch-action:pan-x_pan-y] hover:border-[var(--line-strong)] hover:bg-[#20232a]',
-          isMobileLayout ? 'h-11 rounded-lg' : 'h-9',
+          'h-9',
           isBeat && 'border-l-white/26',
           isBar && 'border-l-[rgba(255,177,147,0.55)]',
           selected && 'shadow-[inset_0_0_0_2px_rgba(255,255,255,0.38)]',
@@ -531,7 +506,6 @@ export function DrumEditor({
           aria-hidden="true"
           className={cn(
             'size-3.5 rounded-[3px] bg-white/9 transition-all group-hover:bg-white/20',
-            isMobileLayout && 'size-4',
           )}
           style={
             active
@@ -857,7 +831,7 @@ export function DrumEditor({
             className="flex min-w-[720px] flex-col gap-1.5"
             role="group"
             aria-label={`Drum pattern ${pattern.active}, ${timeSig}, ${steps} steps`}
-            style={{ minWidth: `${118 + steps * 38}px` }}
+            style={{ minWidth: `${118 + steps * 46 + (steps - 1) * 4}px` }}
           >
             <div
               className="grid items-center gap-1"
