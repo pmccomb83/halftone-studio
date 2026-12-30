@@ -492,6 +492,28 @@ export function activeDrumVoices(pattern: DrumPattern): DrumVoiceGrid {
   return activeDrumSection(pattern).voices;
 }
 
+/** Change the time signature of every pattern in a bank. Steps keep their order; extra steps start empty. */
+export function setDrumPatternTimeSig(pattern: DrumPattern, value: DrumTimeSignature): DrumPattern {
+  const timeSig = sanitizeDrumTimeSig(value);
+  const oldSig = sanitizeDrumTimeSig(pattern.timeSig);
+  if (oldSig === timeSig) return pattern;
+  const oldSteps = patternSteps(pattern.bars, oldSig);
+  const nextSteps = patternSteps(pattern.bars, timeSig);
+  const patterns: Record<string, DrumPatternSection> = {};
+  for (const [id, section] of Object.entries(pattern.patterns)) {
+    const voices = {} as DrumVoiceGrid;
+    for (const voice of Object.keys(section.voices) as DrumVoiceId[]) {
+      const old = section.voices[voice] ?? [];
+      const steps = new Array<number>(nextSteps).fill(0);
+      const keep = Math.min(oldSteps, nextSteps, old.length);
+      for (let i = 0; i < keep; i += 1) steps[i] = old[i];
+      voices[voice] = steps;
+    }
+    patterns[id] = { voices };
+  }
+  return { ...pattern, timeSig, patterns };
+}
+
 /** Next free pattern letter (A, B, C...). Returns null when the bank is full. */
 export function nextPatternId(pattern: DrumPattern): string | null {
   const used = new Set(Object.keys(pattern.patterns));

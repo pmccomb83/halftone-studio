@@ -31,10 +31,6 @@ type Props = {
   showDownload: boolean;
 };
 
-function plural(count: number, word: string): string {
-  return `${count} ${count === 1 ? word : `${word}s`}`;
-}
-
 function isPlainClick(event: MouseEvent): boolean {
   return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
 }
@@ -213,13 +209,9 @@ export function Library({
                     </h3>
                     <div
                       className="song-meta"
-                      aria-label={`${plural(song.trackCount, 'track')}, ${plural(song.clipCount, 'clip')}, ${formatDuration(song.duration)} long${keyMeta}, ${formatRelativeTime(song.updatedAt)}`}
+                      aria-label={`${formatDuration(song.duration)} long${keyMeta}, ${formatRelativeTime(song.updatedAt)}`}
                     >
-                      <span>{plural(song.trackCount, 'track')}</span>
-                      <span className="dot-sep" aria-hidden="true" />
-                      <span>{plural(song.clipCount, 'clip')}</span>
-                      <span className="dot-sep" aria-hidden="true" />
-                      <span>{formatDuration(song.duration)}</span>
+                      <span className="song-length">{formatDuration(song.duration)}</span>
                       {song.hasNotes ? (
                         <>
                           <span className="dot-sep" aria-hidden="true" />

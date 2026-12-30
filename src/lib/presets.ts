@@ -106,6 +106,13 @@ export const SONG_KEY_GROUPS: { label: string; keys: Exclude<SongKey, ''>[] }[] 
   },
 ];
 
+/** Short label for the key select: "A major" becomes "A", and "A minor" becomes "Am". */
+export function shortSongKey(key: SongKey): string {
+  if (!key) return '';
+  const [root, mode] = key.split(' ');
+  return mode === 'minor' ? `${root}m` : root;
+}
+
 const SONG_KEYS = new Set<string>(SONG_KEY_GROUPS.flatMap((group) => group.keys));
 
 export function sanitizeSongKey(input: unknown): SongKey {
@@ -151,7 +158,7 @@ export const TRACK_COLORS = ['#F26B45', '#3FA08A', '#E0A93B', '#8B7BD8', '#DE6D9
 
 export function defaultMaster(): MasterSettings {
   return {
-    bypass: false,
+    bypass: true,
     preset: 'streaming',
     ...PRESET_MAP.streaming.values,
   };
@@ -419,7 +426,7 @@ export function sanitizeMaster(input: unknown): MasterSettings {
     ? (raw.preset as ActivePresetId)
     : 'custom';
   return {
-    bypass: Boolean(raw.bypass),
+    bypass: typeof raw.bypass === 'boolean' ? raw.bypass : fallback.bypass,
     preset,
     low: isFiniteNumber(raw.low) ? clamp(raw.low, -6, 6) : fallback.low,
     mid: isFiniteNumber(raw.mid) ? clamp(raw.mid, -6, 6) : fallback.mid,
