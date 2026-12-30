@@ -8991,7 +8991,6 @@ button.library-new {
     font-size: 16px;
   }
 
-  .th-ms-group .ms-btn,
   .th-more,
   .th-beat {
     width: 40px;
@@ -8999,7 +8998,9 @@ button.library-new {
   }
 
   .th-ms-group .ms-btn {
-    font-size: 12px;
+    width: 32px;
+    height: 32px;
+    font-size: 10px;
   }
 
   .th-more svg,
@@ -9014,7 +9015,7 @@ button.library-new {
 
   .th-control {
     gap: 5px;
-    min-height: 34px;
+    min-height: 28px;
   }
 
   .th-control-label {
@@ -9023,63 +9024,63 @@ button.library-new {
   }
 
   .th-volume .mini-range {
-    flex: 1 1 34px;
-    min-width: 34px;
-    height: 34px;
+    flex: 1 1 28px;
+    min-width: 28px;
+    height: 28px;
   }
 
   .th-volume .mini-range::-webkit-slider-runnable-track {
-    height: 4px;
+    height: 3px;
   }
 
   .th-volume .mini-range::-moz-range-track,
   .th-volume .mini-range::-moz-range-progress {
-    height: 4px;
+    height: 3px;
   }
 
   .th-volume .mini-range::-webkit-slider-thumb {
-    width: 20px;
-    height: 20px;
-    margin-top: -8px;
+    width: 16px;
+    height: 16px;
+    margin-top: -6.5px;
     border-width: 2px;
   }
 
   .th-volume .mini-range::-moz-range-thumb {
-    width: 20px;
-    height: 20px;
+    width: 16px;
+    height: 16px;
     border-width: 2px;
   }
 
   .th-num {
-    height: 34px;
-    padding: 0 3px;
-    font-size: 10px;
+    height: 28px;
+    padding: 0 2px;
+    font-size: 9px;
   }
 
   .th-volume .th-num {
-    min-width: 34px;
+    min-width: 28px;
     justify-content: center;
   }
 
   .th-num input {
     width: 3ch;
-    height: 34px;
+    height: 28px;
     font-size: 16px;
   }
 
   .th-pan-num {
-    min-width: 34px;
+    min-width: 28px;
     justify-content: center;
   }
 
   .th-pan-num input {
-    min-width: 30px;
-    height: 34px;
+    min-width: 24px;
+    height: 28px;
   }
 
   .pan-dial {
-    width: 34px;
-    height: 34px;
+    width: 28px;
+    height: 28px;
   }
 
   .th-beat {
