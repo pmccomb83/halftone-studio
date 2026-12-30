@@ -506,7 +506,7 @@ export function DrumEditor({
         key={step}
         type="button"
         className={cn(
-          'group relative grid touch-none place-items-center rounded-md border border-[var(--line)] bg-[#181a1f] p-0 transition-colors select-none hover:border-[var(--line-strong)] hover:bg-[#20232a]',
+          'group relative grid place-items-center rounded-md border border-[var(--line)] bg-[#181a1f] p-0 transition-colors select-none [touch-action:pan-x_pan-y] hover:border-[var(--line-strong)] hover:bg-[#20232a]',
           isMobileLayout ? 'h-11 rounded-lg' : 'h-9',
           isBeat && 'border-l-white/26',
           isBar && 'border-l-[rgba(255,177,147,0.55)]',
