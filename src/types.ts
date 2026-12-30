@@ -16,25 +16,6 @@ export type MasterSettings = {
   ceiling: number;
 };
 
-export type PluginParamDef = {
-  name: string;
-  label: string;
-  defaultValue: number;
-  minValue: number;
-  maxValue: number;
-};
-
-/** Imported Web Audio plug-in. Its source registers one or more AudioWorkletProcessor classes. */
-export type PluginDefinition = {
-  id: string;
-  name: string;
-  fileName: string;
-  source: string;
-  processors: string[];
-  params: Record<string, PluginParamDef[]>;
-  importedAt: number;
-};
-
 /** One insert effect in a track chain or the master chain. */
 export type PluginInstance = {
   id: string;

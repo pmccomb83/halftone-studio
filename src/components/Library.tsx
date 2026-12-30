@@ -211,7 +211,7 @@ export function Library({
                       className="song-meta"
                       aria-label={`${formatDuration(song.duration)} long${keyMeta}, ${formatRelativeTime(song.updatedAt)}`}
                     >
-                      <span>{formatDuration(song.duration)}</span>
+                      <span className="song-length">{formatDuration(song.duration)}</span>
                       {song.hasNotes ? (
                         <>
                           <span className="dot-sep" aria-hidden="true" />
