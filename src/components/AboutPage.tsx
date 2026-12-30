@@ -1,11 +1,12 @@
 import type { MouseEvent } from 'react';
 import { Info } from 'lucide-react';
+import { REPO_URL } from '../lib/downloads';
 import type { UpdateCheckResult } from '../lib/updates';
 import { PageHeaderActions } from './PageHeaderActions';
 import { PageMenu } from './PageMenu';
 
 const FREEBUFF_URL = 'https://freebuff.com/';
-const ISSUES_URL = 'https://github.com/pmccomb83/studio/issues';
+const ISSUES_URL = `${REPO_URL}/issues`;
 
 type Props = {
   canCheckUpdates: boolean;
