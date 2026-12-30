@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
 import {
   ChevronDown,
   LoaderCircle,
@@ -14,6 +13,20 @@ import type { MetronomeSound, StudioEngine } from '../audio/engine';
 import { DRUM_BPM_MAX, DRUM_BPM_MIN, sanitizeTempo } from '../audio/drums';
 import { formatSigned, shortSongKey, SONG_KEY_GROUPS } from '../lib/presets';
 import type { DrumTimeSignature, LoopRange, SongKey } from '../types';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Slider } from '@/components/ui/slider';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Timecode } from './Timecode';
 
 type TransportBarProps = {
@@ -66,6 +79,19 @@ const COUNT_IN_OPTIONS: Array<{ value: 0 | 1 | 2; label: string }> = [
 ];
 
 const TIME_SIGNATURE_OPTIONS: DrumTimeSignature[] = ['2/4', '3/4', '4/4', '5/4', '6/8', '7/8'];
+
+const TRANSPORT_BUTTON =
+  'size-7 rounded-[5px] border border-transparent p-0 text-[var(--ink-soft)] hover:border-border hover:bg-[#2a2f37] hover:text-foreground';
+const TRANSPORT_BUTTON_ACTIVE =
+  'border-[rgba(242,107,69,0.55)] bg-[rgba(242,107,69,0.2)] text-[#ffb193] hover:border-[rgba(242,107,69,0.55)] hover:bg-[rgba(242,107,69,0.2)] hover:text-[#ffb193]';
+const DARK_SELECT =
+  'h-[26px] gap-0.5 rounded-[5px] border-0 bg-[#14161a] px-1.5 font-mono text-[11.5px] font-semibold text-foreground shadow-none focus-visible:ring-2 focus-visible:ring-orange [&_svg]:size-3 [&_svg]:text-muted-foreground [&_svg]:opacity-70';
+const DARK_SLIDER =
+  '**:data-[slot=slider-track]:h-1 **:data-[slot=slider-track]:bg-[#2a2f37] **:data-[slot=slider-range]:bg-orange-bright **:data-[slot=slider-thumb]:size-3.5 **:data-[slot=slider-thumb]:border-orange-bright **:data-[slot=slider-thumb]:bg-orange-bright **:data-[slot=slider-thumb]:ring-orange-bright/40';
+const NUMBER_INPUT =
+  'h-6 w-10 rounded-none border-0 bg-transparent p-0 text-right font-mono text-xs font-semibold text-foreground shadow-none focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
+const SECTION_TITLE = 'text-[13px] font-semibold tracking-[0.01em] text-foreground';
+const SECTION_NOTE = 'text-[10.5px] leading-[1.4] text-[var(--muted-2)]';
 
 /** A small pendulum metronome glyph for the transport button. */
 function MetronomeIcon({ size = 15 }: { size?: number }) {
@@ -203,24 +229,32 @@ export function TransportBar({
 
   return (
     <div
-      className={`transport-bar console-transport header-transport${isRecording ? ' is-recording' : ''}`}
+      className="flex min-w-0 flex-auto flex-wrap items-center justify-center gap-1.5 text-foreground"
       role="group"
       aria-label="Transport and recording controls"
     >
-      <div className="transport-group transport" role="group" aria-label="Transport">
-        <button
+      <div
+        className="flex flex-none items-center gap-[3px] rounded-[7px] border border-border bg-secondary p-[3px]"
+        role="group"
+        aria-label="Transport"
+      >
+        <Button
           type="button"
-          className="transport-btn"
+          variant="ghost"
+          size="icon"
+          className={TRANSPORT_BUTTON}
           onClick={onResetPlayhead}
           disabled={isRecording || transportBusy || disabled || (!isPlaying && engine.getPosition() <= 0.001)}
           aria-label="Rewind to the beginning"
           title="Rewind to start (Home)"
         >
           <SkipBack size={15} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className={`transport-btn${isPlaying ? ' is-active' : ''}`}
+          variant="ghost"
+          size="icon"
+          className={cn(TRANSPORT_BUTTON, isPlaying && TRANSPORT_BUTTON_ACTIVE)}
           onClick={onPlayPause}
           disabled={!hasAudio || transportBusy || disabled}
           aria-label={isPlaying ? 'Pause playback' : 'Play arrangement'}
@@ -231,11 +265,13 @@ export function TransportBar({
           ) : (
             <Play size={17} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
           )}
-        </button>
+        </Button>
         {showStop ? (
-          <button
+          <Button
             type="button"
-            className="transport-btn"
+            variant="ghost"
+            size="icon"
+            className={TRANSPORT_BUTTON}
             onClick={onStop}
             disabled={
               (!isPlaying && !isRecording && engine.getPosition() <= 0.001) ||
@@ -246,11 +282,17 @@ export function TransportBar({
             title="Stop and return to start"
           >
             <Square size={13} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
-          </button>
+          </Button>
         ) : null}
-        <button
+        <Button
           type="button"
-          className={`transport-btn record-btn${isRecording ? ' is-recording' : ''}`}
+          variant="ghost"
+          size="icon"
+          className={cn(
+            'size-7 flex-none justify-center gap-0 rounded-[5px] border border-white/20 bg-[linear-gradient(180deg,#ff7447,#ef5229)] p-0 text-[#200e07] shadow-[0_10px_24px_-10px_rgba(242,92,51,0.8),0_1px_0_rgba(255,255,255,0.35)_inset] hover:border-white/20 hover:bg-[linear-gradient(180deg,#ff814f,#f25a31)] hover:text-[#200e07] active:scale-[0.985] disabled:opacity-60',
+            isRecording &&
+              'border-[#f8efe3] bg-[#f8efe3] text-[var(--ink)] shadow-[0_0_0_4px_rgba(242,92,51,0.24),0_12px_24px_-12px_rgba(0,0,0,0.6)] hover:border-[#f8efe3] hover:bg-[#f8efe3] hover:text-[var(--ink)]',
+          )}
           onClick={onRecordToggle}
           disabled={recordDisabled}
           aria-pressed={isRecording}
@@ -269,19 +311,21 @@ export function TransportBar({
                 : 'Record at the playhead on the selected track'
           }
         >
-          <span className="record-glyph" aria-hidden="true">
+          <span className="grid size-4 place-items-center" aria-hidden="true">
             {transportBusy && !isRecording ? (
-              <LoaderCircle size={17} className="spin" />
+              <LoaderCircle size={17} className="animate-spin" />
             ) : isRecording ? (
-              <span className="stop-glyph" />
+              <span className="size-3 rounded-[3px] bg-[#200e07]" />
             ) : (
-              <span className="record-dot" />
+              <span className="size-2.5 rounded-full bg-[#ff5a3c] transition-colors group-hover/button:bg-[#ff775c]" />
             )}
           </span>
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className={`transport-btn${loopActive ? ' is-active' : ''}`}
+          variant="ghost"
+          size="icon"
+          className={cn(TRANSPORT_BUTTON, loopActive && TRANSPORT_BUTTON_ACTIVE)}
           onClick={onLoopToggle}
           disabled={loopDisabled}
           aria-pressed={loopActive}
@@ -295,83 +339,105 @@ export function TransportBar({
           }
         >
           <Repeat size={15} strokeWidth={1.9} aria-hidden="true" />
-        </button>
+        </Button>
       </div>
 
-      <div className="header-time">
+      <div className="flex h-[34px] flex-none items-center rounded-[7px] border border-border bg-secondary px-2">
         <Timecode engine={engine} />
       </div>
 
-      <label
-        className="header-key"
-        title="Song key. Changing between keys transposes audio clips."
+      <Select
+        value={songKey || undefined}
+        onValueChange={(next) => onSongKeyChange(next as SongKey)}
+        disabled={songKeyDisabled}
       >
-        <select
-          value={songKey}
-          onChange={(event) => onSongKeyChange(event.target.value as SongKey)}
-          disabled={songKeyDisabled}
+        <SelectTrigger
           aria-label="Song key"
           title="Song key. Changing between keys transposes audio clips."
+          className={cn(DARK_SELECT, 'h-[34px] min-w-[72px] max-w-[96px]')}
         >
-          <option value="">Key</option>
+          <SelectValue placeholder="Key" />
+        </SelectTrigger>
+        <SelectContent className="border-[var(--line-strong)] bg-secondary text-foreground">
           {SONG_KEY_GROUPS.map((group) => (
-            <optgroup key={group.label} label={group.label}>
+            <SelectGroup key={group.label}>
+              <SelectLabel className="font-mono text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
+                {group.label}
+              </SelectLabel>
               {group.keys.map((key) => (
-                <option key={key} value={key}>
+                <SelectItem key={key} value={key} className="font-mono text-[11.5px]">
                   {shortSongKey(key)}
-                </option>
+                </SelectItem>
               ))}
-            </optgroup>
+            </SelectGroup>
           ))}
-        </select>
-      </label>
+        </SelectContent>
+      </Select>
 
-      <div className="transport-group transport-tools" role="group" aria-label="Timing and metronome">
-        <span className="timing-group">
-          <label className="tempo-control" title="Song tempo in beats per minute. Drum clips follow it.">
-            <span className="tempo-input-wrap">
-              <input
-                type="number"
-                min={DRUM_BPM_MIN}
-                max={DRUM_BPM_MAX}
-                step={1}
-                value={tempoText}
-                disabled={tempoDisabled}
-                onChange={(event) => changeTempoText(event.target.value)}
-                onBlur={commitTempo}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') event.currentTarget.blur();
-                }}
-                aria-label="Song tempo in beats per minute"
-              />
-              <em>BPM</em>
-            </span>
-          </label>
+      <div
+        className="flex flex-none items-center gap-[5px]"
+        role="group"
+        aria-label="Timing and metronome"
+      >
+        <span className="inline-flex h-[34px] items-center gap-1">
           <label
-            className="time-sig-control"
-            title="Time signature. Drum patterns use it for their bars."
+            className="inline-flex h-[26px] items-center gap-[3px] rounded-[5px] bg-[#14161a] px-1.5"
+            title="Song tempo in beats per minute. Drum clips follow it."
           >
-            <select
-              value={timeSignature}
-              onChange={(event) => onTimeSignatureChange(event.target.value as DrumTimeSignature)}
+            <Input
+              type="number"
+              min={DRUM_BPM_MIN}
+              max={DRUM_BPM_MAX}
+              step={1}
+              value={tempoText}
               disabled={tempoDisabled}
-              aria-label="Time signature"
-            >
-              {TIME_SIGNATURE_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
+              onChange={(event) => changeTempoText(event.target.value)}
+              onBlur={commitTempo}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.currentTarget.blur();
+              }}
+              aria-label="Song tempo in beats per minute"
+              className={NUMBER_INPUT}
+            />
+            <em className="font-mono text-[8px] font-normal tracking-[0.04em] text-muted-foreground not-italic">
+              BPM
+            </em>
           </label>
+          <Select
+            value={timeSignature}
+            onValueChange={(next) => onTimeSignatureChange(next as DrumTimeSignature)}
+            disabled={tempoDisabled}
+          >
+            <SelectTrigger
+              aria-label="Time signature"
+              title="Time signature. Drum patterns use it for their bars."
+              className={cn(DARK_SELECT, 'w-[52px] px-1.5')}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="min-w-[72px] border-[var(--line-strong)] bg-secondary text-foreground">
+              {TIME_SIGNATURE_OPTIONS.map((option) => (
+                <SelectItem key={option} value={option} className="font-mono text-[11.5px]">
+                  {option}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </span>
+
         <div
-          className={`metronome-control${metronomeOn ? ' is-on' : ''}${metronomeMenuOpen ? ' is-open' : ''}`}
+          className="relative inline-flex h-[34px] flex-none items-stretch"
           ref={metronomeControlRef}
         >
-          <button
+          <Button
             type="button"
-            className={`metronome-toggle${metronomeOn ? ' is-on' : ''}`}
+            variant="ghost"
+            size="icon"
+            className={cn(
+              'h-auto w-[30px] rounded-l-[6px] rounded-r-none border-0 p-0 text-[var(--ink-soft)] hover:bg-[#2a2f37] hover:text-foreground',
+              metronomeOn &&
+                'bg-[rgba(242,107,69,0.2)] text-[#ffb193] hover:bg-[rgba(242,107,69,0.2)] hover:text-[#ffb193]',
+            )}
             onClick={onMetronomeToggle}
             aria-pressed={metronomeOn}
             aria-label={`Metronome ${metronomeOn ? 'on' : 'off'}`}
@@ -382,10 +448,12 @@ export function TransportBar({
             }
           >
             <MetronomeIcon size={15} />
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="metronome-caret"
+            variant="ghost"
+            size="icon"
+            className="h-auto w-5 rounded-r-[6px] rounded-l-none border-0 p-0 text-[var(--ink-soft)] hover:bg-[#2a2f37] hover:text-foreground"
             onClick={() => onMetronomeMenuChange(!metronomeMenuOpen)}
             aria-expanded={metronomeMenuOpen}
             aria-haspopup="dialog"
@@ -393,33 +461,31 @@ export function TransportBar({
             title="Metronome settings"
           >
             <ChevronDown size={13} strokeWidth={2.1} aria-hidden="true" />
-          </button>
+          </Button>
 
           {metronomeMenuOpen ? (
-            <div className="metronome-menu" role="dialog" aria-label="Metronome settings">
-              <div className="metro-section">
-                <span className="metro-title">Tap Tempo</span>
-                <div className="metro-tap">
-                  <input
-                    type="range"
-                    className="dark-range metro-tap-range"
+            <div
+              className="absolute top-[calc(100%+12px)] right-0 z-[70] flex w-[272px] flex-col gap-[15px] rounded-xl border border-[var(--line-strong)] bg-secondary p-[15px] text-foreground shadow-[0_20px_44px_rgba(0,0,0,0.5)] max-sm:w-[min(272px,calc(100vw-24px))]"
+              role="dialog"
+              aria-label="Metronome settings"
+            >
+              <div className="flex flex-col gap-[7px]">
+                <span className={SECTION_TITLE}>Tap Tempo</span>
+                <div className="flex flex-col gap-2 rounded-[10px] bg-[#121418] p-2.5">
+                  <Slider
                     min={DRUM_BPM_MIN}
                     max={DRUM_BPM_MAX}
                     step={1}
-                    value={tempo}
+                    value={[tempo]}
+                    onValueChange={([next]) => onTempoChange(next)}
                     disabled={tempoDisabled}
-                    onChange={(event) => onTempoChange(Number(event.target.value))}
                     aria-label="Tempo"
                     title="Drag to set the tempo"
-                    style={
-                      {
-                        '--fill': `${((tempo - DRUM_BPM_MIN) / (DRUM_BPM_MAX - DRUM_BPM_MIN)) * 100}%`,
-                      } as CSSProperties
-                    }
+                    className={DARK_SLIDER}
                   />
-                  <div className="metro-tap-row">
-                    <label className="metro-tap-field">
-                      <input
+                  <div className="flex items-center gap-2">
+                    <label className="flex h-8 flex-auto items-center justify-center gap-[5px] rounded-lg border border-border bg-[#22262c] px-2 focus-within:border-orange focus-within:ring-2 focus-within:ring-[rgba(242,107,69,0.18)]">
+                      <Input
                         type="number"
                         min={DRUM_BPM_MIN}
                         max={DRUM_BPM_MAX}
@@ -434,40 +500,57 @@ export function TransportBar({
                         onClick={(event) => event.currentTarget.select()}
                         aria-label="Tempo in beats per minute"
                         title="Click to edit the tempo"
+                        className="h-auto w-12 rounded-none border-0 bg-transparent p-0 text-right font-mono text-[15px] font-semibold text-foreground shadow-none focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                       />
-                      <span>BPM</span>
+                      <span className="font-mono text-[9px] font-medium tracking-[0.08em] text-[var(--muted-2)]">
+                        BPM
+                      </span>
                     </label>
-                    <button
+                    <Button
                       type="button"
-                      className="metro-tap-btn"
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 flex-none rounded-lg border border-[var(--line-strong)] bg-[#2b3038] px-4 text-xs font-semibold text-foreground hover:border-[rgba(242,107,69,0.5)] hover:bg-[rgba(242,107,69,0.16)] hover:text-[#ffc7b3]"
                       onClick={tapTempo}
                       disabled={tempoDisabled}
                       title="Tap in time to set the tempo"
                     >
                       Tap
-                    </button>
+                    </Button>
                   </div>
                 </div>
               </div>
 
-              <div className="metro-section">
-                <span className="metro-title">Metronome Sound</span>
-                <div className="metro-sound-row">
-                  <select
-                    className="metro-select"
+              <div className="flex flex-col gap-[7px]">
+                <span className={SECTION_TITLE}>Metronome Sound</span>
+                <div className="flex items-center gap-2">
+                  <Select
                     value={metronomeSound}
-                    onChange={(event) => onMetronomeSoundChange(event.target.value as MetronomeSound)}
-                    aria-label="Metronome sound"
+                    onValueChange={(next) => onMetronomeSoundChange(next as MetronomeSound)}
                   >
-                    {METRONOME_SOUND_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                  <button
+                    <SelectTrigger
+                      aria-label="Metronome sound"
+                      className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-[#22262c] px-2 text-xs text-foreground shadow-none focus-visible:ring-orange"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="border-[var(--line-strong)] bg-secondary text-foreground">
+                      {METRONOME_SOUND_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value} className="text-xs">
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
                     type="button"
-                    className={`metro-play-btn${metronomePreviewing ? ' is-playing' : ''}`}
+                    variant="ghost"
+                    size="icon-sm"
+                    className={cn(
+                      'size-8 flex-none rounded-full border border-border bg-[#22262c] p-0 text-[var(--ink-soft)] hover:bg-[#2b3038] hover:text-foreground',
+                      metronomePreviewing &&
+                        'border-[rgba(242,107,69,0.55)] bg-[rgba(242,107,69,0.18)] text-[#ffc7b3] hover:bg-[rgba(242,107,69,0.18)] hover:text-[#ffc7b3]',
+                    )}
                     onClick={onMetronomePreviewToggle}
                     aria-pressed={metronomePreviewing}
                     aria-label={metronomePreviewing ? 'Stop metronome preview' : 'Play metronome preview'}
@@ -482,49 +565,56 @@ export function TransportBar({
                     ) : (
                       <Play size={12} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
                     )}
-                  </button>
+                  </Button>
                 </div>
                 {tapBpm !== null ? (
-                  <span className="metro-note">Tapped at {tapBpm} BPM</span>
+                  <span className={SECTION_NOTE}>Tapped at {tapBpm} BPM</span>
                 ) : null}
               </div>
 
-              <div className="metro-section">
-                <span className="metro-title">Metronome Volume</span>
-                <div className="metro-volume-row">
+              <div className="flex flex-col gap-[7px]">
+                <span className={SECTION_TITLE}>Metronome Volume</span>
+                <div className="flex items-center gap-[9px] text-[var(--ink-soft)]">
                   <Volume2 size={16} strokeWidth={1.9} aria-hidden="true" />
-                  <input
-                    type="range"
-                    className="dark-range metro-volume-range"
+                  <Slider
                     min={0}
                     max={1}
                     step={0.01}
-                    value={metronomeVolume}
-                    onChange={(event) => onMetronomeVolumeChange(Number(event.target.value))}
+                    value={[metronomeVolume]}
+                    onValueChange={([next]) => onMetronomeVolumeChange(next)}
                     aria-label="Metronome volume"
                     title="Metronome volume"
-                    style={{ '--fill': `${metronomeVolume * 100}%` } as CSSProperties}
+                    className={DARK_SLIDER}
                   />
-                  <span className="metro-volume-value">{volumeLabel}</span>
+                  <span className="min-w-[52px] flex-none text-right font-mono text-[10.5px]">
+                    {volumeLabel}
+                  </span>
                 </div>
               </div>
 
-              <div className="metro-section">
-                <span className="metro-title">Count-in Duration</span>
-                <div className="metro-segmented" role="group" aria-label="Count-in duration">
+              <div className="flex flex-col gap-[7px]">
+                <span className={SECTION_TITLE}>Count-in Duration</span>
+                <ToggleGroup
+                  type="single"
+                  value={String(countInBars)}
+                  onValueChange={(value) => {
+                    if (value === '') return;
+                    onCountInChange(Number(value) as 0 | 1 | 2);
+                  }}
+                  aria-label="Count-in duration"
+                  className="flex w-full gap-[3px] rounded-full bg-[#121418] p-[3px]"
+                >
                   {COUNT_IN_OPTIONS.map((option) => (
-                    <button
+                    <ToggleGroupItem
                       key={option.value}
-                      type="button"
-                      className={`metro-segment${countInBars === option.value ? ' is-active' : ''}`}
-                      onClick={() => onCountInChange(option.value)}
-                      aria-pressed={countInBars === option.value}
+                      value={String(option.value)}
+                      className="h-[30px] flex-1 rounded-full border border-transparent px-2 text-xs font-medium whitespace-nowrap text-muted-foreground hover:bg-transparent hover:text-[var(--ink-soft)] data-[state=on]:border-[var(--line-strong)] data-[state=on]:bg-[#3a4048] data-[state=on]:text-white"
                     >
                       {option.label}
-                    </button>
+                    </ToggleGroupItem>
                   ))}
-                </div>
-                <span className="metro-note">
+                </ToggleGroup>
+                <span className={SECTION_NOTE}>
                   When the metronome is on, it clicks a count-in before recording starts.
                 </span>
               </div>

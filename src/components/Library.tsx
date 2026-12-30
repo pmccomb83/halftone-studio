@@ -20,6 +20,8 @@ import { PageHeaderActions } from './PageHeaderActions';
 import { PageMenu } from './PageMenu';
 import type { LibrarySong, Playlist } from '../types';
 import type { PlayerContext } from '../lib/useMusicPlayer';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 
 type Props = {
   songs: LibrarySong[];
@@ -45,6 +47,19 @@ type Props = {
   onInstall: () => void;
   showDownload: boolean;
 };
+
+const EYEBROW =
+  'inline-flex items-center gap-2 font-mono text-[9.5px] font-medium leading-tight tracking-[0.14em] uppercase text-muted-foreground';
+const CTA =
+  'h-auto rounded-md border border-transparent bg-gradient-to-b from-[#ff7a4d] to-[#ef5a32] text-[#1d0e08] shadow-none hover:from-[#ff8b60] hover:to-[#f26b45] hover:text-[#1d0e08] disabled:opacity-45';
+const CONFIRM_BOX =
+  'flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[var(--ink-soft)]';
+const DELETE_BTN =
+  'h-8 rounded-full bg-destructive px-3 text-xs font-semibold text-[#fff7f0] hover:bg-[#b93f2b] hover:text-[#fff7f0]';
+const CANCEL_BTN =
+  'h-8 rounded-full border border-border bg-[#22262c] px-3 text-xs font-semibold text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[#2b3038] hover:text-foreground';
+const ICON_ROUND =
+  'size-[38px] rounded-full border border-border bg-[#22262c] text-muted-foreground hover:border-[var(--line-strong)] hover:bg-[#2b3038] hover:text-foreground';
 
 function isPlainClick(event: MouseEvent): boolean {
   return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
@@ -95,20 +110,30 @@ export function Library({
 
   return (
     <>
-      <header className="topbar shell">
+      <header className="sticky top-0 z-40 mx-auto flex w-full max-w-[1400px] items-center gap-[22px] border-b border-border bg-background/90 px-7 pt-5 pb-3.5 backdrop-blur-md">
         <PageMenu
           current="library"
           onOpenLibrary={() => undefined}
           onOpenAbout={onOpenAbout}
         />
-        <div className="brand">
-          <img src="/icon.svg" alt="" width={42} height={42} className="brand-mark" />
-          <span className="brand-text">
-            <span className="brand-name">halftone</span>
-            <span className="brand-tag">studio</span>
+        <div className="flex flex-none items-center gap-[11px]">
+          <img
+            src="/icon.svg"
+            alt=""
+            width={42}
+            height={42}
+            className="block size-[42px] rounded-xl shadow-[0_7px_16px_-8px_rgba(28,27,24,0.6)]"
+          />
+          <span className="flex flex-col leading-none">
+            <span className="font-serif text-[26px] font-semibold tracking-[-0.035em] text-foreground">
+              halftone
+            </span>
+            <span className="mt-1 pl-0.5 font-mono text-[8.5px] tracking-[0.25em] uppercase text-muted-foreground">
+              studio
+            </span>
           </span>
         </div>
-        <span className="library-crumb">
+        <span className="ml-1 inline-flex items-center gap-[7px] self-center border-l border-border pl-[18px] font-mono text-[9.5px] font-medium tracking-[0.16em] uppercase text-muted-foreground">
           <LibraryBig size={14} strokeWidth={1.9} aria-hidden="true" />
           Library
         </span>
@@ -120,19 +145,25 @@ export function Library({
         />
       </header>
 
-      <main className="shell library-page">
-        <section className="library-hero" aria-labelledby="library-title">
-          <div className="library-hero-copy">
-            <span className="eyebrow">Song library</span>
-            <h2 className="library-title" id="library-title">
+      <main className="mx-auto w-full max-w-[1400px] px-7 pb-2">
+        <section
+          className="mt-2 flex flex-wrap items-end justify-between gap-x-6 gap-y-3.5 rounded-[10px] border border-border bg-gradient-to-b from-[#1f2227] to-[#191b1f] px-[22px] py-5"
+          aria-labelledby="library-title"
+        >
+          <div className="min-w-0 max-w-[580px]">
+            <span className={EYEBROW}>Song library</span>
+            <h2
+              className="mt-2.5 font-sans text-[clamp(26px,3vw,34px)] leading-none font-bold tracking-[-0.025em] text-[#fbf2e6]"
+              id="library-title"
+            >
               Your songs.
             </h2>
-            <p className="library-copy">
+            <p className="mt-2.5 max-w-[470px] text-[13px] leading-[1.55] text-[rgba(247,239,228,0.62)]">
               Open any song in the Studio to record, edit, and master it. Play a song here, or
               build a playlist to hear your songs in a row. Every song stays on this device.
             </p>
           </div>
-          <div className="library-actions">
+          <div className="flex flex-wrap items-center gap-2.5 max-[430px]:w-full">
             <input
               ref={importInputRef}
               type="file"
@@ -146,94 +177,119 @@ export function Library({
                 if (file) onImportSong(file);
               }}
             />
-            <button
+            <Button
               type="button"
-              className="library-new library-new-ghost"
+              variant="outline"
+              className="h-auto rounded-md border-[var(--line-strong)] bg-transparent px-[18px] py-3 text-[13px] font-semibold text-foreground shadow-none hover:bg-[rgba(232,230,225,0.09)] hover:text-foreground disabled:opacity-45"
               onClick={() => importInputRef.current?.click()}
               disabled={newSongDisabled}
               title="Import a song ZIP exported from Halftone Studio"
             >
               {importing ? (
-                <LoaderCircle size={17} className="spin" aria-hidden="true" />
+                <LoaderCircle className="size-[17px] animate-spin" aria-hidden="true" />
               ) : (
-                <Upload size={17} strokeWidth={2.2} aria-hidden="true" />
+                <Upload className="size-[17px]" strokeWidth={2.2} aria-hidden="true" />
               )}
               <span>{importing ? 'Importing…' : 'Import song'}</span>
-            </button>
-            <a
-              className="library-new"
-              href={routePath({ name: 'new' })}
-              onClick={(event) => {
-                if (!isPlainClick(event)) return;
-                event.preventDefault();
-                if (newSongDisabled) return;
-                onNewSong();
-              }}
-              aria-disabled={newSongDisabled || undefined}
-              title="Start a new song in the Studio"
+            </Button>
+            <Button
+              asChild
+              variant="ghost"
+              className={cn(CTA, 'px-[18px] py-3 text-[13px] font-semibold')}
             >
-              <Plus size={17} strokeWidth={2.2} aria-hidden="true" />
-              <span>New song</span>
-            </a>
+              <a
+                href={routePath({ name: 'new' })}
+                onClick={(event) => {
+                  if (!isPlainClick(event)) return;
+                  event.preventDefault();
+                  if (newSongDisabled) return;
+                  onNewSong();
+                }}
+                aria-disabled={newSongDisabled || undefined}
+                title="Start a new song in the Studio"
+              >
+                <Plus className="size-[17px]" strokeWidth={2.2} aria-hidden="true" />
+                <span>New song</span>
+              </a>
+            </Button>
           </div>
         </section>
 
         {loading ? (
-          <div className="library-state" role="status">
-            <LoaderCircle size={19} className="spin" aria-hidden="true" />
+          <div
+            className="mt-4 flex items-center justify-center gap-[9px] rounded-[10px] border border-dashed border-[var(--line-strong)] px-5 py-[46px] text-[13px] text-muted-foreground"
+            role="status"
+          >
+            <LoaderCircle className="animate-spin" aria-hidden="true" />
             <span>Loading your songs…</span>
           </div>
         ) : songs.length === 0 && playlists.length === 0 ? (
-          <section className="library-empty">
-            <span className="library-empty-icon" aria-hidden="true">
+          <section className="mt-4 flex flex-col items-center rounded-[10px] border border-dashed border-[var(--line-strong)] bg-[#181a1e] px-6 pt-[46px] pb-11 text-center">
+            <span
+              className="mb-3.5 grid size-[60px] place-items-center rounded-[18px] bg-[rgba(242,92,51,0.12)] text-orange"
+              aria-hidden="true"
+            >
               <Waves size={26} strokeWidth={1.7} />
             </span>
-            <h3>No songs yet.</h3>
-            <p>
+            <h3 className="font-sans text-[25px] font-bold tracking-[-0.02em] text-foreground">
+              No songs yet.
+            </h3>
+            <p className="mt-2 mb-[18px] max-w-[410px] text-[13px] leading-[1.55] text-muted-foreground">
               Start a new song, then record a take or import audio. Each song you make shows up
               here, ready for the Studio.
             </p>
-            <a
-              className="library-new library-new-solid"
-              href={routePath({ name: 'new' })}
-              onClick={(event) => {
-                if (!isPlainClick(event)) return;
-                event.preventDefault();
-                if (busy) return;
-                onNewSong();
-              }}
-              aria-disabled={busy || undefined}
+            <Button
+              asChild
+              variant="ghost"
+              className={cn(CTA, 'px-[18px] py-3 text-[13px] font-semibold', busy && 'pointer-events-none opacity-45')}
             >
-              <Plus size={17} strokeWidth={2.2} aria-hidden="true" />
-              <span>Create your first song</span>
-            </a>
+              <a
+                href={routePath({ name: 'new' })}
+                onClick={(event) => {
+                  if (!isPlainClick(event)) return;
+                  event.preventDefault();
+                  if (busy) return;
+                  onNewSong();
+                }}
+                aria-disabled={busy || undefined}
+              >
+                <Plus className="size-[17px]" strokeWidth={2.2} aria-hidden="true" />
+                <span>Create your first song</span>
+              </a>
+            </Button>
           </section>
         ) : (
           <>
-            <section className="playlist-section" aria-labelledby="playlists-title">
-              <div className="playlist-head">
+            <section className="mt-[18px]" aria-labelledby="playlists-title">
+              <div className="flex flex-wrap items-end justify-between gap-x-3.5 gap-y-2.5">
                 <div>
-                  <span className="eyebrow">Music player</span>
-                  <h3 id="playlists-title">Playlists</h3>
+                  <span className={EYEBROW}>Music player</span>
+                  <h3
+                    className="mt-1 font-sans text-xl font-bold tracking-[-0.02em] text-foreground"
+                    id="playlists-title"
+                  >
+                    Playlists
+                  </h3>
                 </div>
-                <button
+                <Button
                   type="button"
-                  className="playlist-new"
+                  variant="outline"
+                  className="h-9 rounded-md border-[var(--line-strong)] bg-[#22262c] px-[13px] text-xs font-semibold text-[var(--ink-soft)] hover:border-[rgba(242,107,69,0.5)] hover:bg-[#2b3038] hover:text-foreground disabled:opacity-45"
                   onClick={onNewPlaylist}
                   disabled={newSongDisabled}
                 >
-                  <Plus size={15} strokeWidth={2.2} aria-hidden="true" />
+                  <Plus className="text-orange" strokeWidth={2.2} aria-hidden="true" />
                   <span>New playlist</span>
-                </button>
+                </Button>
               </div>
 
               {playlists.length === 0 ? (
-                <p className="playlist-empty">
+                <p className="mt-2.5 rounded-[10px] border border-dashed border-[var(--line-strong)] px-4 py-3.5 text-xs leading-normal text-muted-foreground">
                   Make a playlist to play a set of songs in a row. Use the play button on any
                   song to hear it by itself.
                 </p>
               ) : (
-                <ul className="playlist-list" aria-label="Playlists">
+                <ul className="mt-2.5 flex list-none flex-col gap-2 p-0" aria-label="Playlists">
                   {playlists.map((playlist) => {
                     const members = playlist.songIds.filter((id) => songIds.has(id));
                     const count = members.length;
@@ -245,68 +301,79 @@ export function Library({
                     return (
                       <li
                         key={playlist.id}
-                        className={`playlist-card${isCurrent ? ' is-current' : ''}`}
+                        className={cn(
+                          'flex items-center gap-3 rounded-[10px] border bg-[#1c1f24] px-3.5 py-[11px] transition-colors hover:border-[var(--line-strong)] hover:bg-[#20242a]',
+                          isCurrent ? 'border-[rgba(242,107,69,0.45)]' : 'border-border',
+                        )}
                       >
-                        <span className="playlist-art" aria-hidden="true">
+                        <span
+                          className="grid size-10 shrink-0 place-items-center rounded-lg bg-[rgba(242,107,69,0.14)] text-orange-bright shadow-[inset_0_0_0_1px_rgba(242,107,69,0.22)]"
+                          aria-hidden="true"
+                        >
                           <ListMusic size={18} strokeWidth={1.8} />
                         </span>
-                        <div className="playlist-info">
-                          <h4 className="playlist-name">{playlist.name}</h4>
-                          <span className="playlist-meta">
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <h4 className="m-0 truncate font-sans text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+                            {playlist.name}
+                          </h4>
+                          <span className="font-mono text-[10px] tracking-[0.035em] text-muted-foreground">
                             {count} {count === 1 ? 'song' : 'songs'}
                           </span>
                         </div>
-                        <div className="song-actions playlist-actions">
+                        <div className="flex shrink-0 items-center gap-2">
                           {confirming ? (
-                            <div
-                              className="song-confirm"
-                              role="group"
-                              aria-label={`Delete ${playlist.name}`}
-                            >
+                            <div className={CONFIRM_BOX} role="group" aria-label={`Delete ${playlist.name}`}>
                               <span>Delete this playlist?</span>
-                              <button
+                              <Button
                                 type="button"
-                                className="song-btn song-btn-danger"
+                                variant="ghost"
+                                className={DELETE_BTN}
                                 onClick={() => {
                                   setPlaylistConfirmId(null);
                                   onDeletePlaylist(playlist.id);
                                 }}
                               >
                                 Delete
-                              </button>
-                              <button
+                              </Button>
+                              <Button
                                 type="button"
-                                className="song-btn song-btn-ghost"
+                                variant="ghost"
+                                className={CANCEL_BTN}
                                 onClick={() => setPlaylistConfirmId(null)}
                               >
                                 Cancel
-                              </button>
+                              </Button>
                             </div>
                           ) : (
                             <>
-                              <button
+                              <Button
                                 type="button"
-                                className="song-delete"
+                                variant="outline"
+                                size="icon"
+                                className={ICON_ROUND}
                                 onClick={() => setPlaylistConfirmId(playlist.id)}
                                 disabled={busy}
                                 aria-label={`Delete playlist ${playlist.name}`}
                                 title="Delete playlist"
                               >
-                                <Trash2 size={15} strokeWidth={1.9} aria-hidden="true" />
-                              </button>
-                              <button
+                                <Trash2 strokeWidth={1.9} aria-hidden="true" />
+                              </Button>
+                              <Button
                                 type="button"
-                                className="song-delete"
+                                variant="outline"
+                                size="icon"
+                                className={ICON_ROUND}
                                 onClick={() => onEditPlaylist(playlist)}
                                 disabled={busy}
                                 aria-label={`Edit playlist ${playlist.name}`}
                                 title="Edit playlist"
                               >
-                                <Pencil size={15} strokeWidth={1.9} aria-hidden="true" />
-                              </button>
-                              <button
+                                <Pencil strokeWidth={1.9} aria-hidden="true" />
+                              </Button>
+                              <Button
                                 type="button"
-                                className="playlist-play"
+                                variant="ghost"
+                                className={cn(CTA, 'h-[38px] rounded-md px-[13px] pl-[11px] text-[13px] font-semibold')}
                                 onClick={() => onPlayPlaylist(playlist)}
                                 disabled={busy || count === 0}
                                 aria-label={`Play playlist ${playlist.name}`}
@@ -319,14 +386,14 @@ export function Library({
                                 }
                               >
                                 {isLoading ? (
-                                  <LoaderCircle size={15} className="spin" aria-hidden="true" />
+                                  <LoaderCircle className="animate-spin" aria-hidden="true" />
                                 ) : isPlaying ? (
-                                  <Pause size={15} aria-hidden="true" />
+                                  <Pause aria-hidden="true" />
                                 ) : (
-                                  <Play size={15} aria-hidden="true" />
+                                  <Play aria-hidden="true" />
                                 )}
                                 <span>{isPlaying ? 'Pause' : 'Play'}</span>
-                              </button>
+                              </Button>
                             </>
                           )}
                         </div>
@@ -338,7 +405,7 @@ export function Library({
             </section>
 
             {songs.length > 0 ? (
-              <ul className="song-list" aria-label="Saved songs">
+              <ul className="mt-4 flex list-none flex-col gap-2.5 p-0" aria-label="Saved songs">
                 {songs.map((song) => {
                   const confirming = confirmId === song.id;
                   const opening = openingId === song.id;
@@ -349,20 +416,36 @@ export function Library({
                   return (
                     <li
                       key={song.id}
-                      className={`song-card${opening ? ' is-opening' : ''}${isCurrent ? ' is-playing' : ''}`}
+                      className={cn(
+                        'flex items-center gap-3.5 rounded-[10px] border bg-[#1c1f24] px-4 py-3.5 transition-colors hover:border-[var(--line-strong)] hover:bg-[#20242a]',
+                        opening && 'border-[rgba(242,107,69,0.4)]',
+                        isCurrent
+                          ? 'border-[rgba(242,107,69,0.45)]'
+                          : !opening && 'border-border',
+                      )}
                     >
                       <span
-                        className="song-art"
+                        className="grid size-12 shrink-0 place-items-center rounded-lg"
                         aria-hidden="true"
-                        style={{ '--song-color': song.colors[0] ?? 'var(--orange)' } as CSSProperties}
+                        style={
+                          {
+                            '--song-color': song.colors[0] ?? 'var(--orange)',
+                            background:
+                              'color-mix(in srgb, var(--song-color, var(--orange)) 18%, #1c1f24)',
+                            color: 'var(--song-color, var(--orange))',
+                          } as CSSProperties
+                        }
                       >
                         <Waves size={20} strokeWidth={1.8} />
                       </span>
 
-                      <div className="song-info">
-                        <h3 className="song-title">
+                      <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
+                        <h3 className="m-0 truncate font-sans text-[17px] font-semibold tracking-[-0.015em] text-foreground">
                           <a
-                            className="song-title-link"
+                            className={cn(
+                              'text-inherit hover:underline hover:underline-offset-[3px]',
+                              busy && 'pointer-events-none',
+                            )}
                             href={routePath({ name: 'song', songId: song.id })}
                             onClick={(event) => {
                               if (!isPlainClick(event)) return;
@@ -376,14 +459,20 @@ export function Library({
                           </a>
                         </h3>
                         <div
-                          className="song-meta"
+                          className="flex flex-wrap items-center gap-x-2 gap-y-[3px] font-mono text-[10px] tracking-[0.035em] text-muted-foreground"
                           aria-label={`${formatDuration(song.duration)} long${keyMeta}, ${formatRelativeTime(song.updatedAt)}`}
                         >
-                          <span className="song-length">{formatDuration(song.duration)}</span>
+                          <span>{formatDuration(song.duration)}</span>
                           {song.hasNotes ? (
                             <>
-                              <span className="dot-sep" aria-hidden="true" />
-                              <span className="song-notes-tag" title="Has notes or lyrics">
+                              <span
+                                className="size-[3px] rounded-full bg-[var(--muted-2)]"
+                                aria-hidden="true"
+                              />
+                              <span
+                                className="inline-flex items-center gap-1 text-gold"
+                                title="Has notes or lyrics"
+                              >
                                 <StickyNote size={11} strokeWidth={1.9} aria-hidden="true" />
                                 Notes
                               </span>
@@ -391,49 +480,71 @@ export function Library({
                           ) : null}
                           {song.key ? (
                             <>
-                              <span className="dot-sep" aria-hidden="true" />
+                              <span
+                                className="size-[3px] rounded-full bg-[var(--muted-2)]"
+                                aria-hidden="true"
+                              />
                               <span>{song.key}</span>
                             </>
                           ) : null}
-                          <span className="dot-sep" aria-hidden="true" />
-                          <span className="song-edited">{formatRelativeTime(song.updatedAt)}</span>
+                          <span
+                            className="size-[3px] rounded-full bg-[var(--muted-2)]"
+                            aria-hidden="true"
+                          />
+                          <span>{formatRelativeTime(song.updatedAt)}</span>
                         </div>
                         {song.colors.length > 0 ? (
-                          <div className="song-swatches" aria-hidden="true">
+                          <div className="mt-1 flex gap-1" aria-hidden="true">
                             {song.colors.slice(0, 8).map((color, index) => (
-                              <span key={`${color}-${index}`} style={{ background: color }} />
+                              <span
+                                key={`${color}-${index}`}
+                                className="h-1 w-[15px] rounded-full opacity-90"
+                                style={{ background: color }}
+                              />
                             ))}
                           </div>
                         ) : null}
                       </div>
 
-                      <div className="song-actions">
+                      <div className="flex shrink-0 items-center gap-2">
                         {confirming ? (
-                          <div className="song-confirm" role="group" aria-label={`Delete ${song.title}`}>
+                          <div
+                            className={CONFIRM_BOX}
+                            role="group"
+                            aria-label={`Delete ${song.title}`}
+                          >
                             <span>Delete this song?</span>
-                            <button
+                            <Button
                               type="button"
-                              className="song-btn song-btn-danger"
+                              variant="ghost"
+                              className={DELETE_BTN}
                               onClick={() => {
                                 setConfirmId(null);
                                 onDeleteSong(song.id);
                               }}
                             >
                               Delete
-                            </button>
-                            <button
+                            </Button>
+                            <Button
                               type="button"
-                              className="song-btn song-btn-ghost"
+                              variant="ghost"
+                              className={CANCEL_BTN}
                               onClick={() => setConfirmId(null)}
                             >
                               Cancel
-                            </button>
+                            </Button>
                           </div>
                         ) : (
                           <>
-                            <button
+                            <Button
                               type="button"
-                              className={`song-delete song-play${isCurrent ? ' is-current' : ''}`}
+                              variant="outline"
+                              size="icon"
+                              className={cn(
+                                ICON_ROUND,
+                                isCurrent &&
+                                  'border-[rgba(242,107,69,0.5)] bg-[rgba(242,107,69,0.18)] text-[#ffb59f] hover:border-[rgba(242,107,69,0.5)] hover:bg-[rgba(242,107,69,0.18)] hover:text-[#ffb59f]',
+                              )}
                               onClick={() => onPlaySong(song)}
                               disabled={busy}
                               aria-label={
@@ -442,43 +553,62 @@ export function Library({
                               title={isPlaying ? 'Pause song' : 'Play song'}
                             >
                               {isLoading ? (
-                                <LoaderCircle size={15} className="spin" aria-hidden="true" />
+                                <LoaderCircle className="animate-spin" aria-hidden="true" />
                               ) : isPlaying ? (
-                                <Pause size={15} strokeWidth={2} aria-hidden="true" />
+                                <Pause strokeWidth={2} aria-hidden="true" />
                               ) : (
-                                <Play size={15} strokeWidth={2} aria-hidden="true" />
+                                <Play strokeWidth={2} aria-hidden="true" />
                               )}
-                            </button>
-                            <button
+                            </Button>
+                            <Button
                               type="button"
-                              className="song-delete"
+                              variant="outline"
+                              size="icon"
+                              className="size-[38px] rounded-full border border-border bg-[#22262c] text-muted-foreground hover:border-[rgba(224,90,68,0.4)] hover:bg-[rgba(224,90,68,0.16)] hover:text-[#ff9c8a]"
                               onClick={() => setConfirmId(song.id)}
                               disabled={busy}
                               aria-label={`Delete ${song.title}`}
                               title="Delete song"
                             >
-                              <Trash2 size={15} strokeWidth={1.9} aria-hidden="true" />
-                            </button>
-                            <a
-                              className="song-studio"
-                              href={routePath({ name: 'song', songId: song.id })}
-                              onClick={(event) => {
-                                if (!isPlainClick(event)) return;
-                                event.preventDefault();
-                                if (busy) return;
-                                onOpenSong(song.id);
-                              }}
-                              aria-disabled={busy || undefined}
-                              aria-label={`Open ${song.title} in the Studio`}
-                            >
-                              {opening ? (
-                                <LoaderCircle size={15} className="spin" aria-hidden="true" />
-                              ) : (
-                                <SlidersHorizontal size={15} strokeWidth={1.9} aria-hidden="true" />
+                              <Trash2 strokeWidth={1.9} aria-hidden="true" />
+                            </Button>
+                            <Button
+                              asChild
+                              variant="ghost"
+                              className={cn(
+                                CTA,
+                                'h-[38px] rounded-md px-[13px] pl-3 text-[13px] font-semibold',
+                                busy && 'pointer-events-none opacity-45',
                               )}
-                              <span>Studio</span>
-                              <ArrowRight size={14} strokeWidth={2} aria-hidden="true" />
-                            </a>
+                            >
+                              <a
+                                href={routePath({ name: 'song', songId: song.id })}
+                                onClick={(event) => {
+                                  if (!isPlainClick(event)) return;
+                                  event.preventDefault();
+                                  if (busy) return;
+                                  onOpenSong(song.id);
+                                }}
+                                aria-disabled={busy || undefined}
+                                aria-label={`Open ${song.title} in the Studio`}
+                              >
+                                {opening ? (
+                                  <LoaderCircle className="animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <SlidersHorizontal
+                                    className="size-[15px]"
+                                    strokeWidth={1.9}
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                <span>Studio</span>
+                                <ArrowRight
+                                  className="size-[14px]"
+                                  strokeWidth={2}
+                                  aria-hidden="true"
+                                />
+                              </a>
+                            </Button>
                           </>
                         )}
                       </div>

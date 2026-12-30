@@ -11,7 +11,7 @@ export function MiniWave({ peaks, color }: { peaks: number[]; color: string }) {
 
   return (
     <svg
-      className="mini-wave"
+      className="h-full w-full overflow-visible"
       viewBox={`0 0 ${width} ${height}`}
       preserveAspectRatio="none"
       aria-hidden="true"

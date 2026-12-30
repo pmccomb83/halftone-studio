@@ -37,7 +37,24 @@ import {
   voiceLabel,
 } from '../audio/drums';
 import { clamp } from '../lib/presets';
-import { useDraggableModal } from '../lib/useDraggableModal';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Slider } from '@/components/ui/slider';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type {
   DrumBars,
   DrumKitId,
@@ -114,6 +131,16 @@ type DragState = {
 /** Two clicks or taps on the same step within this time add or remove a hit. */
 const DOUBLE_TAP_MS = 350;
 
+const LABEL_CLASS =
+  'font-mono text-[9px] font-medium uppercase tracking-[0.1em] text-muted-foreground';
+const PANEL_CLASS = 'mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[var(--line)] bg-[#14161a] px-[11px] py-2';
+const TOOL_BUTTON_CLASS =
+  'h-[30px] gap-1.5 rounded-md border border-[var(--line)] bg-[#1f2228] px-2.5 text-[11px] font-semibold text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[#282c33] hover:text-ink';
+const SEGMENT_CLASS =
+  'h-7 min-w-7 rounded-md border border-[var(--line)] bg-[#1f2228] px-2 font-mono text-[11px] font-semibold text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[#282c33] hover:text-ink data-[state=on]:border-[rgba(242,107,69,0.6)] data-[state=on]:bg-[rgba(242,107,69,0.18)] data-[state=on]:text-[#ffb193]';
+const SLIDER_CLASS =
+  'w-[120px] [&_[data-slot=slider-range]]:bg-orange-bright [&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-track]]:bg-[rgba(247,239,228,0.17)] [&_[data-slot=slider-thumb]]:size-[13px] [&_[data-slot=slider-thumb]]:border-2 [&_[data-slot=slider-thumb]]:border-[#1c1b18] [&_[data-slot=slider-thumb]]:bg-[#fbf2e6] max-sm:w-full';
+
 /** Step sequencer for creating and editing drum clips. */
 export function DrumEditor({
   engine,
@@ -131,8 +158,6 @@ export function DrumEditor({
   const isMobileLayout = useMediaQuery('(max-width: 760px)');
   const dragRef = useRef<DragState | null>(null);
   const lastTapRef = useRef<{ key: string; time: number } | null>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const dragProps = useDraggableModal(dialogRef);
 
   const timeSig = pattern.timeSig;
   const beatSteps = stepsPerBeat(timeSig);
@@ -157,20 +182,6 @@ export function DrumEditor({
   }, [pattern.kit]);
 
   const currentKit = getDrumKit(pattern.kit);
-
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    dialogRef.current?.focus();
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [onClose]);
 
   useEffect(() => {
     engine.setPreviewVolume(pattern.volume);
@@ -434,51 +445,77 @@ export function DrumEditor({
   };
 
   const renderVoiceCell = (voiceId: DrumVoiceId, label: string) => (
-    <div className="drum-voice-cell">
-      <button
+    <div className={cn('flex min-w-0 items-center gap-[3px]', isMobileLayout && 'relative h-11 gap-0')}>
+      <Button
         type="button"
-        className="drum-voice"
+        variant="ghost"
         onClick={() => auditionHit(voiceId)}
         title={`Play ${label}`}
+        className={cn(
+          'min-w-0 flex-1 justify-start gap-1.5 rounded-md border border-[var(--line)] bg-[#1f2228] px-1.5 pl-2 text-[11px] font-semibold whitespace-nowrap text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[#282c33] hover:text-ink',
+          isMobileLayout
+            ? 'h-11 w-full rounded-lg pr-[22px] pl-[5px] text-[10px] leading-[1.1] whitespace-normal'
+            : 'h-9',
+        )}
       >
-        <span className="drum-voice-dot" aria-hidden="true" />
-        <span className="drum-voice-name">{label}</span>
-      </button>
-      <button
+        <span
+          className={cn(
+            'size-[7px] shrink-0 rounded-full bg-[var(--voice-color,var(--orange))]',
+            isMobileLayout && 'size-1.5',
+          )}
+          aria-hidden="true"
+        />
+        <span
+          className={cn(
+            'overflow-hidden text-ellipsis',
+            isMobileLayout && 'line-clamp-2 whitespace-normal',
+          )}
+        >
+          {label}
+        </span>
+      </Button>
+      <Button
         type="button"
-        className="drum-voice-remove"
+        variant="ghost"
+        size="icon-sm"
         onClick={() => removeVoice(voiceId)}
         disabled={visibleVoices.length <= 1}
-        title={
-          visibleVoices.length <= 1 ? 'Keep at least one voice' : `Remove ${label}`
-        }
+        title={visibleVoices.length <= 1 ? 'Keep at least one voice' : `Remove ${label}`}
         aria-label={`Remove ${label} voice`}
+        className={cn(
+          'w-6 rounded-md text-muted-foreground hover:border hover:border-[rgba(212,78,56,0.5)] hover:bg-[rgba(212,78,56,0.12)] hover:text-[#ff9c8a] disabled:opacity-30 disabled:hover:border-transparent disabled:hover:bg-transparent',
+          isMobileLayout
+            ? 'absolute top-0 right-0 h-11 w-[22px] rounded-lg'
+            : 'h-9',
+        )}
       >
         <X size={12} strokeWidth={2.2} aria-hidden="true" />
-      </button>
+      </Button>
     </div>
   );
 
   const renderStepCell = (voiceId: DrumVoiceId, label: string, step: number) => {
     const cellVelocity = voices[voiceId]?.[step] ?? 0;
     const active = cellVelocity > 0;
+    const vel = clamp(cellVelocity, 0.02, 1);
     const key = cellKey(voiceId, step);
     const selected = selection.has(key);
     const inBar = step % barSteps;
+    const isBeat = inBar % beatSteps === 0;
+    const isBar = step > 0 && inBar === 0;
     return (
       <button
         key={step}
         type="button"
-        className={`drum-cell${active ? ' is-on' : ''}${
-          inBar % beatSteps === 0 ? ' is-beat' : ''
-        }${step > 0 && inBar === 0 ? ' is-bar' : ''}${
-          selected ? ' is-selected' : ''
-        }`}
-        style={
-          active
-            ? ({ '--vel': clamp(cellVelocity, 0.02, 1).toFixed(2) } as CSSProperties)
-            : undefined
-        }
+        className={cn(
+          'group relative grid touch-none place-items-center rounded-md border border-[var(--line)] bg-[#181a1f] p-0 transition-colors select-none hover:border-[var(--line-strong)] hover:bg-[#20232a]',
+          isMobileLayout ? 'h-11 rounded-lg' : 'h-9',
+          isBeat && 'border-l-white/26',
+          isBar && 'border-l-[rgba(255,177,147,0.55)]',
+          selected && 'shadow-[inset_0_0_0_2px_rgba(255,255,255,0.38)]',
+          active &&
+            'border-[color-mix(in_srgb,var(--voice-color,var(--orange))_65%,transparent)] bg-[color-mix(in_srgb,var(--voice-color,var(--orange))_22%,#181a1f)] hover:bg-[color-mix(in_srgb,var(--voice-color,var(--orange))_28%,#181a1f)]',
+        )}
         aria-pressed={active}
         aria-label={`${label} bar ${Math.floor(step / barSteps) + 1}, beat ${
           Math.floor(inBar / beatSteps) + 1
@@ -492,52 +529,87 @@ export function DrumEditor({
           }
         }}
       >
-        <span aria-hidden="true" />
+        <span
+          aria-hidden="true"
+          className={cn(
+            'size-3.5 rounded-[3px] bg-white/9 transition-all group-hover:bg-white/20',
+            isMobileLayout && 'size-4',
+          )}
+          style={
+            active
+              ? {
+                  background: 'var(--voice-color, var(--orange))',
+                  boxShadow:
+                    '0 0 8px color-mix(in srgb, var(--voice-color, var(--orange)) 55%, transparent)',
+                  opacity: 0.5 + vel * 0.5,
+                  transform: `scale(${0.55 + vel * 0.65})`,
+                }
+              : undefined
+          }
+        />
       </button>
     );
   };
 
+  const stepNumClass = (step: number, barStepsLocal = barSteps, beatStepsLocal = beatSteps) => {
+    const inBar = step % barStepsLocal;
+    return cn(
+      'text-center font-mono text-[8px] text-[var(--muted-2)]',
+      inBar % beatStepsLocal === 0 && 'font-medium text-[var(--ink-soft)]',
+      step > 0 && inBar === 0 && 'text-[#ffb193]',
+    );
+  };
+
   return (
-    <div
-      className="modal-backdrop drum-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
     >
-      <div
-        className="drum-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="drum-title"
-        tabIndex={-1}
-        ref={dialogRef}
-        {...dragProps}
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[calc(100svh-44px)] w-[min(980px,100%)] max-w-[min(980px,calc(100%-2rem))] flex-col gap-0 overflow-y-auto rounded-[10px] border-[var(--line-strong)] bg-[#1b1e23] p-[18px_20px_16px] text-ink shadow-[0_40px_90px_-30px_rgba(0,0,0,0.9)] outline-none sm:max-w-[min(980px,calc(100%-2rem))] max-sm:p-3"
       >
-        <div className="drum-head" data-modal-drag-handle>
-          <div className="drum-heading">
-            <span className="drum-badge" aria-hidden="true">
+        <div className="flex items-start justify-between gap-3 pr-9">
+          <div className="flex min-w-0 items-center gap-3">
+            <span
+              className="grid size-[42px] shrink-0 place-items-center rounded-lg border border-[rgba(242,107,69,0.35)] bg-[rgba(242,107,69,0.16)] text-orange-bright"
+              aria-hidden="true"
+            >
               <Drum size={20} strokeWidth={1.8} />
             </span>
             <div>
-              <span className="eyebrow">Drum machine</span>
-              <h2 id="drum-title">{mode === 'edit' ? 'Edit drum beat' : 'New drum beat'}</h2>
-              <p className="drum-sub">{trackName}</p>
+              <span className="font-mono text-[9.5px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
+                Drum machine
+              </span>
+              <DialogTitle
+                id="drum-title"
+                className="mt-1 text-[24px] leading-[1.1] font-bold tracking-[-0.025em] text-ink"
+              >
+                {mode === 'edit' ? 'Edit drum beat' : 'New drum beat'}
+              </DialogTitle>
+              <DialogDescription className="mt-[3px] font-mono text-[9px] tracking-[0.06em] text-muted-foreground uppercase max-sm:mt-0.5 max-sm:text-[8px]">
+                {trackName}
+              </DialogDescription>
             </div>
           </div>
-          <button
+          <Button
             type="button"
-            className="modal-close"
+            variant="ghost"
+            size="icon-sm"
+            className="absolute top-4 right-4 rounded-md bg-white/8 text-ink hover:bg-white/16 max-sm:top-1.5 max-sm:right-1.5 max-sm:size-10"
             onClick={onClose}
             aria-label="Close drum machine"
           >
             <X size={18} />
-          </button>
+          </Button>
         </div>
 
-        <div className="drum-toolbar">
-          <label className="drum-tempo">
+        <div className="mt-3.5 flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-lg border border-[var(--line)] bg-[#14161a] px-[11px] py-[9px] max-sm:mt-2.5 max-sm:gap-x-2 max-sm:gap-y-1.5 max-sm:p-2">
+          <div className="inline-flex items-center gap-[7px] font-mono text-[9px] font-medium tracking-[0.1em] text-muted-foreground uppercase max-sm:gap-[5px]">
             <span>Tempo</span>
-            <input
+            <Input
               type="number"
               min={DRUM_BPM_MIN}
               max={DRUM_BPM_MAX}
@@ -549,75 +621,106 @@ export function DrumEditor({
                 if (event.key === 'Enter') event.currentTarget.blur();
               }}
               aria-label="Tempo in beats per minute"
+              className="h-[30px] w-16 rounded-md border-[var(--line-strong)] bg-[#1c1f24] px-2 font-mono text-[13px] font-medium text-ink focus-visible:border-orange focus-visible:ring-2 focus-visible:ring-[rgba(242,107,69,0.18)] max-sm:h-[38px] max-sm:w-[54px] max-sm:px-1.5 max-sm:text-base"
             />
-            <em>BPM</em>
-          </label>
-          <div className="drum-bars drum-time-sig" role="group" aria-label="Time signature">
-            <span className="drum-bars-label">Time</span>
+            <em className="text-[var(--muted-2)] not-italic">BPM</em>
+          </div>
+
+          <ToggleGroup
+            type="single"
+            value={timeSig}
+            onValueChange={(value) => {
+              if (value) changeTimeSig(value as DrumTimeSignature);
+            }}
+            variant="outline"
+            spacing={1}
+            aria-label="Time signature"
+            className="inline-flex items-center gap-1"
+          >
+            <span className={cn(LABEL_CLASS, 'mr-[3px] max-sm:mr-px')}>Time</span>
             {DRUM_TIME_SIGNATURES.map((sig) => (
-              <button
+              <ToggleGroupItem
                 key={sig.id}
-                type="button"
-                className={`drum-bars-btn${timeSig === sig.id ? ' is-active' : ''}`}
-                aria-pressed={timeSig === sig.id}
+                value={sig.id}
                 title={`${sig.beats} beats per bar in ${sig.id}`}
-                onClick={() => changeTimeSig(sig.id)}
+                className={cn(SEGMENT_CLASS, 'max-sm:h-9 max-sm:min-w-9 max-sm:px-1.5')}
               >
                 {sig.id}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
-          <div className="drum-bars drum-bars-count" role="group" aria-label="Pattern length in bars">
-            <span className="drum-bars-label">Bars</span>
+          </ToggleGroup>
+
+          <ToggleGroup
+            type="single"
+            value={String(pattern.bars)}
+            onValueChange={(value) => {
+              if (value) changeBars(Number(value) as DrumBars);
+            }}
+            variant="outline"
+            spacing={1}
+            aria-label="Pattern length in bars"
+            className="inline-flex items-center gap-1"
+          >
+            <span className={cn(LABEL_CLASS, 'mr-[3px] max-sm:mr-px')}>Bars</span>
             {DRUM_BARS_OPTIONS.map((bars) => (
-              <button
+              <ToggleGroupItem
                 key={bars}
-                type="button"
-                className={`drum-bars-btn${pattern.bars === bars ? ' is-active' : ''}`}
-                aria-pressed={pattern.bars === bars}
-                onClick={() => changeBars(bars)}
+                value={String(bars)}
+                className={cn(SEGMENT_CLASS, 'max-sm:h-9 max-sm:min-w-9 max-sm:px-1.5')}
               >
                 {bars}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
-          <span className="drum-length">
+          </ToggleGroup>
+
+          <span className="font-mono text-[9px] tracking-[0.03em] whitespace-nowrap text-[var(--muted-2)] max-sm:ml-auto max-sm:text-[8px]">
             {steps} steps · {pattern.bars} {pattern.bars === 1 ? 'bar' : 'bars'} · {timeSig} · 16th
             notes
           </span>
-          <div className="drum-tools">
-            <button
+
+          <div className="ml-auto flex flex-wrap items-center gap-1.5 max-sm:ml-0 max-sm:flex-1 max-sm:basis-full">
+            <Button
               type="button"
-              className="drum-tool-btn"
+              variant="ghost"
               onClick={humanizeActivePattern}
               title="Vary the velocity of each beat to make the pattern sound more human"
+              className={cn(TOOL_BUTTON_CLASS, 'max-sm:h-[38px] max-sm:flex-1 max-sm:gap-1 max-sm:px-[7px] max-sm:text-[10.5px]')}
             >
               <Sparkles size={13} strokeWidth={1.9} aria-hidden="true" />
               <span>Humanize</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="drum-tool-btn"
+              variant="ghost"
               onClick={clearActivePattern}
               title="Clear all steps in this pattern"
+              className={cn(TOOL_BUTTON_CLASS, 'max-sm:h-[38px] max-sm:flex-1 max-sm:gap-1 max-sm:px-[7px] max-sm:text-[10.5px]')}
             >
               <Trash2 size={13} strokeWidth={1.9} aria-hidden="true" />
               <span>Clear</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="drum-tool-btn"
+              variant="ghost"
               onClick={resetActivePattern}
               title="Load the basic beat into this pattern"
+              className={cn(TOOL_BUTTON_CLASS, 'max-sm:h-[38px] max-sm:flex-1 max-sm:gap-1 max-sm:px-[7px] max-sm:text-[10.5px]')}
             >
               <RotateCcw size={13} strokeWidth={1.9} aria-hidden="true" />
               <span>Default</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className={`drum-play-btn${looping ? ' is-playing' : ''}`}
+              variant="ghost"
               aria-pressed={looping}
               onClick={toggleBeatLoop}
+              className={cn(
+                'h-[30px] gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors',
+                looping
+                  ? 'border-[rgba(242,107,69,0.75)] bg-[rgba(242,107,69,0.3)] text-[#fff0e8] hover:border-[rgba(242,107,69,0.75)] hover:bg-[rgba(242,107,69,0.36)] hover:text-[#fff0e8]'
+                  : 'border-[rgba(242,107,69,0.45)] bg-[rgba(242,107,69,0.16)] text-[#ffb193] hover:border-[rgba(242,107,69,0.45)] hover:bg-[rgba(242,107,69,0.24)] hover:text-[#ffb193]',
+                'max-sm:h-[38px] max-sm:flex-1 max-sm:gap-1 max-sm:px-[7px] max-sm:text-[10.5px]',
+              )}
             >
               {looping ? (
                 <Square size={13} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
@@ -625,133 +728,159 @@ export function DrumEditor({
                 <Play size={14} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
               )}
               <span>{looping ? 'Stop beat' : 'Play beat'}</span>
-            </button>
+            </Button>
           </div>
         </div>
 
-        <div className="drum-kits" role="group" aria-label="Drum kit presets">
-          <span className="drum-kits-label">Kit</span>
-          <div className="drum-kit-row">
+        <div className={cn(PANEL_CLASS, 'max-sm:gap-1.5 max-sm:p-2')}>
+          <span className={LABEL_CLASS}>Kit</span>
+          <ToggleGroup
+            type="single"
+            value={pattern.kit}
+            onValueChange={(value) => {
+              if (value) selectKit(value as DrumKitId);
+            }}
+            variant="outline"
+            spacing={1.5}
+            aria-label="Drum kit presets"
+            className="flex flex-wrap gap-1.5 max-sm:w-full max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:pb-0.5"
+          >
             {DRUM_KITS.map((kit) => (
-              <button
+              <ToggleGroupItem
                 key={kit.id}
-                type="button"
-                className={`drum-kit-chip${pattern.kit === kit.id ? ' is-active' : ''}`}
-                aria-pressed={pattern.kit === kit.id}
+                value={kit.id}
                 title={kit.blurb}
-                onClick={() => selectKit(kit.id)}
+                className="h-7 rounded-full border border-[var(--line)] bg-[#1f2228] px-3 text-[11px] font-semibold whitespace-nowrap text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[#282c33] hover:text-ink data-[state=on]:border-[rgba(242,107,69,0.6)] data-[state=on]:bg-[rgba(242,107,69,0.18)] data-[state=on]:text-[#ffb193] max-sm:h-[38px] max-sm:flex-none max-sm:px-3 max-sm:text-xs"
               >
                 {kit.name}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
-          <span className="drum-kit-blurb">{currentKit.blurb}</span>
+          </ToggleGroup>
+          <span className="ml-auto text-[11px] leading-[1.4] text-[var(--muted-2)] max-sm:ml-0 max-sm:flex-1 max-sm:basis-full max-sm:truncate max-sm:text-[10px]">
+            {currentKit.blurb}
+          </span>
         </div>
 
-        <div className="drum-patterns" role="group" aria-label="Pattern bank">
-          <span className="drum-kits-label">Pattern</span>
-          <div className="drum-pattern-tabs">
+        <div className={cn(PANEL_CLASS, 'max-sm:gap-1.5 max-sm:p-2')}>
+          <span className={LABEL_CLASS}>Pattern</span>
+          <ToggleGroup
+            type="single"
+            value={pattern.active}
+            onValueChange={(value) => {
+              if (value) selectPattern(value);
+            }}
+            variant="outline"
+            spacing={1}
+            aria-label="Pattern bank"
+            className="flex flex-wrap items-center gap-[5px] max-sm:w-full max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:pb-0.5"
+          >
             {patternList.map((id) => (
-              <button
+              <ToggleGroupItem
                 key={id}
-                type="button"
-                className={`drum-pattern-tab${pattern.active === id ? ' is-active' : ''}`}
-                aria-pressed={pattern.active === id}
-                onClick={() => selectPattern(id)}
+                value={id}
+                className="h-7 min-w-[30px] rounded-md border border-[var(--line)] bg-[#1f2228] px-2.5 font-mono text-[11px] font-semibold text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[#282c33] hover:text-ink data-[state=on]:border-[rgba(242,107,69,0.6)] data-[state=on]:bg-[rgba(242,107,69,0.18)] data-[state=on]:text-[#ffb193] max-sm:h-[38px] max-sm:min-w-[38px] max-sm:flex-none max-sm:px-2.5 max-sm:text-xs"
               >
                 {id}
-              </button>
+              </ToggleGroupItem>
             ))}
-            <button
+          </ToggleGroup>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={addPattern}
+            disabled={patternList.length >= DRUM_MAX_PATTERNS}
+            title="Add a new pattern"
+            aria-label="Add a new pattern"
+            className="h-7 min-w-[30px] rounded-md border border-[var(--line)] bg-[#1f2228] px-2.5 text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[#282c33] hover:text-ink disabled:opacity-40 max-sm:h-[38px] max-sm:min-w-[38px] max-sm:flex-none"
+          >
+            <Plus size={14} strokeWidth={2} aria-hidden="true" />
+          </Button>
+          {patternList.length > 1 ? (
+            <Button
               type="button"
-              className="drum-pattern-add"
-              onClick={addPattern}
-              disabled={patternList.length >= DRUM_MAX_PATTERNS}
-              title="Add a new pattern"
-              aria-label="Add a new pattern"
+              variant="ghost"
+              onClick={deletePattern}
+              title={`Delete pattern ${pattern.active}`}
+              aria-label={`Delete pattern ${pattern.active}`}
+              className="ml-1 h-7 gap-1 rounded-md border border-[var(--line)] px-2 text-[10px] font-semibold text-muted-foreground hover:border-[rgba(212,78,56,0.5)] hover:text-[#ff9c8a] max-sm:ml-0.5 max-sm:h-[38px] max-sm:flex-none max-sm:px-2.5 max-sm:text-xs"
             >
-              <Plus size={14} strokeWidth={2} aria-hidden="true" />
-            </button>
-            {patternList.length > 1 ? (
-              <button
-                type="button"
-                className="drum-pattern-remove"
-                onClick={deletePattern}
-                title={`Delete pattern ${pattern.active}`}
-                aria-label={`Delete pattern ${pattern.active}`}
-              >
-                <X size={12} strokeWidth={2} aria-hidden="true" />
-                <span>Delete {pattern.active}</span>
-              </button>
-            ) : null}
-          </div>
-          <span className="drum-kit-blurb">
+              <X size={12} strokeWidth={2} aria-hidden="true" />
+              <span>Delete {pattern.active}</span>
+            </Button>
+          ) : null}
+          <span className="ml-auto text-[11px] leading-[1.4] text-[var(--muted-2)] max-sm:ml-0 max-sm:flex-1 max-sm:basis-full max-sm:truncate max-sm:text-[10px]">
             {looping
               ? `Playing pattern ${pattern.active}. Switch patterns to hear them straight away.`
               : `Pattern ${pattern.active} is the active pattern.`}
           </span>
         </div>
 
-        <div className="drum-levels">
-          <label className="drum-slider">
-            <span>Preview volume</span>
-            <input
-              type="range"
+        <div className={cn(PANEL_CLASS, 'gap-x-[22px] max-sm:gap-x-2.5 max-sm:gap-y-1 max-sm:p-2')}>
+          <div className="inline-flex items-center gap-2 font-mono text-[9px] font-medium tracking-[0.08em] whitespace-nowrap text-muted-foreground uppercase max-sm:flex-1 max-sm:basis-full max-sm:gap-1.5">
+            <span className="max-sm:flex-none max-sm:basis-[88px]">Preview volume</span>
+            <Slider
               min={0}
               max={100}
               step={1}
-              value={Math.round(pattern.volume * 100)}
-              style={{ '--fill': `${Math.round(pattern.volume * 100)}%` } as CSSProperties}
-              onChange={(event) => changeVolume(Number(event.target.value) / 100)}
+              value={[Math.round(pattern.volume * 100)]}
+              onValueChange={(next) => changeVolume((next[0] ?? 0) / 100)}
               aria-label="Preview volume"
+              className={SLIDER_CLASS}
             />
-            <em>{Math.round(pattern.volume * 100)}%</em>
-          </label>
-          <label className="drum-slider">
-            <span>Velocity</span>
-            <input
-              type="range"
+            <em className="min-w-[34px] text-right text-[var(--ink-soft)] not-italic">
+              {Math.round(pattern.volume * 100)}%
+            </em>
+          </div>
+          <div className="inline-flex items-center gap-2 font-mono text-[9px] font-medium tracking-[0.08em] whitespace-nowrap text-muted-foreground uppercase max-sm:flex-1 max-sm:basis-full max-sm:gap-1.5">
+            <span className="max-sm:flex-none max-sm:basis-[88px]">Velocity</span>
+            <Slider
               min={0}
               max={100}
               step={1}
-              value={Math.round(velocity * 100)}
-              style={{ '--fill': `${Math.round(velocity * 100)}%` } as CSSProperties}
-              onChange={(event) => changeVelocity(Number(event.target.value) / 100)}
+              value={[Math.round(velocity * 100)]}
+              onValueChange={(next) => changeVelocity((next[0] ?? 0) / 100)}
               aria-label="Velocity for new and selected hits"
+              className={SLIDER_CLASS}
             />
-            <em>{Math.round(velocity * 100)}%</em>
-          </label>
+            <em className="min-w-[34px] text-right text-[var(--ink-soft)] not-italic">
+              {Math.round(velocity * 100)}%
+            </em>
+          </div>
         </div>
 
-        <div className="drum-grid-scroll">
+        <div
+          className={cn(
+            'mt-3 overflow-x-auto pb-1',
+            isMobileLayout ? 'mt-2.5 overflow-visible pb-0' : '',
+          )}
+        >
           {isMobileLayout ? (
             <div
-              className="drum-grid drum-grid-mobile"
+              className="mx-auto flex w-full max-w-[500px] min-w-0 flex-col gap-2.5"
               role="group"
               aria-label={`Drum pattern ${pattern.active}, ${timeSig}, ${steps} steps`}
             >
               {mobileGroups.map(({ start, length }) => (
-                <div className="drum-mobile-group" key={start}>
-                  <div className="drum-mobile-row drum-mobile-row-head" aria-hidden="true">
-                    <span className="drum-voice-label">
+                <div className="flex min-w-0 flex-col gap-[3px]" key={start}>
+                  <div
+                    className="grid min-w-0 grid-cols-[80px_repeat(8,minmax(0,1fr))] items-center gap-0.5"
+                    aria-hidden="true"
+                  >
+                    <span className="overflow-hidden font-mono text-[8px] tracking-[0.1em] text-ellipsis whitespace-nowrap text-[var(--muted-2)] uppercase">
                       Steps {start + 1}–{start + length}
                     </span>
-                    <div className="drum-mobile-cells">
+                    <div className="contents">
                       {Array.from({ length: MOBILE_STEP_GROUP }, (_, offset) => {
                         if (offset >= length) {
-                          return <span key={`empty-${offset}`} className="drum-cell-empty" />;
+                          return <span key={`empty-${offset}`} className="h-11 invisible" />;
                         }
                         const step = start + offset;
                         const inBar = step % barSteps;
                         const isBeat = inBar % beatSteps === 0;
                         const beatNumber = Math.floor(inBar / beatSteps) + 1;
                         return (
-                          <span
-                            key={step}
-                            className={`drum-step-num${isBeat ? ' is-beat' : ''}${
-                              step > 0 && inBar === 0 ? ' is-bar' : ''
-                            }`}
-                          >
+                          <span key={step} className={stepNumClass(step)}>
                             {isBeat ? beatNumber : ''}
                           </span>
                         );
@@ -762,19 +891,19 @@ export function DrumEditor({
                     const label = voiceLabel(voiceId);
                     return (
                       <div
-                        className="drum-mobile-row"
+                        className="grid min-w-0 grid-cols-[80px_repeat(8,minmax(0,1fr))] items-center gap-0.5"
                         key={voiceId}
                         style={{ '--voice-color': VOICE_COLORS[voiceId] } as CSSProperties}
                       >
                         {renderVoiceCell(voiceId, label)}
-                        <div className="drum-mobile-cells">
+                        <div className="contents">
                           {Array.from({ length: MOBILE_STEP_GROUP }, (_, offset) => {
                             const step = start + offset;
                             if (step >= steps) {
                               return (
                                 <span
                                   key={`empty-${offset}`}
-                                  className="drum-cell-empty"
+                                  className="h-11 invisible"
                                   aria-hidden="true"
                                 />
                               );
@@ -790,27 +919,25 @@ export function DrumEditor({
             </div>
           ) : (
             <div
-              className="drum-grid"
+              className="flex min-w-[720px] flex-col gap-1.5"
               role="group"
               aria-label={`Drum pattern ${pattern.active}, ${timeSig}, ${steps} steps`}
-              style={{
-                '--drum-steps': steps,
-                minWidth: `${118 + steps * 38}px`,
-              } as CSSProperties}
+              style={{ minWidth: `${118 + steps * 38}px` }}
             >
-              <div className="drum-row drum-row-head" aria-hidden="true">
-                <span className="drum-voice-label">Voice</span>
+              <div
+                className="grid items-center gap-1"
+                aria-hidden="true"
+                style={{ gridTemplateColumns: `118px repeat(${steps}, minmax(0, 1fr))` }}
+              >
+                <span className="pl-0.5 font-mono text-[8px] tracking-[0.1em] text-[var(--muted-2)] uppercase">
+                  Voice
+                </span>
                 {Array.from({ length: steps }, (_, step) => {
                   const inBar = step % barSteps;
                   const isBeat = inBar % beatSteps === 0;
                   const beatNumber = Math.floor(inBar / beatSteps) + 1;
                   return (
-                    <span
-                      key={step}
-                      className={`drum-step-num${isBeat ? ' is-beat' : ''}${
-                        step > 0 && inBar === 0 ? ' is-bar' : ''
-                      }`}
-                    >
+                    <span key={step} className={stepNumClass(step)}>
                       {isBeat ? beatNumber : ''}
                     </span>
                   );
@@ -820,9 +947,12 @@ export function DrumEditor({
                 const label = voiceLabel(voiceId);
                 return (
                   <div
-                    className="drum-row"
+                    className="grid items-center gap-1"
                     key={voiceId}
-                    style={{ '--voice-color': VOICE_COLORS[voiceId] } as CSSProperties}
+                    style={{
+                      gridTemplateColumns: `118px repeat(${steps}, minmax(0, 1fr))`,
+                      '--voice-color': VOICE_COLORS[voiceId],
+                    } as CSSProperties}
                   >
                     {renderVoiceCell(voiceId, label)}
                     {Array.from({ length: steps }, (_, step) =>
@@ -836,43 +966,61 @@ export function DrumEditor({
         </div>
 
         {addableVoices.length > 0 ? (
-          <div className="drum-voices" role="group" aria-label="Add drum voice">
-            <span className="drum-kits-label">Add voice</span>
-            <select
+          <div
+            className={cn(PANEL_CLASS, 'gap-x-2.5 max-sm:gap-1.5 max-sm:p-2')}
+            role="group"
+            aria-label="Add drum voice"
+          >
+            <span className={LABEL_CLASS}>Add voice</span>
+            <Select
               value=""
-              onChange={(event) => {
-                const value = event.target.value as DrumVoiceId;
-                if (value) addVoice(value);
+              onValueChange={(value) => {
+                if (value) addVoice(value as DrumVoiceId);
               }}
-              aria-label="Add a drum voice"
             >
-              <option value="">Choose a voice…</option>
-              {addableVoices.map((voiceId) => (
-                <option key={voiceId} value={voiceId}>
-                  {voiceLabel(voiceId)}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                aria-label="Add a drum voice"
+                className="h-7 min-w-[170px] max-w-[220px] rounded-md border-[var(--line-strong)] bg-[#1f2228] px-2 text-[11px] font-semibold text-[var(--ink-soft)] max-sm:h-10 max-sm:max-w-none max-sm:min-w-0 max-sm:flex-1 max-sm:text-base"
+              >
+                <SelectValue placeholder="Choose a voice…" />
+              </SelectTrigger>
+              <SelectContent>
+                {addableVoices.map((voiceId) => (
+                  <SelectItem key={voiceId} value={voiceId}>
+                    {voiceLabel(voiceId)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         ) : null}
 
-        <div className="drum-foot">
-          <span className="drum-hint">
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 max-sm:mt-3 max-sm:flex-col max-sm:items-stretch">
+          <span className="text-[11px] leading-[1.4] text-[var(--muted-2)] max-sm:text-[10px]">
             Click or tap a step to select it, then change Velocity to set its level. Double-click
             or double-tap a step to add or remove a hit. Drag across steps to paint hits. Click a
             voice name to hear it.
           </span>
-          <div className="drum-actions">
-            <button type="button" className="ghost-btn" onClick={onClose}>
+          <div className="ml-auto flex items-center gap-2 max-sm:ml-0 max-sm:w-full">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={onClose}
+              className="h-8 rounded-md px-3 text-xs font-semibold text-muted-foreground hover:bg-white/7 hover:text-ink max-sm:h-11 max-sm:flex-1"
+            >
               Cancel
-            </button>
-            <button type="button" className="export-submit" onClick={() => onApply(pattern)}>
+            </Button>
+            <Button
+              type="button"
+              onClick={() => onApply(pattern)}
+              className="h-8 gap-1.5 rounded-md border-transparent bg-gradient-to-b from-[#ff7a4d] to-[#ef5a32] px-3 text-xs font-semibold text-[#1d0e08] hover:from-[#ff8b60] hover:to-[#f26b45] max-sm:h-11 max-sm:flex-1"
+            >
               <Drum size={16} strokeWidth={1.9} aria-hidden="true" />
               <span>{mode === 'edit' ? 'Update beat' : 'Add beat to track'}</span>
-            </button>
+            </Button>
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
