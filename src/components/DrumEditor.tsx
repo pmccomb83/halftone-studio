@@ -153,6 +153,9 @@ export function DrumEditor({
   const [selection, setSelection] = useState<Set<string>>(() => new Set());
   const [velocity, setVelocity] = useState(0.9);
   const isMobileLayout = useMediaQuery('(max-width: 760px)');
+  // On phones the remove-voice button gets a 36px square target, so the sticky
+  // voice column is 12px wider to keep the voice name button at its desktop width.
+  const voiceColWidth = isMobileLayout ? 130 : 118;
   const dragRef = useRef<DragState | null>(null);
   const lastTapRef = useRef<{ key: string; time: number } | null>(null);
 
@@ -460,7 +463,10 @@ export function DrumEditor({
         disabled={visibleVoices.length <= 1}
         title={visibleVoices.length <= 1 ? 'Keep at least one voice' : `Remove ${label}`}
         aria-label={`Remove ${label} voice`}
-        className="h-9 w-6 rounded-md text-muted-foreground hover:border hover:border-[rgba(212,78,56,0.5)] hover:bg-[rgba(212,78,56,0.12)] hover:text-[#ff9c8a] disabled:opacity-30 disabled:hover:border-transparent disabled:hover:bg-transparent"
+        className={cn(
+          'h-9 w-6 rounded-md text-muted-foreground hover:border hover:border-[rgba(212,78,56,0.5)] hover:bg-[rgba(212,78,56,0.12)] hover:text-[#ff9c8a] disabled:opacity-30 disabled:hover:border-transparent disabled:hover:bg-transparent',
+          isMobileLayout && 'w-9',
+        )}
       >
         <X size={12} strokeWidth={2.2} aria-hidden="true" />
       </Button>
@@ -750,7 +756,7 @@ export function DrumEditor({
               <ToggleGroupItem
                 key={id}
                 value={id}
-                className="h-7 min-w-[30px] rounded-md border border-[var(--line)] bg-[#1f2228] px-2.5 font-mono text-[11px] font-semibold text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[#282c33] hover:text-ink data-[state=on]:border-[rgba(242,107,69,0.6)] data-[state=on]:bg-[rgba(242,107,69,0.18)] data-[state=on]:text-[#ffb193] max-sm:h-[38px] max-sm:min-w-[38px] max-sm:flex-none max-sm:px-2.5 max-sm:text-xs"
+                className="h-7 min-w-[30px] rounded-md border border-[var(--line)] bg-[#1f2228] px-2.5 font-mono text-[11px] font-semibold text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[#282c33] hover:text-ink data-[state=on]:border-[rgba(242,107,69,0.6)] data-[state=on]:bg-[rgba(242,107,69,0.18)] data-[state=on]:text-[#ffb193] max-sm:h-11 max-sm:min-w-11 max-sm:flex-none max-sm:px-2.5 max-sm:text-xs"
               >
                 {id}
               </ToggleGroupItem>
@@ -764,7 +770,7 @@ export function DrumEditor({
             disabled={patternList.length >= DRUM_MAX_PATTERNS}
             title="Add a new pattern"
             aria-label="Add a new pattern"
-            className="h-7 min-w-[30px] rounded-md border border-[var(--line)] bg-[#1f2228] px-2.5 text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[#282c33] hover:text-ink disabled:opacity-40 max-sm:h-[38px] max-sm:min-w-[38px] max-sm:flex-none"
+            className="h-7 min-w-[30px] rounded-md border border-[var(--line)] bg-[#1f2228] px-2.5 text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[#282c33] hover:text-ink disabled:opacity-40 max-sm:h-11 max-sm:min-w-11 max-sm:flex-none"
           >
             <Plus size={14} strokeWidth={2} aria-hidden="true" />
           </Button>
@@ -775,7 +781,7 @@ export function DrumEditor({
               onClick={deletePattern}
               title={`Delete pattern ${pattern.active}`}
               aria-label={`Delete pattern ${pattern.active}`}
-              className="ml-1 h-7 gap-1 rounded-md border border-[var(--line)] px-2 text-[10px] font-semibold text-muted-foreground hover:border-[rgba(212,78,56,0.5)] hover:text-[#ff9c8a] max-sm:ml-0.5 max-sm:h-[38px] max-sm:flex-none max-sm:px-2.5 max-sm:text-xs"
+              className="ml-1 h-7 gap-1 rounded-md border border-[var(--line)] px-2 text-[10px] font-semibold text-muted-foreground hover:border-[rgba(212,78,56,0.5)] hover:text-[#ff9c8a] max-sm:ml-0.5 max-sm:h-11 max-sm:flex-none max-sm:px-2.5 max-sm:text-xs"
             >
               <X size={12} strokeWidth={2} aria-hidden="true" />
               <span>Delete {pattern.active}</span>
@@ -831,12 +837,12 @@ export function DrumEditor({
             className="flex min-w-[720px] flex-col gap-1.5"
             role="group"
             aria-label={`Drum pattern ${pattern.active}, ${timeSig}, ${steps} steps`}
-            style={{ minWidth: `${118 + steps * 46 + (steps - 1) * 4}px` }}
+            style={{ minWidth: `${voiceColWidth + steps * 46 + (steps - 1) * 4}px` }}
           >
             <div
               className="grid items-center gap-1"
               aria-hidden="true"
-              style={{ gridTemplateColumns: `118px repeat(${steps}, minmax(0, 1fr))` }}
+              style={{ gridTemplateColumns: `${voiceColWidth}px repeat(${steps}, minmax(0, 1fr))` }}
             >
               <span className="sticky left-0 z-10 bg-[#1b1e23] pl-0.5 font-mono text-[8px] tracking-[0.1em] text-[var(--muted-2)] uppercase shadow-[4px_0_0_0_#1b1e23]">
                 Voice
@@ -859,7 +865,7 @@ export function DrumEditor({
                   className="grid items-center gap-1"
                   key={voiceId}
                   style={{
-                    gridTemplateColumns: `118px repeat(${steps}, minmax(0, 1fr))`,
+                    gridTemplateColumns: `${voiceColWidth}px repeat(${steps}, minmax(0, 1fr))`,
                     '--voice-color': VOICE_COLORS[voiceId],
                   } as CSSProperties}
                 >
@@ -888,13 +894,13 @@ export function DrumEditor({
             >
               <SelectTrigger
                 aria-label="Add a drum voice"
-                className="h-7 min-w-[170px] max-w-[220px] rounded-md border-[var(--line-strong)] bg-[#1f2228] px-2 text-[11px] font-semibold text-[var(--ink-soft)] max-sm:h-10 max-sm:max-w-none max-sm:min-w-0 max-sm:flex-1 max-sm:text-base"
+                className="h-7 min-w-[170px] max-w-[220px] rounded-md border-[var(--line-strong)] bg-[#1f2228] px-2 text-[11px] font-semibold text-[var(--ink-soft)] max-sm:h-11 max-sm:min-h-11 max-sm:max-w-none max-sm:min-w-0 max-sm:flex-1 max-sm:text-base"
               >
                 <SelectValue placeholder="Choose a voice…" />
               </SelectTrigger>
               <SelectContent>
                 {addableVoices.map((voiceId) => (
-                  <SelectItem key={voiceId} value={voiceId}>
+                  <SelectItem key={voiceId} value={voiceId} className="max-sm:py-3">
                     {voiceLabel(voiceId)}
                   </SelectItem>
                 ))}
