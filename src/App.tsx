@@ -4406,7 +4406,7 @@ export default function App() {
               {offlineReady ? (
                 <Badge
                   variant="outline"
-                  className="gap-1.5 rounded-full border-green/25 bg-green/12 px-2.5 py-1.5 font-mono text-[9px] font-medium tracking-[0.07em] text-green uppercase"
+                  className="gap-1.5 rounded-full border-green/25 bg-green/12 px-2.5 py-1.5 font-mono text-[9px] font-medium tracking-[0.07em] text-green uppercase max-[760px]:hidden"
                   title="The app is cached and ready to use offline."
                 >
                   <WifiOff size={13} strokeWidth={1.9} aria-hidden="true" />
