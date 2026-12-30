@@ -250,12 +250,12 @@ export function TransportBar({
 
   return (
     <div
-      className="flex min-w-0 flex-auto flex-wrap items-center justify-center gap-1.5 text-foreground max-[560px]:flex-nowrap max-[560px]:justify-start max-[560px]:gap-0.5 max-[560px]:overflow-x-auto max-[560px]:[scrollbar-width:none] max-[359px]:gap-0"
+      className="flex min-w-0 flex-auto flex-wrap items-center justify-center gap-1.5 text-foreground max-[560px]:flex-nowrap max-[560px]:justify-center-safe max-[560px]:gap-2 max-[560px]:overflow-x-auto max-[560px]:[scrollbar-width:none] max-[379px]:gap-1 max-[359px]:gap-0"
       role="group"
       aria-label="Transport and recording controls"
     >
       <div
-        className="flex flex-none items-center gap-[3px] rounded-[7px] border border-border bg-secondary p-[3px] max-[560px]:gap-0.5 max-[560px]:p-0.5 max-[359px]:p-px"
+        className="flex flex-none items-center gap-[3px] rounded-[7px] border border-border bg-secondary p-[3px] max-[560px]:gap-1 max-[560px]:p-0.5 max-[379px]:gap-0.5 max-[359px]:p-px"
         role="group"
         aria-label="Transport"
       >
@@ -399,7 +399,7 @@ export function TransportBar({
       </Select>
 
       <div
-        className="flex flex-none items-center gap-[5px] max-[560px]:gap-1 max-[359px]:gap-[3px]"
+        className="flex flex-none items-center gap-[5px] max-[560px]:gap-1.5 max-[379px]:gap-1 max-[359px]:gap-[3px]"
         role="group"
         aria-label="Timing and metronome"
       >
