@@ -179,6 +179,73 @@ const TRACK_FIELD =
 const NUMBER_INPUT =
   'h-6 rounded-none border-0 bg-transparent p-0 text-left text-xs font-semibold tracking-[-0.005em] text-foreground shadow-none focus-visible:border-transparent focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 
+type NumberFieldProps = {
+  value: number;
+  min: number;
+  max: number;
+  onCommit: (value: number) => void;
+  disabled?: boolean;
+  className?: string;
+  styleForText?: (text: string) => CSSProperties;
+  ariaLabel: string;
+  title: string;
+};
+
+/**
+ * Whole-number field that lets the text be cleared or half typed (like "-" or an
+ * empty field) without snapping back to the old value. A valid number is applied
+ * as it is typed; an empty or invalid text is dropped on blur and the field shows
+ * the current value again.
+ */
+function NumberField({
+  value,
+  min,
+  max,
+  onCommit,
+  disabled,
+  className,
+  styleForText,
+  ariaLabel,
+  title,
+}: NumberFieldProps) {
+  const [text, setText] = useState<string | null>(null);
+  const shown = text ?? String(value);
+  return (
+    <Input
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      step={1}
+      value={shown}
+      disabled={disabled}
+      onChange={(event) => {
+        const raw = event.target.value;
+        setText(raw);
+        const parsed = Number(raw);
+        if (raw.trim() !== '' && Number.isFinite(parsed)) {
+          onCommit(clamp(Math.round(parsed), min, max));
+        }
+      }}
+      onFocus={(event) => event.currentTarget.select()}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.currentTarget.blur();
+        } else if (event.key === 'Escape') {
+          setText(null);
+          event.currentTarget.blur();
+        }
+      }}
+      onBlur={() => setText(null)}
+      className={cn(NUMBER_INPUT, className)}
+      style={styleForText ? styleForText(shown) : undefined}
+      aria-label={ariaLabel}
+      title={title}
+    />
+  );
+}
+
 function hexToRgba(hex: string, alpha: number): string {
   const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
   if (!match) return `rgba(242, 92, 51, ${alpha})`;
@@ -336,7 +403,6 @@ function TrackHeader({
   onReorderKey,
 }: TrackHeaderProps) {
   const audible = !track.muted && (!anySolo || track.soloed);
-  const panText = String(Math.round(track.pan * 100));
 
   return (
     <div
@@ -525,19 +591,14 @@ function TrackHeader({
             className={HORIZONTAL_SLIDER}
           />
           <label className={TRACK_FIELD}>
-            <Input
-              type="number"
+            <NumberField
+              value={Math.round(track.volume * 100)}
               min={0}
               max={150}
-              step={1}
-              value={Math.round(track.volume * 100)}
+              onCommit={(next) => onUpdate(track.id, { volume: clamp(next / 100, 0, 1.5) })}
               disabled={disabled}
-              onChange={(event) => {
-                const value = event.target.valueAsNumber;
-                if (Number.isFinite(value)) onUpdate(track.id, { volume: clamp(value / 100, 0, 1.5) });
-              }}
-              className={cn(NUMBER_INPUT, 'w-[28px]')}
-              aria-label={`Volume percent for ${track.name}`}
+              className="w-[28px]"
+              ariaLabel={`Volume percent for ${track.name}`}
               title="Volume percent, from 0 to 150"
             />
             <span className="text-[9px] font-medium text-muted-foreground">%</span>
@@ -554,20 +615,14 @@ function TrackHeader({
             onChange={(pan) => onUpdate(track.id, { pan })}
           />
           <label className={TRACK_FIELD}>
-            <Input
-              type="number"
+            <NumberField
+              value={Math.round(track.pan * 100)}
               min={-100}
               max={100}
-              step={1}
-              value={panText}
-              style={{ width: `${Math.max(2, panText.length)}ch` }}
+              onCommit={(next) => onUpdate(track.id, { pan: clamp(next / 100, -1, 1) })}
               disabled={disabled}
-              onChange={(event) => {
-                const value = event.target.valueAsNumber;
-                if (Number.isFinite(value)) onUpdate(track.id, { pan: clamp(value / 100, -1, 1) });
-              }}
-              className={NUMBER_INPUT}
-              aria-label={`Pan for ${track.name}, minus 100 is full left and 100 is full right`}
+              styleForText={(text) => ({ width: `${Math.max(2, text.length)}ch` })}
+              ariaLabel={`Pan for ${track.name}, minus 100 is full left and 100 is full right`}
               title={`Pan: ${formatPan(track.pan)}. Enter -100 for full left, 0 for center, 100 for full right.`}
             />
           </label>
