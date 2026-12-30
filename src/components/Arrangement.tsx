@@ -1644,16 +1644,16 @@ export function Arrangement({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-6 w-7 justify-center rounded-[5px] border-[rgba(242,107,69,0.38)] bg-orange/[0.14] px-0 text-[#ffd0bf] shadow-none hover:border-[rgba(242,107,69,0.65)] hover:bg-orange/[0.24] hover:text-[#ffe4d9] disabled:opacity-50 max-[760px]:h-7 max-[760px]:w-8"
+                    className="h-6 justify-start gap-[5px] rounded-[5px] border-[rgba(242,107,69,0.38)] bg-orange/[0.14] px-[7px] text-[10.5px] font-semibold tracking-[0.01em] text-[#ffd0bf] shadow-none hover:border-[rgba(242,107,69,0.65)] hover:bg-orange/[0.24] hover:text-[#ffe4d9] disabled:opacity-50 max-[760px]:h-7"
                     disabled={disabled || isRecording || importing}
-                    aria-label={importing ? 'Reading audio' : 'Add track'}
-                    title={importing ? 'Reading audio…' : 'Add a track'}
+                    title="Add a track"
                   >
                     {importing ? (
                       <LoaderCircle size={13} className="size-[13px] animate-spin" aria-hidden="true" />
                     ) : (
                       <Plus size={14} strokeWidth={2.2} className="size-3.5" aria-hidden="true" />
                     )}
+                    <span>{importing ? 'Reading audio…' : 'Add track'}</span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
