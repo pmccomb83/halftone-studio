@@ -59,6 +59,8 @@ import { ExportModal } from './components/ExportModal';
 import { Knob } from './components/Knob';
 import { Library } from './components/Library';
 import { NotesPanel } from './components/NotesPanel';
+import { PlayerBar } from './components/PlayerBar';
+import { PlaylistDialog } from './components/PlaylistDialog';
 import { SaveCommentDialog } from './components/SaveCommentDialog';
 import { TransportBar } from './components/TransportBar';
 import { VersionHistory } from './components/VersionHistory';
@@ -70,7 +72,10 @@ import {
   type UpdateProgress,
 } from './lib/updates';
 import { mapDevices } from './lib/devices';
+import { blankPlaylist, sanitizePlaylists, sortPlaylists } from './lib/playlists';
 import { parseRoute, pushRoute, replaceRoute } from './lib/router';
+import { restoreTracksFromSession, sanitizeInserts } from './lib/session';
+import { useMusicPlayer } from './lib/useMusicPlayer';
 import { useDraggableModal } from './lib/useDraggableModal';
 import {
   PRESETS,
@@ -103,11 +108,14 @@ import {
 } from './lib/presets';
 import {
   deleteLegacySession,
+  deletePlaylist,
   deleteSong,
   loadLibrary,
+  loadPlaylists,
   loadSong,
   loadVersions,
   saveAudio,
+  savePlaylist,
   saveSettings,
   saveSong,
   saveVersion,
@@ -130,6 +138,7 @@ import type {
   MasterMetrics,
   MasterSettings,
   PermissionState,
+  Playlist,
   PluginInstance,
   PresetId,
   RecordedTake,
@@ -158,18 +167,6 @@ type FinishedTake = {
   startedAt: number;
 };
 
-type LegacyTrackShape = {
-  id?: unknown;
-  name?: unknown;
-  offset?: unknown;
-  volume?: unknown;
-  pan?: unknown;
-  muted?: unknown;
-  soloed?: unknown;
-  color?: unknown;
-  sampleRate?: unknown;
-};
-
 function errorText(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
@@ -196,40 +193,6 @@ function createEmptyTrack(
     clips: [],
     inserts: [],
   };
-}
-
-/** Keep only well-formed insert records from saved data or imported files. */
-function sanitizeInserts(raw: unknown): PluginInstance[] {
-  if (!Array.isArray(raw)) return [];
-  const list: PluginInstance[] = [];
-  for (const entry of raw) {
-    if (!entry || typeof entry !== 'object') continue;
-    const record = entry as Record<string, unknown>;
-    if (
-      typeof record.id !== 'string' ||
-      !record.id ||
-      typeof record.pluginId !== 'string' ||
-      !record.pluginId ||
-      typeof record.processor !== 'string' ||
-      !record.processor
-    ) {
-      continue;
-    }
-    const params: Record<string, number> = {};
-    if (record.params && typeof record.params === 'object') {
-      for (const [key, value] of Object.entries(record.params as Record<string, unknown>)) {
-        if (typeof value === 'number' && Number.isFinite(value)) params[key] = value;
-      }
-    }
-    list.push({
-      id: record.id,
-      pluginId: record.pluginId,
-      processor: record.processor,
-      bypassed: Boolean(record.bypassed),
-      params,
-    });
-  }
-  return list;
 }
 
 function createDefaultTrack(existing: Track[]): Track {
@@ -587,127 +550,6 @@ function isTextEntryTarget(target: HTMLElement | null): boolean {
   if (tag !== 'INPUT') return false;
   const type = (target as HTMLInputElement).type.toLowerCase();
   return !['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'color', 'image'].includes(type);
-}
-
-/** Rebuild live tracks from a saved song or a single-session save from an older version. */
-function restoreTracksFromSession(
-  session: LoadedStoredSession,
-  audioRecords: Map<string, StoredAudio>,
-): Track[] {
-  const restoredTracks: Track[] = [];
-  if ((session.version === 2 || session.version === 3) && Array.isArray(session.tracks)) {
-    const rawTracks = session.tracks as Array<Record<string, unknown>>;
-    rawTracks.forEach((rawTrack, index) => {
-      if (!rawTrack || typeof rawTrack !== 'object') return;
-      const rawClips = Array.isArray(rawTrack.clips)
-        ? (rawTrack.clips as Array<Record<string, unknown>>)
-        : [];
-      const clips: AudioClip[] = [];
-      for (const rawClip of rawClips) {
-        if (!rawClip || typeof rawClip.id !== 'string' || typeof rawClip.audioId !== 'string') {
-          continue;
-        }
-        const audio = audioRecords.get(rawClip.audioId);
-        if (!audio || !(audio.data instanceof Float32Array) || audio.data.length === 0) continue;
-        const sampleRate =
-          isFiniteNumber(audio.sampleRate) && audio.sampleRate > 0
-            ? audio.sampleRate
-            : isFiniteNumber(rawClip.sampleRate) && rawClip.sampleRate > 0
-              ? rawClip.sampleRate
-              : 48000;
-        const sourceSeconds = audio.data.length / sampleRate;
-        const offset = isFiniteNumber(rawClip.offset)
-          ? clamp(rawClip.offset, 0, Math.max(0, sourceSeconds - 0.05))
-          : 0;
-        const maxDuration = Math.max(0.05, sourceSeconds - offset);
-        const duration = isFiniteNumber(rawClip.duration)
-          ? clamp(rawClip.duration, 0.05, maxDuration)
-          : maxDuration;
-        clips.push({
-          id: rawClip.id,
-          audioId: rawClip.audioId,
-          name:
-            typeof rawClip.name === 'string' && rawClip.name.trim()
-              ? rawClip.name.trim().slice(0, 40)
-              : `Clip ${clips.length + 1}`,
-          start: isFiniteNumber(rawClip.start) ? Math.max(0, rawClip.start) : 0,
-          offset,
-          duration,
-          gainDb: isFiniteNumber(rawClip.gainDb) ? clamp(rawClip.gainDb, -12, 12) : 0,
-          sampleRate,
-          drum: sanitizeDrumPattern(rawClip.drum),
-          data: audio.data,
-          peaks: computePeaks(audio.data),
-        });
-      }
-      restoredTracks.push({
-        id: typeof rawTrack.id === 'string' && rawTrack.id ? rawTrack.id : makeId(),
-        name:
-          typeof rawTrack.name === 'string' && rawTrack.name.trim()
-            ? rawTrack.name.slice(0, 28)
-            : `Track ${String(index + 1).padStart(2, '0')}`,
-        kind: rawTrack.kind === 'drum' ? 'drum' : 'audio',
-        color:
-          typeof rawTrack.color === 'string' && rawTrack.color
-            ? rawTrack.color
-            : nextTrackColor(index),
-        volume: isFiniteNumber(rawTrack.volume) ? clamp(rawTrack.volume, 0, 1.5) : 1,
-        pan: isFiniteNumber(rawTrack.pan) ? clamp(rawTrack.pan, -1, 1) : 0,
-        muted: Boolean(rawTrack.muted),
-        soloed: Boolean(rawTrack.soloed),
-        clips,
-        inserts: sanitizeInserts(rawTrack.inserts),
-      });
-    });
-  } else if (session.version === 1 && Array.isArray(session.tracks)) {
-    const legacyTracks = session.tracks as LegacyTrackShape[];
-    restoredTracks.push(
-      ...legacyTracks.flatMap<Track>((meta, index) => {
-        const metaId = typeof meta.id === 'string' ? meta.id : '';
-        const audio = metaId ? audioRecords.get(metaId) : undefined;
-        if (!audio || !(audio.data instanceof Float32Array) || audio.data.length === 0) return [];
-        const sampleRate =
-          isFiniteNumber(audio.sampleRate) && audio.sampleRate > 0
-            ? audio.sampleRate
-            : isFiniteNumber(meta.sampleRate) && meta.sampleRate > 0
-              ? meta.sampleRate
-              : 48000;
-        const data = audio.data;
-        const name =
-          typeof meta.name === 'string' && meta.name.trim()
-            ? meta.name.trim().slice(0, 28)
-            : `Take ${String(index + 1).padStart(2, '0')}`;
-        const clip: AudioClip = {
-          id: `${metaId}-clip`,
-          audioId: metaId,
-          name,
-          start: isFiniteNumber(meta.offset) ? Math.max(0, meta.offset) : 0,
-          offset: 0,
-          duration: data.length / sampleRate,
-          gainDb: 0,
-          sampleRate,
-          data,
-          peaks: computePeaks(data),
-        };
-        return [
-          {
-            id: makeId(),
-            name,
-            kind: 'audio',
-            color:
-              typeof meta.color === 'string' && meta.color ? meta.color : nextTrackColor(index),
-            volume: isFiniteNumber(meta.volume) ? clamp(meta.volume, 0, 1.5) : 1,
-            pan: isFiniteNumber(meta.pan) ? clamp(meta.pan, -1, 1) : 0,
-            muted: Boolean(meta.muted),
-            soloed: Boolean(meta.soloed),
-            clips: [clip],
-            inserts: [],
-          },
-        ];
-      }),
-    );
-  }
-  return restoredTracks;
 }
 
 type ImportedSong = {
@@ -1100,6 +942,8 @@ export default function App() {
   const [view, setView] = useState<'library' | 'studio' | 'download' | 'changelog' | 'about'>('library');
   const [songId, setSongId] = useState<string | null>(null);
   const [library, setLibrary] = useState<LibrarySong[]>([]);
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [playlistDialog, setPlaylistDialog] = useState<Playlist | null>(null);
   const [openingSongId, setOpeningSongId] = useState<string | null>(null);
   const [title, setTitle] = useState('Untitled session');
   const [notes, setNotes] = useState('');
@@ -1240,6 +1084,8 @@ export default function App() {
   const selectedTracksRef = useRef<Record<string, string>>({});
   const viewRef = useRef(view);
   viewRef.current = view;
+  const playlistsRef = useRef<Playlist[]>([]);
+  playlistsRef.current = playlists;
   const busySwitchRef = useRef(false);
   const baselineRef = useRef(baseline);
   baselineRef.current = baseline;
@@ -1384,6 +1230,10 @@ export default function App() {
       action ? 7000 : tone === 'error' ? 5600 : 3800,
     );
   }, []);
+
+  const player = useMusicPlayer({
+    onError: (message) => notify(message, 'error'),
+  });
 
   useEffect(
     () => () => {
@@ -1811,7 +1661,11 @@ export default function App() {
       const drumSamplesLoad = loadDrumSamples().catch((error) => {
         console.warn('Could not load the bundled drum samples.', error);
       });
-      const [snapshot] = await Promise.all([loadLibrary(), drumSamplesLoad]);
+      const [snapshot, storedPlaylists] = await Promise.all([
+        loadLibrary(),
+        loadPlaylists(),
+        drumSamplesLoad,
+      ]);
       if (cancelled) return;
 
       let songs: LibrarySong[] = [];
@@ -1945,6 +1799,7 @@ export default function App() {
       engine.setInputAutoGain(savedAutoGain);
       engine.setInputGain(savedGain);
       setLibrary(songs);
+      setPlaylists(sortPlaylists(sanitizePlaylists(storedPlaylists)));
 
       if (missingRouteSong) {
         replaceRoute({ name: 'library' });
@@ -2647,6 +2502,7 @@ export default function App() {
         if (fromHistory) restoreCurrentRoute();
         return;
       }
+      player.stop();
       applyBlankDraft(nextSongName(library));
       if (fromHistory) replaceRoute({ name: 'new' });
       else pushRoute({ name: 'new' });
@@ -2663,6 +2519,7 @@ export default function App() {
       return;
     }
     if (songIdRef.current === targetId) {
+      player.stop();
       if (fromHistory) replaceRoute({ name: 'song', songId: targetId });
       else pushRoute({ name: 'song', songId: targetId });
       setView('studio');
@@ -2675,6 +2532,7 @@ export default function App() {
         if (fromHistory) restoreCurrentRoute();
         return;
       }
+      player.stop();
       engine.stopPlayback();
       setIsPlaying(false);
       const loaded = await loadSong(targetId);
@@ -2865,12 +2723,83 @@ export default function App() {
     try {
       await deleteSong(id);
       setLibrary((previous) => previous.filter((song) => song.id !== id));
+      const changedPlaylists = playlistsRef.current
+        .filter((playlist) => playlist.songIds.includes(id))
+        .map((playlist) => ({
+          ...playlist,
+          songIds: playlist.songIds.filter((songId) => songId !== id),
+          updatedAt: Date.now(),
+        }));
+      if (changedPlaylists.length > 0) {
+        const changedIds = new Set(changedPlaylists.map((playlist) => playlist.id));
+        setPlaylists((previous) =>
+          previous.map((playlist) =>
+            changedIds.has(playlist.id)
+              ? changedPlaylists.find((item) => item.id === playlist.id) ?? playlist
+              : playlist,
+          ),
+        );
+        await Promise.all(changedPlaylists.map((playlist) => savePlaylist(playlist))).catch(
+          (error) => {
+            console.warn('Could not update the playlists.', error);
+          },
+        );
+      }
+      if (player.currentSongId === id) player.stop();
       if (songIdRef.current === id) resetStudioDraft();
       notify('Song deleted.');
     } catch (error) {
       notify(errorText(error, 'Could not delete the song.'), 'error');
     } finally {
       busySwitchRef.current = false;
+    }
+  };
+
+  const handlePlaySong = (song: LibrarySong) => {
+    if (player.context?.kind === 'song' && player.currentSongId === song.id) {
+      player.toggle();
+      return;
+    }
+    player.playSong({ songId: song.id, title: song.title });
+  };
+
+  const handlePlayPlaylist = (playlist: Playlist) => {
+    if (player.context?.kind === 'playlist' && player.context.id === playlist.id) {
+      player.toggle();
+      return;
+    }
+    const tracks = playlist.songIds
+      .map((songId) => library.find((song) => song.id === songId))
+      .filter((song): song is LibrarySong => Boolean(song))
+      .map((song) => ({ songId: song.id, title: song.title }));
+    if (tracks.length === 0) {
+      notify('Add songs to this playlist before you play it.', 'error');
+      return;
+    }
+    player.playPlaylist(playlist.id, tracks);
+  };
+
+  const handleSavePlaylist = async (playlist: Playlist) => {
+    try {
+      await savePlaylist(playlist);
+      setPlaylists((previous) =>
+        sortPlaylists([...previous.filter((item) => item.id !== playlist.id), playlist]),
+      );
+      setPlaylistDialog(null);
+      notify(`Playlist “${playlist.name}” saved.`, 'success');
+    } catch (error) {
+      notify(errorText(error, 'Could not save the playlist.'), 'error');
+    }
+  };
+
+  const handleDeletePlaylist = async (id: string) => {
+    try {
+      await deletePlaylist(id);
+      setPlaylists((previous) => previous.filter((playlist) => playlist.id !== id));
+      if (player.context?.kind === 'playlist' && player.context.id === id) player.stop();
+      notify('Playlist deleted.');
+    } catch (error) {
+      notify(errorText(error, 'Could not delete the playlist.'), 'error');
     }
   };
 
@@ -4101,15 +4030,29 @@ export default function App() {
   }, [studioMenuOpen, closeStudioMenu]);
 
   return (
-    <div className={view === 'studio' ? 'app app-studio' : 'app'}>
+    <div
+      className={`app${view === 'studio' ? ' app-studio' : ''}${view !== 'studio' && player.queue.length > 0 ? ' has-player' : ''}`}
+    >
       <div className="grain" aria-hidden="true" />
       <h1 className="sr-only">Halftone Studio — record and master music</h1>
 
       {view === 'library' ? (
         <Library
           songs={library}
+          playlists={playlists}
           loading={!hydrated}
           openingId={openingSongId}
+          currentSongId={player.currentSongId}
+          playerPlaying={player.playing}
+          playerLoading={player.loading}
+          playerContext={player.context}
+          onPlaySong={handlePlaySong}
+          onPlayPlaylist={handlePlayPlaylist}
+          onNewPlaylist={() => setPlaylistDialog(blankPlaylist())}
+          onEditPlaylist={(playlist) => setPlaylistDialog(playlist)}
+          onDeletePlaylist={(id) => {
+            void handleDeletePlaylist(id);
+          }}
           onOpenSong={(id) => {
             void handleOpenSong(id);
           }}
@@ -5149,6 +5092,19 @@ export default function App() {
           </div>
         </div>
       ) : null}
+
+      {playlistDialog ? (
+        <PlaylistDialog
+          playlist={playlistDialog}
+          songs={library}
+          onSave={(playlist) => {
+            void handleSavePlaylist(playlist);
+          }}
+          onCancel={() => setPlaylistDialog(null)}
+        />
+      ) : null}
+
+      {view !== 'studio' && player.queue.length > 0 ? <PlayerBar player={player} /> : null}
 
       {toast ? (
         <div className={`toast toast-${toast.tone}`} role="status" aria-live="polite">
