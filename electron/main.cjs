@@ -20,8 +20,9 @@ const APP_HOST = 'halftone';
 const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL || '';
 const DIST_DIR = path.join(app.getAppPath(), 'dist');
-const REPO_URL = 'https://github.com/pmccomb83/studio';
-const LATEST_RELEASE_API = 'https://api.github.com/repos/pmccomb83/studio/releases/latest';
+const REPO_URL = require('../package.json').repository;
+const REPO_SLUG = new URL(REPO_URL).pathname.replace(/^\/+|\/+$/g, '');
+const LATEST_RELEASE_API = `https://api.github.com/repos/${REPO_SLUG}/releases/latest`;
 const UPDATE_ASSET_NAME = /^Halftone-Studio-[^/]+\.(dmg|exe|AppImage)$/i;
 let activeUpdateDownload = null;
 

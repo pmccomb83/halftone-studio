@@ -6,11 +6,11 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const previewHost = process.env.PREVIEW_HOST;
-const packageVersion = (
-  JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
-    version: string;
-  }
-).version;
+const packageJson = JSON.parse(
+  readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
+) as { version: string; repository: string };
+const packageVersion = packageJson.version;
+const repoUrl = packageJson.repository;
 
 export default defineConfig(({ mode }) => {
   // The desktop build runs inside Electron and serves its own files, so it
@@ -25,6 +25,7 @@ export default defineConfig(({ mode }) => {
     },
     define: {
       __APP_VERSION__: JSON.stringify(packageVersion),
+      __REPO_URL__: JSON.stringify(repoUrl),
     },
     plugins: [
       react(),

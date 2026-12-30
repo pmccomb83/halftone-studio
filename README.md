@@ -112,7 +112,7 @@ A DMG can only be made on macOS. The `Build desktop installers` GitHub Actions w
 
 The web app has a download page at `/download`. It detects the visitor's operating system and links to the installers. Open it from the **Download desktop app** link on the Library page.
 
-The installers are attached to [GitHub Releases](https://github.com/pmccomb83/studio/releases). The download page links to the latest release assets at `https://github.com/pmccomb83/studio/releases/latest/download/<file-name>`. To publish a new version, push a tag that starts with `v` (for example `v1.0.0`). The `Build desktop installers` workflow builds the installers and attaches them to the release. On pushes to `main`, the workflow only uploads the installers as workflow artifacts.
+The installers are attached to [GitHub Releases](https://github.com/pmccomb83/halftone-studio/releases). The download page links to the latest release assets at `https://github.com/pmccomb83/halftone-studio/releases/latest/download/<file-name>`. To publish a new version, push a tag that starts with `v` (for example `v1.0.0`). The `Build desktop installers` workflow builds the installers and attaches them to the release. On pushes to `main`, the workflow only uploads the installers as workflow artifacts.
 
 ## Available scripts
 
