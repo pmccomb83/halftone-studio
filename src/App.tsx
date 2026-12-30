@@ -4312,7 +4312,7 @@ export default function App() {
               </DropdownMenu>
 
               <Input
-                className="h-auto w-full min-w-0 rounded-lg border-transparent bg-transparent px-2 py-0.5 font-serif text-base font-medium tracking-[-0.01em] text-foreground shadow-none transition-colors placeholder:text-muted-foreground hover:border-border focus-visible:border-input focus-visible:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/20 max-[760px]:min-h-10 max-[760px]:py-2 md:max-w-[230px] md:text-sm"
+                className="h-auto w-full min-w-0 rounded-lg border-transparent bg-transparent px-2 py-0.5 font-sans text-base font-semibold tracking-[-0.025em] text-foreground shadow-none transition-colors placeholder:text-muted-foreground hover:border-border focus-visible:border-input focus-visible:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/20 max-[760px]:min-h-10 max-[760px]:py-2 md:max-w-[230px] md:text-[15px]"
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 onKeyDown={(event) => {
