@@ -101,6 +101,8 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: pan-x pan-y;
 }
 
 body {
@@ -116,6 +118,7 @@ body {
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  touch-action: pan-x pan-y;
 }
 
 button,
@@ -9015,7 +9018,7 @@ button.library-new {
 
   .th-control {
     gap: 5px;
-    min-height: 28px;
+    min-height: 26px;
   }
 
   .th-control-label {
@@ -9024,9 +9027,9 @@ button.library-new {
   }
 
   .th-volume .mini-range {
-    flex: 1 1 28px;
-    min-width: 28px;
-    height: 28px;
+    flex: 1 1 26px;
+    min-width: 26px;
+    height: 26px;
   }
 
   .th-volume .mini-range::-webkit-slider-runnable-track {
@@ -9052,35 +9055,35 @@ button.library-new {
   }
 
   .th-num {
-    height: 28px;
-    padding: 0 2px;
-    font-size: 9px;
+    height: 26px;
+    padding: 0 1px;
+    font-size: 8px;
   }
 
   .th-volume .th-num {
-    min-width: 28px;
+    min-width: 26px;
     justify-content: center;
   }
 
   .th-num input {
     width: 3ch;
-    height: 28px;
-    font-size: 16px;
+    height: 26px;
+    font-size: 12.8px;
   }
 
   .th-pan-num {
-    min-width: 28px;
+    min-width: 26px;
     justify-content: center;
   }
 
   .th-pan-num input {
-    min-width: 24px;
-    height: 28px;
+    min-width: 22px;
+    height: 26px;
   }
 
   .pan-dial {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
   }
 
   .th-beat {
@@ -9438,6 +9441,32 @@ button.library-new {
 
   .header-transport .metronome-caret {
     width: 28px;
+  }
+}
+
+/* Mobile Studio: block text selection, long-press menus and double-tap zoom. Kept fields stay editable. */
+
+@media (max-width: 760px) {
+  .app-studio {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .app-studio button,
+  .app-studio a,
+  .app-studio label,
+  .app-studio select {
+    touch-action: manipulation;
+  }
+
+  .app-studio input,
+  .app-studio textarea,
+  .app-studio [contenteditable='true'] {
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
   }
 }
 
