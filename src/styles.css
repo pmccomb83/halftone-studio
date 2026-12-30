@@ -9259,12 +9259,7 @@ button.library-new {
   }
 
   .header-transport .header-time {
-    height: 44px;
-    padding: 0 2px;
-  }
-
-  .header-transport .header-time .timecode-current {
-    font-size: 11.5px;
+    display: none;
   }
 
   .header-transport .header-key {
