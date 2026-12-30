@@ -9473,6 +9473,351 @@ button.library-new {
   }
 }
 
+/* Mobile drum editor: compact controls and 8-step rows with no sideways scrolling. */
+
+@media (max-width: 760px) {
+  .drum-backdrop {
+    padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right))
+      calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
+  }
+
+  .drum-modal {
+    width: 100%;
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 12px 10px 14px;
+    border-radius: 12px;
+  }
+
+  .drum-head {
+    gap: 8px;
+    padding-right: 40px;
+  }
+
+  .drum-heading {
+    gap: 8px;
+  }
+
+  .drum-badge {
+    flex-basis: 36px;
+    width: 36px;
+    height: 36px;
+  }
+
+  .drum-badge svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .drum-head h2 {
+    margin-top: 2px;
+    font-size: 20px;
+  }
+
+  .drum-sub {
+    margin-top: 2px;
+    font-size: 8px;
+  }
+
+  .drum-modal .modal-close {
+    top: 6px;
+    right: 6px;
+    width: 40px;
+    height: 40px;
+  }
+
+  .drum-toolbar {
+    gap: 6px 8px;
+    margin-top: 10px;
+    padding: 8px;
+  }
+
+  .drum-tempo {
+    gap: 5px;
+  }
+
+  .drum-tempo input {
+    width: 54px;
+    height: 38px;
+    padding: 0 6px;
+    font-size: 16px;
+  }
+
+  .drum-bars {
+    gap: 3px;
+  }
+
+  .drum-bars-label {
+    margin-right: 1px;
+  }
+
+  .drum-bars-btn {
+    height: 36px;
+    min-width: 36px;
+    padding: 0 6px;
+  }
+
+  .drum-length {
+    margin-left: auto;
+    font-size: 8px;
+  }
+
+  .drum-tools {
+    flex: 1 1 100%;
+    gap: 5px;
+    margin-left: 0;
+  }
+
+  .drum-tool-btn,
+  .drum-play-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    gap: 4px;
+    height: 38px;
+    padding: 0 7px;
+    font-size: 10.5px;
+  }
+
+  .drum-kits,
+  .drum-patterns,
+  .drum-voices,
+  .drum-levels {
+    gap: 6px;
+    margin-top: 8px;
+    padding: 8px;
+  }
+
+  .drum-kit-row {
+    flex-wrap: nowrap;
+    width: 100%;
+    gap: 6px;
+    padding-bottom: 2px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .drum-kit-row::-webkit-scrollbar,
+  .drum-pattern-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .drum-kit-chip {
+    flex: 0 0 auto;
+    height: 38px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  .drum-kit-blurb {
+    flex: 1 1 100%;
+    margin-left: 0;
+    overflow: hidden;
+    font-size: 10px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .drum-pattern-tabs {
+    flex-wrap: nowrap;
+    width: 100%;
+    gap: 5px;
+    padding-bottom: 2px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .drum-pattern-tab,
+  .drum-pattern-add,
+  .drum-pattern-remove {
+    flex: 0 0 auto;
+    height: 38px;
+    min-width: 38px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .drum-pattern-remove {
+    margin-left: 2px;
+    padding: 0 10px;
+  }
+
+  .drum-levels {
+    gap: 4px 10px;
+  }
+
+  .drum-slider {
+    flex: 1 1 100%;
+    gap: 6px;
+  }
+
+  .drum-slider > span {
+    flex: 0 0 88px;
+  }
+
+  .drum-slider input[type='range'] {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    height: 38px;
+  }
+
+  .drum-slider input[type='range']::-webkit-slider-runnable-track {
+    height: 5px;
+  }
+
+  .drum-slider input[type='range']::-moz-range-track,
+  .drum-slider input[type='range']::-moz-range-progress {
+    height: 5px;
+  }
+
+  .drum-slider input[type='range']::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+    margin-top: -7.5px;
+  }
+
+  .drum-slider input[type='range']::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+  }
+
+  .drum-grid-scroll {
+    margin-top: 10px;
+    padding-bottom: 0;
+    overflow: visible;
+    scrollbar-width: auto;
+  }
+
+  .drum-grid-mobile {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    max-width: 500px;
+    min-width: 0;
+    margin: 0 auto;
+  }
+
+  .drum-mobile-group {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .drum-mobile-row {
+    display: grid;
+    grid-template-columns: 80px repeat(8, minmax(0, 1fr));
+    gap: 2px;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .drum-mobile-row-head {
+    margin-bottom: 0;
+  }
+
+  .drum-mobile-row-head .drum-voice-label {
+    overflow: hidden;
+    padding-left: 0;
+    font-size: 8px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .drum-mobile-cells {
+    display: contents;
+  }
+
+  .drum-mobile-row .drum-cell {
+    height: 44px;
+    border-radius: 8px;
+  }
+
+  .drum-mobile-row .drum-cell span {
+    width: 16px;
+    height: 16px;
+  }
+
+  .drum-mobile-row .drum-cell-empty {
+    height: 44px;
+    visibility: hidden;
+  }
+
+  .drum-mobile-row .drum-voice-cell {
+    position: relative;
+    gap: 0;
+    height: 44px;
+  }
+
+  .drum-mobile-row .drum-voice {
+    width: 100%;
+    height: 44px;
+    gap: 4px;
+    padding: 0 22px 0 5px;
+    border-radius: 8px;
+    font-size: 10px;
+    line-height: 1.1;
+    white-space: normal;
+  }
+
+  .drum-mobile-row .drum-voice-name {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+
+  .drum-mobile-row .drum-voice-dot {
+    width: 6px;
+    height: 6px;
+  }
+
+  .drum-mobile-row .drum-voice-remove {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 22px;
+    height: 44px;
+    border-radius: 8px;
+  }
+
+  .drum-voices select {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .drum-foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .drum-hint {
+    font-size: 10px;
+  }
+
+  .drum-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .drum-actions .ghost-btn,
+  .drum-actions .export-submit {
+    flex: 1 1 0;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+}
+
 /* On phones, hide the bottom track level sliders. Volume and pan stay in each track header. */
 
 @media (max-width: 760px) {
