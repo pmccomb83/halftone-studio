@@ -2,9 +2,10 @@ name: Build desktop installers
 
 on:
   workflow_dispatch:
+  # Build releases on version tags only. A push to main and the matching tag
+  # would start two identical runs for the same commit and compete for the
+  # limited macOS runners.
   push:
-    branches:
-      - main
     tags:
       - 'v*'
   pull_request:
@@ -30,7 +31,10 @@ jobs:
       matrix:
         include:
           - name: macOS
-            os: macos-latest
+            # The arm64 macOS runner pool often runs out and cancels waiting jobs
+            # after 15 minutes. The Intel pool is separate, and electron-builder
+            # cross-builds both the x64 and arm64 DMGs on it.
+            os: macos-15-intel
             args: --mac --x64 --arm64
             artifact: halftone-studio-mac
           - name: Windows
@@ -73,18 +77,23 @@ jobs:
 
   release:
     name: Publish GitHub release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: release
           merge-multiple: true
+      - name: Read app version
+        id: version
+        run: echo "tag=v$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.version.outputs.tag }}
           files: |
             release/*.dmg
             release/*.exe
