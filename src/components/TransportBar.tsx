@@ -81,7 +81,7 @@ const COUNT_IN_OPTIONS: Array<{ value: 0 | 1 | 2; label: string }> = [
 const TIME_SIGNATURE_OPTIONS: DrumTimeSignature[] = ['2/4', '3/4', '4/4', '5/4', '6/8', '7/8'];
 
 const TRANSPORT_BUTTON =
-  'size-7 rounded-[5px] border border-transparent p-0 text-[var(--ink-soft)] hover:border-border hover:bg-[#2a2f37] hover:text-foreground max-[760px]:size-10 max-[560px]:size-8';
+  'size-7 rounded-[5px] border border-transparent p-0 text-[var(--ink-soft)] hover:border-border hover:bg-[#2a2f37] hover:text-foreground max-[760px]:size-10 max-[560px]:size-8 max-[359px]:size-7';
 const TRANSPORT_BUTTON_ACTIVE =
   'border-[rgba(242,107,69,0.55)] bg-[rgba(242,107,69,0.2)] text-[#ffb193] hover:border-[rgba(242,107,69,0.55)] hover:bg-[rgba(242,107,69,0.2)] hover:text-[#ffb193]';
 const DARK_SELECT =
@@ -250,12 +250,12 @@ export function TransportBar({
 
   return (
     <div
-      className="flex min-w-0 flex-auto flex-wrap items-center justify-center gap-1.5 text-foreground max-[560px]:flex-nowrap max-[560px]:justify-start max-[560px]:gap-0.5 max-[560px]:overflow-x-auto max-[560px]:[scrollbar-width:none]"
+      className="flex min-w-0 flex-auto flex-wrap items-center justify-center gap-1.5 text-foreground max-[560px]:flex-nowrap max-[560px]:justify-start max-[560px]:gap-0.5 max-[560px]:overflow-x-auto max-[560px]:[scrollbar-width:none] max-[359px]:gap-0"
       role="group"
       aria-label="Transport and recording controls"
     >
       <div
-        className="flex flex-none items-center gap-[3px] rounded-[7px] border border-border bg-secondary p-[3px] max-[560px]:gap-0.5 max-[560px]:p-0.5"
+        className="flex flex-none items-center gap-[3px] rounded-[7px] border border-border bg-secondary p-[3px] max-[560px]:gap-0.5 max-[560px]:p-0.5 max-[359px]:p-px"
         role="group"
         aria-label="Transport"
       >
@@ -377,7 +377,7 @@ export function TransportBar({
           title="Song key. Changing between keys transposes audio clips."
           className={cn(
             DARK_SELECT,
-            'h-[34px] min-w-[calc(3ch+26px)] max-[760px]:h-10! max-[760px]:min-w-[calc(3ch+30px)] max-[760px]:px-2 max-[760px]:text-[15px] max-[560px]:min-w-[calc(3ch+26px)] max-[560px]:flex-none max-[560px]:px-1.5 max-[560px]:text-[14px]',
+            'h-[34px] min-w-[calc(3ch+26px)] max-[760px]:h-10! max-[760px]:min-w-[calc(3ch+30px)] max-[760px]:px-2 max-[760px]:text-[15px] max-[560px]:min-w-[calc(3ch+26px)] max-[560px]:flex-none max-[560px]:px-1.5 max-[560px]:text-[14px] max-[359px]:min-w-[calc(3ch+22px)] max-[359px]:px-1',
           )}
         >
           <SelectValue placeholder="Key" />
@@ -399,13 +399,13 @@ export function TransportBar({
       </Select>
 
       <div
-        className="flex flex-none items-center gap-[5px] max-[560px]:gap-1"
+        className="flex flex-none items-center gap-[5px] max-[560px]:gap-1 max-[359px]:gap-[3px]"
         role="group"
         aria-label="Timing and metronome"
       >
         <span className="inline-flex h-[34px] items-center gap-1 max-[760px]:h-10 max-[760px]:gap-1.5 max-[560px]:gap-1">
           <label
-            className="inline-flex h-9 items-center gap-[3px] rounded-[5px] bg-[#14161a] px-1.5 max-[760px]:h-10 max-[760px]:px-2 max-[560px]:gap-0 max-[560px]:px-1"
+            className="inline-flex h-9 items-center gap-[3px] rounded-[5px] bg-[#14161a] px-1.5 max-[760px]:h-10 max-[760px]:px-2 max-[560px]:gap-0 max-[560px]:px-1 max-[359px]:px-0.5"
             title="Song tempo in beats per minute. Drum clips follow it."
           >
             <Input
@@ -437,7 +437,7 @@ export function TransportBar({
               title="Time signature. Drum patterns use it for their bars."
               className={cn(
                 DARK_SELECT,
-                'w-[52px] px-1.5 max-[760px]:h-10! max-[760px]:w-[54px] max-[760px]:text-[15px] max-[560px]:w-[46px] max-[560px]:px-1 max-[560px]:text-[13px]',
+                'w-[52px] px-1.5 max-[760px]:h-10! max-[760px]:w-[54px] max-[760px]:text-[15px] max-[560px]:w-[46px] max-[560px]:px-1 max-[560px]:text-[13px] max-[359px]:w-[42px]',
               )}
             >
               <SelectValue />
@@ -461,7 +461,7 @@ export function TransportBar({
             variant="ghost"
             size="icon"
             className={cn(
-              'h-auto w-[30px] rounded-l-[6px] rounded-r-none border-0 p-0 text-[var(--ink-soft)] hover:bg-[#2a2f37] hover:text-foreground max-[760px]:w-10 max-[560px]:w-8',
+              'h-auto w-[30px] rounded-l-[6px] rounded-r-none border-0 p-0 text-[var(--ink-soft)] hover:bg-[#2a2f37] hover:text-foreground max-[760px]:w-10 max-[560px]:w-8 max-[359px]:w-7',
               metronomeOn &&
                 'bg-[rgba(242,107,69,0.2)] text-[#ffb193] hover:bg-[rgba(242,107,69,0.2)] hover:text-[#ffb193]',
             )}
@@ -480,7 +480,7 @@ export function TransportBar({
             type="button"
             variant="ghost"
             size="icon"
-            className="h-auto w-5 rounded-r-[6px] rounded-l-none border-0 p-0 text-[var(--ink-soft)] hover:bg-[#2a2f37] hover:text-foreground max-[760px]:w-8 max-[560px]:w-6"
+            className="h-auto w-5 rounded-r-[6px] rounded-l-none border-0 p-0 text-[var(--ink-soft)] hover:bg-[#2a2f37] hover:text-foreground max-[760px]:w-8 max-[560px]:w-6 max-[359px]:w-5"
             onClick={() => onMetronomeMenuChange(!metronomeMenuOpen)}
             aria-expanded={metronomeMenuOpen}
             aria-haspopup="dialog"

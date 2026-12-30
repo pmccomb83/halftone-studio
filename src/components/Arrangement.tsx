@@ -160,22 +160,22 @@ const MENU_DANGER =
 const MENU_ICON = 'size-3.5 text-current';
 
 const MS_BUTTON =
-  'h-[21px] w-[21px] rounded-[5px] border border-border bg-[#22262c] p-0 font-mono text-[8.5px] leading-none font-bold text-muted-foreground shadow-none hover:border-[var(--line-strong)] hover:bg-[#22262c] hover:text-foreground disabled:opacity-30';
+  'h-[21px] w-[21px] rounded-[5px] border border-border bg-[#22262c] p-0 font-mono text-[8.5px] leading-none font-bold text-muted-foreground shadow-none hover:border-[var(--line-strong)] hover:bg-[#22262c] hover:text-foreground disabled:opacity-30 max-[760px]:h-8 max-[760px]:w-8 max-[760px]:rounded-md max-[760px]:text-[10.5px]';
 const MS_MUTE_ON =
   'border-[#f0ede7] bg-[#f0ede7] text-[#17181b] hover:border-[#f0ede7] hover:bg-[#f0ede7] hover:text-[#17181b]';
 const MS_SOLO_ON =
   'border-[#d59631] bg-[#e2a13c] text-[#25190a] hover:border-[#d59631] hover:bg-[#e2a13c] hover:text-[#25190a]';
 
 const HORIZONTAL_SLIDER =
-  'flex-1 min-w-[36px] [&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-track]]:bg-white/15 [&_[data-slot=slider-range]]:bg-[var(--ink-soft)] [&_[data-slot=slider-thumb]]:size-2.5 [&_[data-slot=slider-thumb]]:border-[var(--ink-soft)] [&_[data-slot=slider-thumb]]:bg-[#16181c]';
+  'flex-1 min-w-[36px] [&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-track]]:bg-white/15 [&_[data-slot=slider-range]]:bg-[var(--ink-soft)] [&_[data-slot=slider-thumb]]:size-2.5 [&_[data-slot=slider-thumb]]:border-[var(--ink-soft)] [&_[data-slot=slider-thumb]]:bg-[#16181c] max-[760px]:h-8 max-[760px]:[&_[data-slot=slider-thumb]]:size-3.5';
 
 const VERTICAL_SLIDER =
   'mx-auto flex h-[108px]! min-h-0! w-[34px]! justify-center [&_[data-slot=slider-track]]:w-1 [&_[data-slot=slider-track]]:bg-white/15 [&_[data-slot=slider-range]]:bg-[var(--ink-soft)] [&_[data-slot=slider-thumb]]:h-3 [&_[data-slot=slider-thumb]]:w-5 [&_[data-slot=slider-thumb]]:rounded-[4px] [&_[data-slot=slider-thumb]]:border [&_[data-slot=slider-thumb]]:border-[var(--ink-soft)] [&_[data-slot=slider-thumb]]:bg-[linear-gradient(90deg,transparent_0_44%,#e8e6e1_44%_56%,transparent_56%),#2a2e35]';
 
 const TRACK_NAME_INPUT =
-  'h-6 min-w-0 flex-1 rounded-md border-transparent bg-transparent px-1 text-xs font-semibold tracking-[-0.005em] text-foreground shadow-none hover:border-border focus-visible:border-[var(--line-strong)] focus-visible:bg-[#14161a] focus-visible:ring-2 focus-visible:ring-orange/25';
+  'h-6 min-w-0 flex-1 rounded-md border-transparent bg-transparent px-1 text-xs font-semibold tracking-[-0.005em] text-foreground shadow-none hover:border-border focus-visible:border-[var(--line-strong)] focus-visible:bg-[#14161a] focus-visible:ring-2 focus-visible:ring-orange/25 max-[760px]:h-8 max-[760px]:text-[13px]';
 const TRACK_FIELD =
-  'inline-flex h-6 flex-none items-center rounded-md border border-transparent bg-transparent px-1 text-xs font-semibold tracking-[-0.005em] text-foreground hover:border-border focus-within:border-[var(--line-strong)] focus-within:bg-[#14161a] focus-within:ring-2 focus-within:ring-orange/25';
+  'inline-flex h-6 flex-none items-center rounded-md border border-transparent bg-transparent px-1 text-xs font-semibold tracking-[-0.005em] text-foreground hover:border-border focus-within:border-[var(--line-strong)] focus-within:bg-[#14161a] focus-within:ring-2 focus-within:ring-orange/25 max-[760px]:h-8';
 const NUMBER_INPUT =
   'h-6 rounded-none border-0 bg-transparent p-0 text-left text-xs font-semibold tracking-[-0.005em] text-foreground shadow-none focus-visible:border-transparent focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 
@@ -358,12 +358,12 @@ function TrackHeader({
           )}
         />
       ) : null}
-      <div className="flex h-6 min-w-0 items-center gap-1">
+      <div className="flex h-6 min-w-0 items-center gap-1 max-[760px]:h-8">
         <Button
           type="button"
           variant="ghost"
           size="icon-xs"
-          className="h-6 w-4 flex-none cursor-grab touch-none rounded-md p-0 text-muted-foreground select-none hover:bg-white/[0.08] hover:text-foreground active:cursor-grabbing disabled:cursor-default disabled:opacity-30"
+          className="h-6 w-4 flex-none cursor-grab touch-none rounded-md p-0 text-muted-foreground select-none hover:bg-white/[0.08] hover:text-foreground active:cursor-grabbing disabled:cursor-default disabled:opacity-30 max-[760px]:h-8 max-[760px]:w-6"
           onPointerDown={onReorderStart}
           onKeyDown={onReorderKey}
           disabled={!canReorder}
@@ -445,7 +445,7 @@ function TrackHeader({
             type="button"
             variant="ghost"
             size="icon-xs"
-            className="size-6 flex-none rounded-[7px] bg-[color-mix(in_srgb,var(--track-color)_16%,transparent)] text-[var(--track-color)] hover:bg-[color-mix(in_srgb,var(--track-color)_30%,transparent)] hover:text-foreground disabled:opacity-30"
+            className="size-6 flex-none rounded-[7px] bg-[color-mix(in_srgb,var(--track-color)_16%,transparent)] text-[var(--track-color)] hover:bg-[color-mix(in_srgb,var(--track-color)_30%,transparent)] hover:text-foreground disabled:opacity-30 max-[760px]:size-8"
             onClick={() => onNewBeat(track.id)}
             disabled={disabled || isRecording}
             aria-label={`New beat on ${track.name}`}
@@ -460,7 +460,7 @@ function TrackHeader({
               type="button"
               variant="ghost"
               size="icon-xs"
-              className="size-6 flex-none rounded-[7px] text-muted-foreground hover:bg-white/[0.08] hover:text-foreground data-[state=open]:bg-white/[0.08] data-[state=open]:text-foreground disabled:opacity-30"
+              className="size-6 flex-none rounded-[7px] text-muted-foreground hover:bg-white/[0.08] hover:text-foreground data-[state=open]:bg-white/[0.08] data-[state=open]:text-foreground disabled:opacity-30 max-[760px]:size-8"
               disabled={disabled || isRecording}
               aria-label={`Track options for ${track.name}`}
               title="Track options"
@@ -1589,7 +1589,7 @@ export function Arrangement({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-6 w-full justify-start gap-[5px] rounded-[5px] border-[rgba(242,107,69,0.38)] bg-orange/[0.14] px-[7px] text-[10.5px] font-semibold tracking-[0.01em] text-[#ffd0bf] shadow-none hover:border-[rgba(242,107,69,0.65)] hover:bg-orange/[0.24] hover:text-[#ffe4d9] disabled:opacity-50"
+                    className="h-6 w-full justify-start gap-[5px] rounded-[5px] border-[rgba(242,107,69,0.38)] bg-orange/[0.14] px-[7px] text-[10.5px] font-semibold tracking-[0.01em] text-[#ffd0bf] shadow-none hover:border-[rgba(242,107,69,0.65)] hover:bg-orange/[0.24] hover:text-[#ffe4d9] disabled:opacity-50 max-[760px]:h-7"
                     disabled={disabled || isRecording || importing}
                     title="Add a track"
                   >
