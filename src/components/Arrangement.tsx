@@ -172,8 +172,12 @@ const HORIZONTAL_SLIDER =
 const VERTICAL_SLIDER =
   'mx-auto flex h-[108px]! min-h-0! w-[34px]! justify-center [&_[data-slot=slider-track]]:w-1 [&_[data-slot=slider-track]]:bg-white/15 [&_[data-slot=slider-range]]:bg-[var(--ink-soft)] [&_[data-slot=slider-thumb]]:h-3 [&_[data-slot=slider-thumb]]:w-5 [&_[data-slot=slider-thumb]]:rounded-[4px] [&_[data-slot=slider-thumb]]:border [&_[data-slot=slider-thumb]]:border-[var(--ink-soft)] [&_[data-slot=slider-thumb]]:bg-[linear-gradient(90deg,transparent_0_44%,#e8e6e1_44%_56%,transparent_56%),#2a2e35]';
 
+const TRACK_NAME_INPUT =
+  'h-6 min-w-0 flex-1 rounded-md border-transparent bg-transparent px-1 text-xs font-semibold tracking-[-0.005em] text-foreground shadow-none hover:border-border focus-visible:border-[var(--line-strong)] focus-visible:bg-[#14161a] focus-visible:ring-2 focus-visible:ring-orange/25';
+const TRACK_FIELD =
+  'inline-flex h-6 flex-none items-center rounded-md border border-transparent bg-transparent px-1 text-xs font-semibold tracking-[-0.005em] text-foreground hover:border-border focus-within:border-[var(--line-strong)] focus-within:bg-[#14161a] focus-within:ring-2 focus-within:ring-orange/25';
 const NUMBER_INPUT =
-  'h-5 rounded-none border-0 bg-transparent p-0 text-right font-mono text-[9px] text-foreground shadow-none focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
+  'h-6 rounded-none border-0 bg-transparent p-0 text-left text-xs font-semibold tracking-[-0.005em] text-foreground shadow-none focus-visible:border-transparent focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 
 function hexToRgba(hex: string, alpha: number): string {
   const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
@@ -379,10 +383,7 @@ function TrackHeader({
           aria-hidden="true"
         />
         <Input
-          className={cn(
-            'h-6 min-w-0 flex-1 rounded-md border-transparent bg-transparent px-1 text-xs font-semibold tracking-[-0.005em] text-foreground shadow-none hover:border-border focus-visible:border-[var(--line-strong)] focus-visible:bg-[#14161a] focus-visible:ring-2 focus-visible:ring-orange/25',
-            !audible && 'opacity-55',
-          )}
+          className={cn(TRACK_NAME_INPUT, !audible && 'opacity-55')}
           value={track.name}
           onChange={(event) => onUpdate(track.id, { name: event.target.value })}
           onKeyDown={(event) => {
@@ -523,7 +524,7 @@ function TrackHeader({
             aria-label={`Volume slider for ${track.name}`}
             className={HORIZONTAL_SLIDER}
           />
-          <label className="inline-flex h-[22px] flex-none items-center gap-px rounded-md border border-border bg-[#14161a] px-[3px] font-mono text-[8px] text-muted-foreground focus-within:border-orange/55">
+          <label className={TRACK_FIELD}>
             <Input
               type="number"
               min={0}
@@ -535,11 +536,11 @@ function TrackHeader({
                 const value = event.target.valueAsNumber;
                 if (Number.isFinite(value)) onUpdate(track.id, { volume: clamp(value / 100, 0, 1.5) });
               }}
-              className={cn(NUMBER_INPUT, 'w-[34px]')}
+              className={cn(NUMBER_INPUT, 'w-[28px]')}
               aria-label={`Volume percent for ${track.name}`}
               title="Volume percent, from 0 to 150"
             />
-            <span>%</span>
+            <span className="text-[9px] font-medium text-muted-foreground">%</span>
           </label>
         </div>
         <div className="flex flex-none items-center gap-[3px]">
@@ -552,7 +553,7 @@ function TrackHeader({
             label={`Pan dial for ${track.name}`}
             onChange={(pan) => onUpdate(track.id, { pan })}
           />
-          <label className="inline-flex h-[22px] flex-none items-center gap-px rounded-md border border-border bg-[#14161a] px-[3px] font-mono text-[8px] text-muted-foreground focus-within:border-orange/55">
+          <label className={TRACK_FIELD}>
             <Input
               type="number"
               min={-100}
@@ -565,7 +566,7 @@ function TrackHeader({
                 const value = event.target.valueAsNumber;
                 if (Number.isFinite(value)) onUpdate(track.id, { pan: clamp(value / 100, -1, 1) });
               }}
-              className={cn(NUMBER_INPUT, 'box-content px-px')}
+              className={NUMBER_INPUT}
               aria-label={`Pan for ${track.name}, minus 100 is full left and 100 is full right`}
               title={`Pan: ${formatPan(track.pan)}. Enter -100 for full left, 0 for center, 100 for full right.`}
             />
