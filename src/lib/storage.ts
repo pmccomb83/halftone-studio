@@ -1,6 +1,7 @@
 import type {
   DrumTimeSignature,
   MasterSettings,
+  Playlist,
   PluginInstance,
   SongKey,
   TargetLufs,
@@ -8,10 +9,11 @@ import type {
 } from '../types';
 
 const DB_NAME = 'halftone-studio';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 const SESSION_STORE = 'session';
 const AUDIO_STORE = 'audio';
 const VERSION_STORE = 'versions';
+const PLAYLIST_STORE = 'playlists';
 const LEGACY_SESSION_KEY = 'current';
 const SETTINGS_KEY = 'settings';
 const SONG_PREFIX = 'song:';
@@ -139,6 +141,9 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(VERSION_STORE)) {
         const versions = db.createObjectStore(VERSION_STORE, { keyPath: 'id' });
         versions.createIndex(SONG_VERSION_INDEX, 'songId', { unique: false });
+      }
+      if (!db.objectStoreNames.contains(PLAYLIST_STORE)) {
+        db.createObjectStore(PLAYLIST_STORE, { keyPath: 'id' });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -332,6 +337,33 @@ export async function deleteAudio(id: string): Promise<void> {
   const db = await openDatabase();
   const tx = db.transaction(AUDIO_STORE, 'readwrite');
   tx.objectStore(AUDIO_STORE).delete(id);
+  await transactionDone(tx);
+}
+
+/** Read every saved playlist. */
+export async function loadPlaylists(): Promise<Playlist[]> {
+  try {
+    const db = await openDatabase();
+    const tx = db.transaction(PLAYLIST_STORE, 'readonly');
+    const items = await requestToPromise(tx.objectStore(PLAYLIST_STORE).getAll());
+    return Array.isArray(items) ? (items as Playlist[]) : [];
+  } catch (error) {
+    console.warn('Could not load the playlists.', error);
+    return [];
+  }
+}
+
+export async function savePlaylist(playlist: Playlist): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(PLAYLIST_STORE, 'readwrite');
+  tx.objectStore(PLAYLIST_STORE).put(playlist);
+  await transactionDone(tx);
+}
+
+export async function deletePlaylist(id: string): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(PLAYLIST_STORE, 'readwrite');
+  tx.objectStore(PLAYLIST_STORE).delete(id);
   await transactionDone(tx);
 }
 

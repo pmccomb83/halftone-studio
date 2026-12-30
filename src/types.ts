@@ -175,6 +175,15 @@ export type LibrarySong = {
   colors: string[];
 };
 
+/** A named set of songs that the music player plays in order. */
+export type Playlist = {
+  id: string;
+  name: string;
+  songIds: string[];
+  createdAt: number;
+  updatedAt: number;
+};
+
 export type AudioDeviceInfo = {
   deviceId: string;
   label: string;
