@@ -110,22 +110,22 @@ export function Library({
 
   return (
     <>
-      <header className="sticky top-0 z-40 mx-auto flex w-full max-w-[1400px] items-center gap-[22px] border-b border-border bg-background/90 px-7 pt-5 pb-3.5 backdrop-blur-md">
+      <header className="sticky top-0 z-40 mx-auto flex w-full max-w-[1400px] flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-border bg-background/90 px-4 pt-[calc(14px+env(safe-area-inset-top))] pb-3 backdrop-blur-md min-[641px]:px-5 min-[701px]:pt-[calc(20px+env(safe-area-inset-top))] min-[701px]:pb-3.5 min-[761px]:px-7 min-[981px]:flex-nowrap min-[981px]:gap-x-[22px]">
         <PageMenu
           current="library"
           onOpenLibrary={() => undefined}
           onOpenAbout={onOpenAbout}
         />
-        <div className="flex flex-none items-center gap-[11px]">
+        <div className="flex flex-none items-center gap-[11px] max-[430px]:gap-2">
           <img
             src="/icon.svg"
             alt=""
             width={42}
             height={42}
-            className="block size-[42px] rounded-xl shadow-[0_7px_16px_-8px_rgba(28,27,24,0.6)]"
+            className="block size-[42px] rounded-xl shadow-[0_7px_16px_-8px_rgba(28,27,24,0.6)] max-[430px]:size-9 max-[430px]:rounded-[10px]"
           />
           <span className="flex flex-col leading-none">
-            <span className="font-serif text-[26px] font-semibold tracking-[-0.035em] text-foreground">
+            <span className="font-serif text-[26px] font-semibold tracking-[-0.035em] text-foreground max-[430px]:text-[23px]">
               halftone
             </span>
             <span className="mt-1 pl-0.5 font-mono text-[8.5px] tracking-[0.25em] uppercase text-muted-foreground">
@@ -133,7 +133,7 @@ export function Library({
             </span>
           </span>
         </div>
-        <span className="ml-1 inline-flex items-center gap-[7px] self-center border-l border-border pl-[18px] font-mono text-[9.5px] font-medium tracking-[0.16em] uppercase text-muted-foreground">
+        <span className="ml-1 inline-flex items-center gap-[7px] self-center border-l border-border pl-[18px] font-mono text-[9.5px] font-medium tracking-[0.16em] whitespace-nowrap text-muted-foreground uppercase max-[430px]:ml-0 max-[430px]:pl-3">
           <LibraryBig size={14} strokeWidth={1.9} aria-hidden="true" />
           Library
         </span>
@@ -145,9 +145,9 @@ export function Library({
         />
       </header>
 
-      <main className="mx-auto w-full max-w-[1400px] px-7 pb-2">
+      <main className="mx-auto w-full max-w-[1400px] px-4 pb-2 min-[641px]:px-5 min-[761px]:px-7">
         <section
-          className="mt-2 flex flex-wrap items-end justify-between gap-x-6 gap-y-3.5 rounded-[10px] border border-border bg-gradient-to-b from-[#1f2227] to-[#191b1f] px-[22px] py-5"
+          className="mt-2 flex flex-wrap items-end justify-between gap-x-6 gap-y-3.5 rounded-[10px] border border-border bg-gradient-to-b from-[#1f2227] to-[#191b1f] px-[22px] py-5 max-[761px]:px-5 max-[761px]:py-5 max-[430px]:px-4 max-[430px]:py-[18px]"
           aria-labelledby="library-title"
         >
           <div className="min-w-0 max-w-[580px]">
@@ -180,7 +180,7 @@ export function Library({
             <Button
               type="button"
               variant="outline"
-              className="h-auto rounded-md border-[var(--line-strong)] bg-transparent px-[18px] py-3 text-[13px] font-semibold text-foreground shadow-none hover:bg-[rgba(232,230,225,0.09)] hover:text-foreground disabled:opacity-45"
+              className="h-auto rounded-md border-[var(--line-strong)] bg-transparent px-[18px] py-3 text-[13px] font-semibold text-foreground shadow-none hover:bg-[rgba(232,230,225,0.09)] hover:text-foreground disabled:opacity-45 max-[430px]:w-full"
               onClick={() => importInputRef.current?.click()}
               disabled={newSongDisabled}
               title="Import a song ZIP exported from Halftone Studio"
@@ -195,7 +195,7 @@ export function Library({
             <Button
               asChild
               variant="ghost"
-              className={cn(CTA, 'px-[18px] py-3 text-[13px] font-semibold')}
+              className={cn(CTA, 'px-[18px] py-3 text-[13px] font-semibold max-[430px]:w-full')}
             >
               <a
                 href={routePath({ name: 'new' })}
@@ -302,7 +302,7 @@ export function Library({
                       <li
                         key={playlist.id}
                         className={cn(
-                          'flex items-center gap-3 rounded-[10px] border bg-[#1c1f24] px-3.5 py-[11px] transition-colors hover:border-[var(--line-strong)] hover:bg-[#20242a]',
+                          'flex items-center gap-3 rounded-[10px] border bg-[#1c1f24] px-3.5 py-[11px] transition-colors hover:border-[var(--line-strong)] hover:bg-[#20242a] max-[760px]:flex-wrap max-[760px]:gap-y-2.5',
                           isCurrent ? 'border-[rgba(242,107,69,0.45)]' : 'border-border',
                         )}
                       >
@@ -320,9 +320,13 @@ export function Library({
                             {count} {count === 1 ? 'song' : 'songs'}
                           </span>
                         </div>
-                        <div className="flex shrink-0 items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-2 max-[760px]:w-full max-[760px]:justify-end">
                           {confirming ? (
-                            <div className={CONFIRM_BOX} role="group" aria-label={`Delete ${playlist.name}`}>
+                            <div
+                              className={cn(CONFIRM_BOX, 'max-[760px]:flex-1 max-[760px]:justify-end')}
+                              role="group"
+                              aria-label={`Delete ${playlist.name}`}
+                            >
                               <span>Delete this playlist?</span>
                               <Button
                                 type="button"
@@ -373,7 +377,10 @@ export function Library({
                               <Button
                                 type="button"
                                 variant="ghost"
-                                className={cn(CTA, 'h-[38px] rounded-md px-[13px] pl-[11px] text-[13px] font-semibold')}
+                                className={cn(
+                                  CTA,
+                                  'h-[38px] rounded-md px-[13px] pl-[11px] text-[13px] font-semibold max-[760px]:h-10 max-[760px]:flex-1 max-[760px]:justify-center',
+                                )}
                                 onClick={() => onPlayPlaylist(playlist)}
                                 disabled={busy || count === 0}
                                 aria-label={`Play playlist ${playlist.name}`}
@@ -417,7 +424,7 @@ export function Library({
                     <li
                       key={song.id}
                       className={cn(
-                        'flex items-center gap-3.5 rounded-[10px] border bg-[#1c1f24] px-4 py-3.5 transition-colors hover:border-[var(--line-strong)] hover:bg-[#20242a]',
+                        'flex items-center gap-3.5 rounded-[10px] border bg-[#1c1f24] px-4 py-3.5 transition-colors hover:border-[var(--line-strong)] hover:bg-[#20242a] max-[640px]:flex-wrap max-[640px]:items-start max-[640px]:gap-x-3 max-[640px]:gap-y-2.5 max-[640px]:px-[13px] max-[640px]:pt-[13px] max-[640px]:pb-3',
                         opening && 'border-[rgba(242,107,69,0.4)]',
                         isCurrent
                           ? 'border-[rgba(242,107,69,0.45)]'
@@ -425,7 +432,7 @@ export function Library({
                       )}
                     >
                       <span
-                        className="grid size-12 shrink-0 place-items-center rounded-lg"
+                        className="grid size-12 shrink-0 place-items-center rounded-lg max-[430px]:size-[42px] max-[430px]:rounded-xl"
                         aria-hidden="true"
                         style={
                           {
@@ -440,7 +447,7 @@ export function Library({
                       </span>
 
                       <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
-                        <h3 className="m-0 truncate font-sans text-[17px] font-semibold tracking-[-0.015em] text-foreground">
+                        <h3 className="m-0 truncate font-sans text-[17px] font-semibold tracking-[-0.015em] text-foreground max-[430px]:text-[18px]">
                           <a
                             className={cn(
                               'text-inherit hover:underline hover:underline-offset-[3px]',
@@ -459,7 +466,7 @@ export function Library({
                           </a>
                         </h3>
                         <div
-                          className="flex flex-wrap items-center gap-x-2 gap-y-[3px] font-mono text-[10px] tracking-[0.035em] text-muted-foreground"
+                          className="flex flex-wrap items-center gap-x-2 gap-y-[3px] font-mono text-[10px] tracking-[0.035em] text-muted-foreground max-[761px]:[&>span:first-child]:hidden max-[761px]:[&>span:first-child+span]:hidden"
                           aria-label={`${formatDuration(song.duration)} long${keyMeta}, ${formatRelativeTime(song.updatedAt)}`}
                         >
                           <span>{formatDuration(song.duration)}</span>
@@ -506,10 +513,10 @@ export function Library({
                         ) : null}
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-2">
+                      <div className="flex shrink-0 items-center gap-2 max-[640px]:w-full max-[640px]:justify-end">
                         {confirming ? (
                           <div
-                            className={CONFIRM_BOX}
+                            className={cn(CONFIRM_BOX, 'max-[640px]:flex-1 max-[640px]:justify-end')}
                             role="group"
                             aria-label={`Delete ${song.title}`}
                           >
@@ -542,6 +549,7 @@ export function Library({
                               size="icon"
                               className={cn(
                                 ICON_ROUND,
+                                'max-[640px]:size-10',
                                 isCurrent &&
                                   'border-[rgba(242,107,69,0.5)] bg-[rgba(242,107,69,0.18)] text-[#ffb59f] hover:border-[rgba(242,107,69,0.5)] hover:bg-[rgba(242,107,69,0.18)] hover:text-[#ffb59f]',
                               )}
@@ -564,7 +572,7 @@ export function Library({
                               type="button"
                               variant="outline"
                               size="icon"
-                              className="size-[38px] rounded-full border border-border bg-[#22262c] text-muted-foreground hover:border-[rgba(224,90,68,0.4)] hover:bg-[rgba(224,90,68,0.16)] hover:text-[#ff9c8a]"
+                              className="size-[38px] rounded-full border border-border bg-[#22262c] text-muted-foreground hover:border-[rgba(224,90,68,0.4)] hover:bg-[rgba(224,90,68,0.16)] hover:text-[#ff9c8a] max-[640px]:size-10"
                               onClick={() => setConfirmId(song.id)}
                               disabled={busy}
                               aria-label={`Delete ${song.title}`}
@@ -577,7 +585,7 @@ export function Library({
                               variant="ghost"
                               className={cn(
                                 CTA,
-                                'h-[38px] rounded-md px-[13px] pl-3 text-[13px] font-semibold',
+                                'h-[38px] rounded-md px-[13px] pl-3 text-[13px] font-semibold max-[640px]:h-10 max-[640px]:flex-1 max-[640px]:justify-center',
                                 busy && 'pointer-events-none opacity-45',
                               )}
                             >

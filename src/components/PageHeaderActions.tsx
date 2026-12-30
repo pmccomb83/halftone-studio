@@ -19,7 +19,7 @@ function isPlainClick(event: MouseEvent): boolean {
 export function PageHeaderActions({ canInstall, onInstall, showDownload, onOpenDownload }: Props) {
   if (!canInstall && !showDownload) return null;
   return (
-    <div className="ml-auto flex flex-none items-center gap-2 max-[430px]:w-full max-[430px]:justify-between">
+    <div className="ml-auto flex flex-none items-center gap-2 max-[430px]:w-full max-[430px]:flex-wrap max-[430px]:justify-between max-[430px]:gap-y-2">
       {canInstall ? (
         <Button
           type="button"

@@ -4016,7 +4016,7 @@ export default function App() {
       className={cn(
         'relative min-h-svh overflow-x-clip pb-[env(safe-area-inset-bottom)]',
         view === 'studio' && 'flex h-dvh min-h-0 flex-col overflow-hidden select-none',
-        view !== 'studio' && player.queue.length > 0 && 'pb-28 sm:pb-40',
+        view !== 'studio' && player.queue.length > 0 && 'pb-40',
       )}
     >
       <div

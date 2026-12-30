@@ -30,11 +30,11 @@ export function PlayerBar({ player }: Props) {
 
   return (
     <div
-      className="fixed bottom-[calc(14px+env(safe-area-inset-bottom))] left-1/2 z-40 flex w-[min(960px,calc(100%-28px))] -translate-x-1/2 flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-[var(--line-strong)] bg-[linear-gradient(180deg,#23272d,#1b1e23)] py-2.5 pr-3 pl-3.5 text-foreground shadow-[0_24px_50px_-20px_rgba(0,0,0,0.9)] animate-in fade-in slide-in-from-bottom-2 duration-200"
+      className="fixed bottom-[calc(14px+env(safe-area-inset-bottom))] left-1/2 z-40 flex w-[min(960px,calc(100%-28px))] -translate-x-1/2 flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-[var(--line-strong)] bg-[linear-gradient(180deg,#23272d,#1b1e23)] py-2.5 pr-3 pl-3.5 text-foreground shadow-[0_24px_50px_-20px_rgba(0,0,0,0.9)] animate-in fade-in slide-in-from-bottom-2 duration-200 max-[760px]:gap-x-3 max-[760px]:pl-3"
       role="region"
       aria-label="Music player"
     >
-      <div className="flex min-w-0 flex-[1_1_200px] items-center gap-2.5">
+      <div className="flex min-w-0 flex-[1_1_200px] items-center gap-2.5 max-[760px]:order-1 max-[760px]:flex-[1_1_auto]">
         <span
           className="grid size-[38px] flex-none place-items-center rounded-lg bg-[rgba(242,107,69,0.14)] text-orange-bright shadow-[inset_0_0_0_1px_rgba(242,107,69,0.22)]"
           aria-hidden="true"
@@ -55,7 +55,7 @@ export function PlayerBar({ player }: Props) {
         </span>
       </div>
 
-      <div className="flex flex-none items-center gap-1.5">
+      <div className="flex flex-none items-center gap-1.5 max-[760px]:order-3">
         <Button
           type="button"
           variant="ghost"
@@ -100,7 +100,7 @@ export function PlayerBar({ player }: Props) {
         </Button>
       </div>
 
-      <div className="flex min-w-0 flex-[2_1_240px] items-center gap-[9px]">
+      <div className="flex min-w-0 flex-[2_1_240px] items-center gap-[9px] max-[760px]:order-4 max-[760px]:flex-[1_1_100%]">
         <span className="flex-none min-w-[34px] text-center font-mono text-[10px] text-muted-foreground">
           {formatDuration(shownPosition)}
         </span>
@@ -123,7 +123,7 @@ export function PlayerBar({ player }: Props) {
         type="button"
         variant="ghost"
         size="icon"
-        className={cn(secondaryButton, 'flex-none')}
+        className={cn(secondaryButton, 'flex-none max-[760px]:order-2')}
         onClick={player.stop}
         aria-label="Stop player and close"
         title="Close player"
