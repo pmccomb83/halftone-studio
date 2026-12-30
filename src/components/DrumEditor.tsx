@@ -621,7 +621,7 @@ export function DrumEditor({
                 if (event.key === 'Enter') event.currentTarget.blur();
               }}
               aria-label="Tempo in beats per minute"
-              className="h-[30px] w-16 rounded-md border-[var(--line-strong)] bg-[#1c1f24] px-2 font-mono text-[13px] font-medium text-ink focus-visible:border-orange focus-visible:ring-2 focus-visible:ring-[rgba(242,107,69,0.18)] max-sm:h-[38px] max-sm:w-[54px] max-sm:px-1.5 max-sm:text-base"
+              className="h-[30px] w-16 rounded-md border-[var(--line-strong)] bg-[#1c1f24] px-2 font-mono text-[13px] font-medium text-ink focus-visible:border-orange focus-visible:ring-2 focus-visible:ring-[rgba(242,107,69,0.18)] max-sm:h-[38px] max-sm:w-[68px] max-sm:px-2 max-sm:text-base [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             />
             <em className="text-[var(--muted-2)] not-italic">BPM</em>
           </div>
@@ -743,7 +743,7 @@ export function DrumEditor({
             variant="outline"
             spacing={1.5}
             aria-label="Drum kit presets"
-            className="flex flex-wrap gap-1.5 max-sm:w-full max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:pb-0.5"
+            className="flex flex-wrap gap-1.5 max-sm:w-full"
           >
             {DRUM_KITS.map((kit) => (
               <ToggleGroupItem

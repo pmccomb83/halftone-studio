@@ -4332,7 +4332,7 @@ export default function App() {
               />
             </div>
 
-            <div className="order-6 flex w-full min-w-0 basis-full items-center justify-center overflow-x-auto md:order-none md:col-start-2 md:row-start-1 md:w-auto md:basis-auto md:justify-self-center">
+            <div className="order-6 flex w-full min-w-0 basis-full items-center justify-center md:order-none md:col-start-2 md:row-start-1 md:w-auto md:basis-auto md:justify-self-center">
               <TransportBar
                 engine={engine}
                 isPlaying={isPlaying}

@@ -358,7 +358,7 @@ export function TransportBar({
         >
           <SelectValue placeholder="Key" />
         </SelectTrigger>
-        <SelectContent className="border-[var(--line-strong)] bg-secondary text-foreground">
+        <SelectContent className="max-h-[320px] border-[var(--line-strong)] bg-secondary text-foreground">
           {SONG_KEY_GROUPS.map((group) => (
             <SelectGroup key={group.label}>
               <SelectLabel className="font-mono text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
