@@ -9014,7 +9014,7 @@ button.library-new {
 
   .th-control {
     gap: 5px;
-    min-height: 40px;
+    min-height: 34px;
   }
 
   .th-control-label {
@@ -9023,9 +9023,9 @@ button.library-new {
   }
 
   .th-volume .mini-range {
-    flex: 1 1 40px;
-    min-width: 40px;
-    height: 40px;
+    flex: 1 1 34px;
+    min-width: 34px;
+    height: 34px;
   }
 
   .th-volume .mini-range::-webkit-slider-runnable-track {
@@ -9038,48 +9038,48 @@ button.library-new {
   }
 
   .th-volume .mini-range::-webkit-slider-thumb {
-    width: 24px;
-    height: 24px;
-    margin-top: -10px;
+    width: 20px;
+    height: 20px;
+    margin-top: -8px;
     border-width: 2px;
   }
 
   .th-volume .mini-range::-moz-range-thumb {
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
     border-width: 2px;
   }
 
   .th-num {
-    height: 40px;
-    padding: 1px 4px;
+    height: 34px;
+    padding: 0 3px;
     font-size: 10px;
   }
 
   .th-volume .th-num {
-    min-width: 40px;
+    min-width: 34px;
     justify-content: center;
   }
 
   .th-num input {
     width: 3ch;
-    height: 40px;
+    height: 34px;
     font-size: 16px;
   }
 
   .th-pan-num {
-    min-width: 40px;
+    min-width: 34px;
     justify-content: center;
   }
 
   .th-pan-num input {
-    min-width: 36px;
-    height: 40px;
+    min-width: 30px;
+    height: 34px;
   }
 
   .pan-dial {
-    width: 40px;
-    height: 40px;
+    width: 34px;
+    height: 34px;
   }
 
   .th-beat {
