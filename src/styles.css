@@ -181,6 +181,23 @@
     outline: 2px solid var(--orange);
     outline-offset: 2px;
   }
+
+  /* Draggable modal headers. */
+  [data-modal-drag-handle] {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  [data-dragging='true'] [data-modal-drag-handle] {
+    cursor: grabbing;
+  }
+
+  [data-dragging='true'] {
+    user-select: none;
+    -webkit-user-select: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

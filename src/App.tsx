@@ -4422,7 +4422,10 @@ export default function App() {
                 showCloseButton={false}
                 className="max-h-[calc(100svh-44px)] w-[min(880px,100%)] max-w-[calc(100%-2rem)] gap-3 overflow-y-auto rounded-[10px] border-border bg-surface p-4 text-foreground shadow-[0_40px_90px_-30px_rgba(0,0,0,0.9)] sm:max-w-[880px]"
               >
-                <DialogHeader className="flex-row items-start justify-between gap-3 pr-9 text-left">
+                <DialogHeader
+                  data-modal-drag-handle
+                  className="flex-row items-start justify-between gap-3 pr-9 text-left"
+                >
                   <div>
                     <span className="inline-flex items-center gap-2 font-mono text-[9.5px] leading-none font-medium tracking-[0.14em] text-muted-foreground uppercase">
                       <span
@@ -4720,7 +4723,7 @@ export default function App() {
                     aria-label="Mastering chain"
                     className="relative flex flex-col gap-2.5 overflow-hidden rounded-[10px] bg-surface p-3 text-foreground"
                   >
-                    <div className="flex items-start justify-between gap-3">
+                    <div data-modal-drag-handle className="flex items-start justify-between gap-3">
                       <div>
                         <span className="inline-flex items-center gap-2 font-mono text-[9.5px] leading-none font-medium tracking-[0.14em] text-muted-foreground uppercase">
                           <span
@@ -5131,7 +5134,7 @@ export default function App() {
           role="alertdialog"
           className="max-h-[calc(100svh-44px)] w-[min(600px,100%)] max-w-[calc(100%-2rem)] gap-0 overflow-y-auto rounded-[10px] border-border bg-surface p-5 text-foreground shadow-[0_40px_90px_-30px_rgba(0,0,0,0.9)] sm:max-w-[600px]"
         >
-          <DialogHeader className="flex-row items-center gap-3.5 pr-2 text-left">
+          <DialogHeader data-modal-drag-handle className="flex-row items-center gap-3.5 pr-2 text-left">
             <div
               className="flex size-[54px] shrink-0 items-center justify-center rounded-lg border border-border bg-surface-strong text-foreground"
               aria-hidden="true"

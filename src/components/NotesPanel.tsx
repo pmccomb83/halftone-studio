@@ -39,7 +39,7 @@ export function NotesPanel({ songTitle, value, maxLength, onChange, onClose }: P
           fieldRef.current?.focus();
         }}
       >
-        <DialogHeader className="flex-row items-center gap-3.5 pr-8">
+        <DialogHeader data-modal-drag-handle className="flex-row items-center gap-3.5 pr-8">
           <div
             className="grid size-[54px] flex-none place-items-center rounded-lg border border-border bg-[#23262c] text-[#ffd08a]"
             aria-hidden="true"

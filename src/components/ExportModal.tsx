@@ -87,7 +87,7 @@ export function ExportModal({
       }}
     >
       <DialogContent className={DIALOG_CONTENT}>
-        <DialogHeader className="flex-row items-center gap-3.5 pr-8">
+        <DialogHeader data-modal-drag-handle className="flex-row items-center gap-3.5 pr-8">
           <ExportBadge />
           <div className="min-w-0">
             <span className={EYEBROW}>Final render</span>

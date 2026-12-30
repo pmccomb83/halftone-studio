@@ -571,7 +571,7 @@ export function DrumEditor({
         showCloseButton={false}
         className="flex max-h-[calc(100svh-44px)] w-[min(980px,100%)] max-w-[min(980px,calc(100%-2rem))] flex-col gap-0 overflow-y-auto rounded-[10px] border-[var(--line-strong)] bg-[#1b1e23] p-[18px_20px_16px] text-ink shadow-[0_40px_90px_-30px_rgba(0,0,0,0.9)] outline-none sm:max-w-[min(980px,calc(100%-2rem))] max-sm:p-3"
       >
-        <div className="flex items-start justify-between gap-3 pr-9">
+        <div data-modal-drag-handle className="flex items-start justify-between gap-3 pr-9">
           <div className="flex min-w-0 items-center gap-3">
             <span
               className="grid size-[42px] shrink-0 place-items-center rounded-lg border border-[rgba(242,107,69,0.35)] bg-[rgba(242,107,69,0.16)] text-orange-bright"

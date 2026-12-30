@@ -2010,7 +2010,7 @@ export function Arrangement({
           aria-describedby={undefined}
           className="gap-2.5 rounded-[10px] border-[var(--line-strong)] bg-[#1b1e23] p-4 text-foreground shadow-[0_24px_50px_-18px_rgba(0,0,0,0.9)] sm:max-w-[340px]"
         >
-          <DialogHeader className="gap-0">
+          <DialogHeader data-modal-drag-handle className="gap-0">
             <DialogTitle className="text-[15px] font-semibold">Rename clip</DialogTitle>
           </DialogHeader>
           <Input

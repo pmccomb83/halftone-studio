@@ -84,7 +84,7 @@ export function VersionHistory({
       }}
     >
       <DialogContent className="max-h-[calc(100svh-44px)] w-[min(580px,100%)] gap-0 overflow-y-auto rounded-[10px] border border-[var(--line-strong)] bg-[var(--surface)] p-5 pb-[17px] text-foreground shadow-[0_40px_90px_-30px_rgba(0,0,0,0.9)] sm:max-w-[580px]">
-        <DialogHeader className="flex-row items-center gap-3.5 pr-8">
+        <DialogHeader data-modal-drag-handle className="flex-row items-center gap-3.5 pr-8">
           <div
             className="grid size-[54px] flex-none place-items-center rounded-lg border border-border bg-[#23262c] text-[#ffb193]"
             aria-hidden="true"
