@@ -9213,7 +9213,7 @@ button.library-new {
     position: relative;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 6px 4px;
+    gap: 6px 2px;
     margin-right: -8px;
     margin-left: -8px;
     overflow: visible;
@@ -9268,10 +9268,10 @@ button.library-new {
   }
 
   .header-transport .header-key select {
-    width: 78px;
-    max-width: 78px;
+    width: 50px;
+    max-width: 50px;
     height: 40px;
-    padding: 0 11px 0 5px;
+    padding: 0 11px 0 4px;
     font-size: 16px;
     appearance: none;
     -webkit-appearance: none;
@@ -9283,7 +9283,7 @@ button.library-new {
   .header-transport .transport-tools {
     flex: 0 0 auto;
     width: auto;
-    gap: 4px;
+    gap: 2px;
     padding: 0;
     border: 0;
     border-radius: 0;
@@ -9293,7 +9293,7 @@ button.library-new {
 
   .header-transport .timing-group {
     flex: 0 0 auto;
-    gap: 4px;
+    gap: 2px;
     height: 44px;
     padding: 0;
     justify-content: flex-start;
@@ -9342,10 +9342,10 @@ button.library-new {
   }
 
   .header-transport .time-sig-control select {
-    width: 44px;
+    width: 46px;
     min-width: 0;
     height: 40px;
-    padding: 0 9px 0 5px;
+    padding: 0 11px 0 4px;
     font-size: 16px;
     appearance: none;
     -webkit-appearance: none;
@@ -9369,7 +9369,7 @@ button.library-new {
   }
 
   .header-transport .metronome-caret {
-    width: 40px;
+    width: 32px;
   }
 
   .header-transport .metronome-caret svg {
@@ -9387,6 +9387,69 @@ button.library-new {
     margin: 0 auto;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+}
+
+/* Narrow phones: tighten the single-line header so every control still fits. */
+
+@media (max-width: 420px) {
+  .header-transport .transport-group.transport .transport-btn {
+    width: 38px;
+  }
+
+  .header-transport .transport-group.transport .transport-btn:nth-child(2) {
+    width: 42px;
+  }
+
+  .header-transport .tempo-input-wrap input {
+    width: 38px;
+  }
+
+  .header-transport .metronome-toggle {
+    width: 38px;
+  }
+}
+
+@media (max-width: 380px) {
+  .header-transport .transport-group.transport .transport-btn {
+    width: 36px;
+  }
+
+  .header-transport .transport-group.transport .transport-btn:nth-child(2) {
+    width: 40px;
+  }
+
+  .header-transport .transport-group.transport .transport-btn svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .header-transport .transport-group.transport .transport-btn:nth-child(2) svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .header-transport .header-key select {
+    width: 46px;
+    max-width: 46px;
+    padding: 0 11px 0 3px;
+  }
+
+  .header-transport .tempo-input-wrap input {
+    width: 36px;
+  }
+
+  .header-transport .time-sig-control select {
+    width: 44px;
+    padding: 0 10px 0 3px;
+  }
+
+  .header-transport .metronome-toggle {
+    width: 36px;
+  }
+
+  .header-transport .metronome-caret {
+    width: 30px;
   }
 }
 
