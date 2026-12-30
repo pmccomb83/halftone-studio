@@ -1,6 +1,6 @@
 import type {
+  DrumTimeSignature,
   MasterSettings,
-  PluginDefinition,
   PluginInstance,
   SongKey,
   TargetLufs,
@@ -11,7 +11,6 @@ const DB_NAME = 'halftone-studio';
 const DB_VERSION = 4;
 const SESSION_STORE = 'session';
 const AUDIO_STORE = 'audio';
-const PLUGIN_STORE = 'plugins';
 const VERSION_STORE = 'versions';
 const LEGACY_SESSION_KEY = 'current';
 const SETTINGS_KEY = 'settings';
@@ -31,6 +30,8 @@ export type StoredSong = {
   armedTrackId: string | null;
   /** Song tempo in beats per minute. Drum clips follow it. */
   tempo: number;
+  /** Time signature in the Studio header. Songs saved before this setting use 4/4. */
+  timeSignature?: DrumTimeSignature;
   /** Metronome on or off for this song. Songs saved before this setting start off. */
   metronomeOn?: boolean;
   master: MasterSettings;
@@ -60,6 +61,10 @@ export type LibrarySettings = {
   inputGainDb: number;
   /** Lower the input gain automatically when the input would clip. */
   inputAutoGain: boolean;
+  /** Show the timeline ruler in time or in beats. */
+  timelineMode?: 'time' | 'beats';
+  /** Last selected track for each song, by song ID. */
+  selectedTracks?: Record<string, string>;
 };
 
 /** Loose shape for reading saved data. Validate fields before use. */
@@ -73,6 +78,7 @@ export type LoadedStoredSession = {
   tracks?: unknown;
   armedTrackId?: unknown;
   tempo?: unknown;
+  timeSignature?: unknown;
   metronomeOn?: unknown;
   master?: unknown;
   masterInserts?: unknown;
@@ -82,6 +88,8 @@ export type LoadedStoredSession = {
   outputId?: unknown;
   inputGainDb?: unknown;
   inputAutoGain?: unknown;
+  timelineMode?: unknown;
+  selectedTracks?: unknown;
   updatedAt?: unknown;
 };
 
@@ -127,9 +135,6 @@ function openDatabase(): Promise<IDBDatabase> {
         if (!audio.indexNames.contains(SONG_AUDIO_INDEX)) {
           audio.createIndex(SONG_AUDIO_INDEX, 'songId', { unique: false });
         }
-      }
-      if (!db.objectStoreNames.contains(PLUGIN_STORE)) {
-        db.createObjectStore(PLUGIN_STORE, { keyPath: 'id' });
       }
       if (!db.objectStoreNames.contains(VERSION_STORE)) {
         const versions = db.createObjectStore(VERSION_STORE, { keyPath: 'id' });
@@ -327,41 +332,6 @@ export async function deleteAudio(id: string): Promise<void> {
   const db = await openDatabase();
   const tx = db.transaction(AUDIO_STORE, 'readwrite');
   tx.objectStore(AUDIO_STORE).delete(id);
-  await transactionDone(tx);
-}
-
-/** Read every imported plug-in from IndexedDB. */
-export async function loadPlugins(): Promise<PluginDefinition[]> {
-  try {
-    const db = await openDatabase();
-    const tx = db.transaction(PLUGIN_STORE, 'readonly');
-    const items = (await requestToPromise(
-      tx.objectStore(PLUGIN_STORE).getAll(),
-    )) as PluginDefinition[];
-    return items.filter(
-      (item) =>
-        item &&
-        typeof item.id === 'string' &&
-        typeof item.source === 'string' &&
-        Array.isArray(item.processors),
-    );
-  } catch (error) {
-    console.warn('Could not load the imported plug-ins.', error);
-    return [];
-  }
-}
-
-export async function savePlugin(plugin: PluginDefinition): Promise<void> {
-  const db = await openDatabase();
-  const tx = db.transaction(PLUGIN_STORE, 'readwrite');
-  tx.objectStore(PLUGIN_STORE).put(plugin);
-  await transactionDone(tx);
-}
-
-export async function deletePlugin(id: string): Promise<void> {
-  const db = await openDatabase();
-  const tx = db.transaction(PLUGIN_STORE, 'readwrite');
-  tx.objectStore(PLUGIN_STORE).delete(id);
   await transactionDone(tx);
 }
 

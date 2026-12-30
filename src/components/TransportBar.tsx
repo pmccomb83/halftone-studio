@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import {
   ChevronDown,
-  Headphones,
   LoaderCircle,
   Pause,
   Play,
@@ -13,7 +12,8 @@ import {
 } from 'lucide-react';
 import type { MetronomeSound, StudioEngine } from '../audio/engine';
 import { DRUM_BPM_MAX, DRUM_BPM_MIN, sanitizeTempo } from '../audio/drums';
-import { formatDuration, formatSigned } from '../lib/presets';
+import { formatSigned, shortSongKey, SONG_KEY_GROUPS } from '../lib/presets';
+import type { DrumTimeSignature, LoopRange, SongKey } from '../types';
 import { Timecode } from './Timecode';
 
 type TransportBarProps = {
@@ -23,12 +23,13 @@ type TransportBarProps = {
   transportBusy: boolean;
   disabled: boolean;
   hasAudio: boolean;
-  loopWholeSong: boolean;
+  loopRange: LoopRange | null;
   loopEnabled: boolean;
-  armedTrackName: string;
-  totalDuration: number;
+  songKey: SongKey;
+  songKeyDisabled: boolean;
   tempo: number;
   tempoDisabled: boolean;
+  timeSignature: DrumTimeSignature;
   metronomeOn: boolean;
   metronomeVolume: number;
   metronomeSound: MetronomeSound;
@@ -36,21 +37,20 @@ type TransportBarProps = {
   metronomeMenuOpen: boolean;
   countInBars: 0 | 1 | 2;
   countingIn: boolean;
-  monitorOn: boolean;
-  inputOpen: boolean;
   onPlayPause: () => void;
   onResetPlayhead: () => void;
   onStop: () => void;
-  onLoopWholeSong: () => void;
+  onLoopToggle: () => void;
   onRecordToggle: () => void;
+  onSongKeyChange: (key: SongKey) => void;
   onTempoChange: (bpm: number) => void;
+  onTimeSignatureChange: (timeSignature: DrumTimeSignature) => void;
   onMetronomeToggle: () => void;
   onMetronomeMenuChange: (open: boolean) => void;
   onMetronomeVolumeChange: (volume: number) => void;
   onMetronomeSoundChange: (sound: MetronomeSound) => void;
   onMetronomePreviewToggle: () => void;
   onCountInChange: (bars: 0 | 1 | 2) => void;
-  onMonitorToggle: () => void;
 };
 
 const METRONOME_SOUND_OPTIONS: Array<{ value: MetronomeSound; label: string }> = [
@@ -64,6 +64,8 @@ const COUNT_IN_OPTIONS: Array<{ value: 0 | 1 | 2; label: string }> = [
   { value: 1, label: '1 Bar' },
   { value: 2, label: '2 Bars' },
 ];
+
+const TIME_SIGNATURE_OPTIONS: DrumTimeSignature[] = ['2/4', '3/4', '4/4', '5/4', '6/8', '7/8'];
 
 /** A small pendulum metronome glyph for the transport button. */
 function MetronomeIcon({ size = 15 }: { size?: number }) {
@@ -87,7 +89,7 @@ function MetronomeIcon({ size = 15 }: { size?: number }) {
   );
 }
 
-/** Top console bar: transport, time, and recording tools. */
+/** Header transport controls: transport, time, tempo, time signature, and metronome. */
 export function TransportBar({
   engine,
   isPlaying,
@@ -95,12 +97,13 @@ export function TransportBar({
   transportBusy,
   disabled,
   hasAudio,
-  loopWholeSong,
+  loopRange,
   loopEnabled,
-  armedTrackName,
-  totalDuration,
+  songKey,
+  songKeyDisabled,
   tempo,
   tempoDisabled,
+  timeSignature,
   metronomeOn,
   metronomeVolume,
   metronomeSound,
@@ -108,21 +111,20 @@ export function TransportBar({
   metronomeMenuOpen,
   countInBars,
   countingIn,
-  monitorOn,
-  inputOpen,
   onPlayPause,
   onResetPlayhead,
   onStop,
-  onLoopWholeSong,
+  onLoopToggle,
   onRecordToggle,
+  onSongKeyChange,
   onTempoChange,
+  onTimeSignatureChange,
   onMetronomeToggle,
   onMetronomeMenuChange,
   onMetronomeVolumeChange,
   onMetronomeSoundChange,
   onMetronomePreviewToggle,
   onCountInChange,
-  onMonitorToggle,
 }: TransportBarProps) {
   const [tempoText, setTempoText] = useState(String(tempo));
   const metronomeControlRef = useRef<HTMLDivElement>(null);
@@ -194,38 +196,25 @@ export function TransportBar({
     if (next !== tempo) onTempoChange(next);
   };
 
-  const stateLabel = countingIn
-    ? 'Count-in'
-    : isRecording
-      ? 'Recording'
-      : isPlaying
-        ? 'Playing'
-        : transportBusy
-          ? 'Working…'
-          : 'Stopped';
-  const transportHint = isRecording
-    ? `Recording on ${armedTrackName || 'new track'}`
-    : isPlaying
-      ? `Arrangement · ${formatDuration(totalDuration)}`
-      : armedTrackName
-        ? `Armed · ${armedTrackName}`
-        : 'No track armed';
-  const recordDisabled = transportBusy || disabled;
+  const showStop = isPlaying || isRecording;
+  const recordDisabled = (transportBusy && !countingIn) || disabled;
+  const loopActive = loopEnabled && Boolean(loopRange);
+  const loopDisabled = !loopRange || isRecording || transportBusy || disabled;
 
   return (
     <div
-      className={`transport-bar console-transport${isRecording ? ' is-recording' : ''}`}
+      className={`transport-bar console-transport header-transport${isRecording ? ' is-recording' : ''}`}
       role="group"
       aria-label="Transport and recording controls"
     >
-      <div className="transport">
+      <div className="transport-group transport" role="group" aria-label="Transport">
         <button
           type="button"
           className="transport-btn"
           onClick={onResetPlayhead}
           disabled={isRecording || transportBusy || disabled || (!isPlaying && engine.getPosition() <= 0.001)}
-          aria-label="Reset playhead to the beginning"
-          title="Go to start (Home)"
+          aria-label="Rewind to the beginning"
+          title="Rewind to start (Home)"
         >
           <SkipBack size={15} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
         </button>
@@ -243,56 +232,41 @@ export function TransportBar({
             <Play size={17} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
           )}
         </button>
+        {showStop ? (
+          <button
+            type="button"
+            className="transport-btn"
+            onClick={onStop}
+            disabled={
+              (!isPlaying && !isRecording && engine.getPosition() <= 0.001) ||
+              transportBusy ||
+              disabled
+            }
+            aria-label="Stop and return to start"
+            title="Stop and return to start"
+          >
+            <Square size={13} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
+          </button>
+        ) : null}
         <button
           type="button"
-          className="transport-btn"
-          onClick={onStop}
-          disabled={
-            countingIn
-              ? disabled
-              : (!isPlaying && !isRecording && engine.getPosition() <= 0.001) ||
-                transportBusy ||
-                disabled
-          }
-          aria-label={countingIn ? 'Cancel count-in' : 'Stop and return to start'}
-          title={countingIn ? 'Cancel count-in' : 'Stop and return to start'}
-        >
-          <Square size={13} fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={`transport-btn${loopWholeSong && loopEnabled ? ' is-active' : ''}`}
-          onClick={onLoopWholeSong}
-          disabled={isRecording || transportBusy || disabled || totalDuration <= 0.05}
-          aria-pressed={loopWholeSong && loopEnabled}
-          aria-label={loopWholeSong && loopEnabled ? 'Turn off whole song loop' : 'Loop the whole song'}
-          title={
-            loopWholeSong && loopEnabled
-              ? 'Whole song loop is on. Click to turn it off.'
-              : 'Loop the whole song from start to end'
-          }
-        >
-          <Repeat size={15} strokeWidth={1.9} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={`record-btn${isRecording ? ' is-recording' : ''}`}
+          className={`transport-btn record-btn${isRecording ? ' is-recording' : ''}`}
           onClick={onRecordToggle}
           disabled={recordDisabled}
           aria-pressed={isRecording}
           aria-label={
             countingIn
-              ? 'Counting in before recording'
+              ? 'Cancel count-in'
               : isRecording
                 ? 'Stop recording and save clip'
-                : `Start recording${armedTrackName ? ` on ${armedTrackName}` : ''} at the playhead`
+                : 'Start recording on the selected track at the playhead'
           }
           title={
             countingIn
-              ? 'Count-in is playing. Press Stop to cancel.'
+              ? 'Count-in is playing. Click to cancel.'
               : isRecording
                 ? 'Stop recording and save the clip'
-                : `Record at the playhead${armedTrackName ? ` into ${armedTrackName}` : ''}`
+                : 'Record at the playhead on the selected track'
           }
         >
           <span className="record-glyph" aria-hidden="true">
@@ -304,49 +278,93 @@ export function TransportBar({
               <span className="record-dot" />
             )}
           </span>
-          <span>
-            {countingIn
-              ? 'Count-in…'
-              : transportBusy
-                ? isRecording
-                  ? 'Saving…'
-                  : 'Starting…'
-                : isRecording
-                  ? 'Stop take'
-                  : 'Record'}
-          </span>
+        </button>
+        <button
+          type="button"
+          className={`transport-btn${loopActive ? ' is-active' : ''}`}
+          onClick={onLoopToggle}
+          disabled={loopDisabled}
+          aria-pressed={loopActive}
+          aria-label={loopActive ? 'Turn off the loop range' : 'Loop the selected range'}
+          title={
+            !loopRange
+              ? 'Drag on the ruler to set a loop range first'
+              : loopActive
+                ? 'Loop is on for the selected range. Click to turn it off.'
+                : 'Loop the selected range'
+          }
+        >
+          <Repeat size={15} strokeWidth={1.9} aria-hidden="true" />
         </button>
       </div>
 
-      <div className="transport-readout">
+      <div className="header-time">
         <Timecode engine={engine} />
-        <span className={`transport-state${isRecording ? ' is-recording' : ''}`}>
-          <span className="pulse-dot" aria-hidden="true" />
-          {stateLabel} · {transportHint}
-        </span>
       </div>
 
-      <div className="transport-tools">
-        <label className="tempo-control" title="Song tempo. Drum clips follow it.">
-          <span className="mini-label">Tempo</span>
-          <span className="tempo-input-wrap">
-            <input
-              type="number"
-              min={DRUM_BPM_MIN}
-              max={DRUM_BPM_MAX}
-              step={1}
-              value={tempoText}
+      <label
+        className="header-key"
+        title="Song key. Changing between keys transposes audio clips."
+      >
+        <select
+          value={songKey}
+          onChange={(event) => onSongKeyChange(event.target.value as SongKey)}
+          disabled={songKeyDisabled}
+          aria-label="Song key"
+          title="Song key. Changing between keys transposes audio clips."
+        >
+          <option value="">Key</option>
+          {SONG_KEY_GROUPS.map((group) => (
+            <optgroup key={group.label} label={group.label}>
+              {group.keys.map((key) => (
+                <option key={key} value={key}>
+                  {shortSongKey(key)}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+
+      <div className="transport-group transport-tools" role="group" aria-label="Timing and metronome">
+        <span className="timing-group">
+          <label className="tempo-control" title="Song tempo in beats per minute. Drum clips follow it.">
+            <span className="tempo-input-wrap">
+              <input
+                type="number"
+                min={DRUM_BPM_MIN}
+                max={DRUM_BPM_MAX}
+                step={1}
+                value={tempoText}
+                disabled={tempoDisabled}
+                onChange={(event) => changeTempoText(event.target.value)}
+                onBlur={commitTempo}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur();
+                }}
+                aria-label="Song tempo in beats per minute"
+              />
+              <em>BPM</em>
+            </span>
+          </label>
+          <label
+            className="time-sig-control"
+            title="Time signature. Drum patterns use it for their bars."
+          >
+            <select
+              value={timeSignature}
+              onChange={(event) => onTimeSignatureChange(event.target.value as DrumTimeSignature)}
               disabled={tempoDisabled}
-              onChange={(event) => changeTempoText(event.target.value)}
-              onBlur={commitTempo}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.currentTarget.blur();
-              }}
-              aria-label="Song tempo in beats per minute"
-            />
-            <em>BPM</em>
-          </span>
-        </label>
+              aria-label="Time signature"
+            >
+              {TIME_SIGNATURE_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </label>
+        </span>
         <div
           className={`metronome-control${metronomeOn ? ' is-on' : ''}${metronomeMenuOpen ? ' is-open' : ''}`}
           ref={metronomeControlRef}
@@ -513,16 +531,6 @@ export function TransportBar({
             </div>
           ) : null}
         </div>
-        <button
-          type="button"
-          className={`monitor-toggle${monitorOn ? ' is-on' : ''}`}
-          onClick={onMonitorToggle}
-          aria-pressed={monitorOn}
-          aria-label={`Monitor ${monitorOn ? 'on' : 'off'}`}
-          title={inputOpen ? 'Hear your input through the selected output' : 'Enable input first'}
-        >
-          <Headphones size={15} strokeWidth={1.9} aria-hidden="true" />
-        </button>
       </div>
     </div>
   );
