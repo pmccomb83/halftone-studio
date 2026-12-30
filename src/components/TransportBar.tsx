@@ -89,7 +89,7 @@ const DARK_SELECT =
 const DARK_SLIDER =
   '**:data-[slot=slider-track]:h-1 **:data-[slot=slider-track]:bg-[#2a2f37] **:data-[slot=slider-range]:bg-orange-bright **:data-[slot=slider-thumb]:size-3.5 **:data-[slot=slider-thumb]:border-orange-bright **:data-[slot=slider-thumb]:bg-orange-bright **:data-[slot=slider-thumb]:ring-orange-bright/40';
 const NUMBER_INPUT =
-  'h-6 w-10 rounded-none border-0 bg-transparent p-0 text-right font-mono text-xs font-semibold text-foreground shadow-none focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none max-[760px]:h-9 max-[760px]:text-base max-[560px]:w-7 max-[560px]:text-[14px]';
+  'h-full w-10 rounded-none border-0 bg-transparent p-0 text-right font-mono text-xs font-semibold text-foreground shadow-none focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none max-[760px]:text-base max-[560px]:w-7 max-[560px]:text-[14px]';
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[0.01em] text-foreground';
 const SECTION_NOTE = 'text-[10.5px] leading-[1.4] text-[var(--muted-2)]';
 
@@ -405,7 +405,7 @@ export function TransportBar({
       >
         <span className="inline-flex h-[34px] items-center gap-1 max-[760px]:h-10 max-[760px]:gap-1.5 max-[560px]:gap-1">
           <label
-            className="inline-flex h-[26px] items-center gap-[3px] rounded-[5px] bg-[#14161a] px-1.5 max-[760px]:h-10 max-[760px]:px-2 max-[560px]:gap-0 max-[560px]:px-1"
+            className="inline-flex h-9 items-center gap-[3px] rounded-[5px] bg-[#14161a] px-1.5 max-[760px]:h-10 max-[760px]:px-2 max-[560px]:gap-0 max-[560px]:px-1"
             title="Song tempo in beats per minute. Drum clips follow it."
           >
             <Input
