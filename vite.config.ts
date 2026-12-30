@@ -1,6 +1,8 @@
+import { fileURLToPath, URL } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const previewHost = process.env.PREVIEW_HOST;
@@ -16,12 +18,18 @@ export default defineConfig(({ mode }) => {
   const desktop = mode === 'desktop';
 
   return {
+    resolve: {
+      alias: {
+        '@': fileURLToPath(new URL('./src', import.meta.url)),
+      },
+    },
     define: {
       __APP_VERSION__: JSON.stringify(packageVersion),
       __REPO_URL__: JSON.stringify(repoUrl),
     },
     plugins: [
       react(),
+      tailwindcss(),
       ...(desktop
         ? []
         : [

@@ -14,6 +14,154 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.9.0',
+    date: '2026-12-30',
+    title: 'Music player and playlists',
+    summary:
+      'The Library now has a music player. Play any song on its own, or make a playlist and play your songs in a row.',
+    groups: [
+      {
+        title: 'Music player',
+        items: [
+          'Play a single song from its card in the song library.',
+          'Create playlists, name them, and pick the songs in each one.',
+          'Play a playlist from start to finish, with previous, next, and seek controls.',
+          'Keep playlists on this device and delete them when you no longer need them.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '1.8.0',
+    date: '2026-12-30',
+    title: 'Compact Studio page and mobile layout',
+    summary:
+      'The Studio page is more compact and easier to use on a phone, with a smaller header, groupable track controls, and a mobile drum editor.',
+    groups: [
+      {
+        title: 'Studio layout',
+        items: [
+          'Group the metronome, timing, key, and time signature in the header, and move the rewind, play, stop, loop, and record buttons to the header.',
+          'Show the stop button only when the song is playing or recording.',
+          'Move the Add track button to the Tracks column header and make it a drop-down menu with Blank, Import, and Drum track.',
+          'Group the mute and solo buttons to the left of the track menu and add a pan dial with manual volume and pan entry.',
+          'Move clip actions into a right-click menu on desktop and a long-press menu on mobile.',
+          'Remove the Insert Effect section, plugin import, the Track Levels heading, and the song track and clip counts.',
+          'Make all modals draggable by their header.',
+        ],
+      },
+      {
+        title: 'Mobile',
+        items: [
+          'Show a mobile drum editor with 8-step rows, voice names beside each row, and larger step cells.',
+          'Make the mobile track controls, inputs, and sliders smaller to fit phone screens.',
+          'Add safe-area padding for notch and home-bar phones.',
+          'Block page zoom, tap highlights, long-press menus, and text selection in the Studio.',
+          'Add a mobile track layout and keep the Studio transport on one line.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '1.7.0',
+    date: '2026-12-29',
+    title: 'Sticky header and menu placement',
+    summary:
+      'The header now stays at the top when a page scrolls, and the drop-down menu button is to the left of the logo on every page.',
+    groups: [
+      {
+        title: 'Improvements',
+        items: [
+          'Keep the header at the top of the page when you scroll.',
+          'Place the drop-down menu button to the left of the logo on every page.',
+          'Open drop-down menus to the right of the menu button so they stay on screen.',
+        ],
+      },
+      {
+        title: 'Fixes',
+        items: ['Keep the Studio logo on the left in the mobile header.'],
+      },
+    ],
+  },
+  {
+    version: '1.6.0',
+    date: '2026-12-29',
+    title: 'Header buttons on every page',
+    summary:
+      'The Install app and Download desktop app buttons now show on every non-Studio page, and the Library page menu stays in line with its heading.',
+    groups: [
+      {
+        title: 'Features',
+        items: ['Show the Install app and Download desktop app buttons on the Library, Download, Changelog, and About pages.'],
+      },
+      {
+        title: 'Fixes',
+        items: [
+          'Keep the page menu on the Library heading line and align its drop-down menu to stay on screen.',
+          'Align the Library page menu to the right edge of the header.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '1.5.0',
+    date: '2026-12-29',
+    title: 'Input gain in Audio setup',
+    summary:
+      'The input gain slider and the Auto gain toggle now live in the Audio setup dialog.',
+    groups: [
+      {
+        title: 'Improvements',
+        items: [
+          'Move the input gain slider and the Auto gain toggle from the transport bar into the input card of the Audio setup dialog.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '1.4.2',
+    date: '2026-12-29',
+    title: 'Page menu cleanup',
+    summary: 'The Changelog link is removed from the page menu. Open the changelog from the About page.',
+    groups: [
+      {
+        title: 'Improvements',
+        items: ['Remove the Changelog link from the page menu. Open the changelog from the About page.'],
+      },
+    ],
+  },
+  {
+    version: '1.4.1',
+    date: '2026-12-28',
+    title: 'Mobile Library header',
+    summary: 'The Download desktop app link no longer shows on the Library page on mobile.',
+    groups: [
+      {
+        title: 'Fixes',
+        items: ['Hide the Download desktop app link on the Library page on mobile.'],
+      },
+    ],
+  },
+  {
+    version: '1.4.0',
+    date: '2026-12-28',
+    title: 'Desktop app updates',
+    summary:
+      'The native desktop app checks for updates on load and can install a new version from the About page.',
+    groups: [
+      {
+        title: 'Features',
+        items: [
+          'Check for a newer desktop app version when the app loads.',
+          'Show a new version number and an Update button on the About page when an update is available.',
+          'Add a Check for updates button on the About page.',
+          'Show download progress while the update downloads.',
+          'Make the downloaded Linux AppImage runnable before it opens.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.3.0',
     date: '2026-12-28',
     title: 'Page menu and About page',

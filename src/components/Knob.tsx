@@ -107,9 +107,9 @@ export function Knob({
   };
 
   return (
-    <div className="knob">
+    <div className="flex w-full min-w-0 flex-col items-center gap-px">
       <div
-        className="knob-dial"
+        className="relative size-20 cursor-ns-resize touch-none rounded-full outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-bright"
         role="slider"
         tabIndex={0}
         aria-label={ariaLabel ?? label}
@@ -125,9 +125,13 @@ export function Knob({
         onDoubleClick={handleDoubleClick}
         title={`${label} — drag up or down, use arrow keys, double-click to reset`}
       >
-        <svg className="knob-gauge" viewBox={`0 0 ${SIZE} ${SIZE}`} aria-hidden="true">
+        <svg
+          className="pointer-events-none absolute inset-0 size-20 overflow-visible"
+          viewBox={`0 0 ${SIZE} ${SIZE}`}
+          aria-hidden="true"
+        >
           <circle
-            className="knob-gauge-track"
+            className="fill-none stroke-[rgba(247,239,228,0.11)] [stroke-width:3.5]"
             cx={CENTER}
             cy={CENTER}
             r={RADIUS}
@@ -135,7 +139,7 @@ export function Knob({
             transform={`rotate(135 ${CENTER} ${CENTER})`}
           />
           <circle
-            className="knob-gauge-value"
+            className="fill-none stroke-orange-bright [stroke-width:3.5] [filter:drop-shadow(0_0_5px_rgba(242,92,51,0.35))]"
             cx={CENTER}
             cy={CENTER}
             r={RADIUS}
@@ -144,17 +148,24 @@ export function Knob({
             transform={`rotate(135 ${CENTER} ${CENTER})`}
           />
         </svg>
-        <div className="knob-cap" aria-hidden="true" />
         <div
-          className="knob-pointer"
+          className="pointer-events-none absolute top-1/2 left-1/2 size-[50px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/10 bg-[radial-gradient(circle_at_36%_28%,#3b3832_0%,#26241f_42%,#171613_100%)] shadow-[0_8px_14px_-8px_rgba(0,0,0,0.75),0_1px_0_rgba(255,255,255,0.16)_inset,0_-4px_8px_rgba(0,0,0,0.35)_inset]"
           aria-hidden="true"
-          style={{ transform: `rotate(${angle}deg) translateY(-26px)` }}
+        />
+        <div
+          className="pointer-events-none absolute top-1/2 left-1/2 -ml-[1.5px] h-[17px] w-[3px] rounded-full bg-[linear-gradient(180deg,#fff8ee,#ffc4ad)] shadow-[0_0_6px_rgba(255,150,110,0.35)]"
+          aria-hidden="true"
+          style={{ transform: `rotate(${angle}deg) translateY(-26px)`, transformOrigin: '1.5px 0' }}
         />
       </div>
-      <div className="knob-label">{label}</div>
-      <div className="knob-readout">
+      <div className="font-mono text-[8.5px] leading-[1.3] font-medium tracking-[0.13em] text-[rgba(247,239,228,0.82)] uppercase">
+        {label}
+      </div>
+      <div className="flex max-w-full flex-wrap items-baseline justify-center gap-x-[5px] font-mono text-[10px] leading-[1.3] font-medium whitespace-nowrap text-[#f7efe4] tabular-nums">
         <span>{formatValue(value)}</span>
-        {hint ? <span className="knob-hint">{hint}</span> : null}
+        {hint ? (
+          <span className="text-[8px] font-normal text-[rgba(247,239,228,0.38)]">{hint}</span>
+        ) : null}
       </div>
     </div>
   );
