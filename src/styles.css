@@ -9213,7 +9213,7 @@ button.library-new {
     position: relative;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 6px 2px;
+    gap: 6px 8px;
     margin-right: -8px;
     margin-left: -8px;
     overflow: visible;
@@ -9283,7 +9283,7 @@ button.library-new {
   .header-transport .transport-tools {
     flex: 0 0 auto;
     width: auto;
-    gap: 2px;
+    gap: 4px;
     padding: 0;
     border: 0;
     border-radius: 0;
@@ -9394,39 +9394,21 @@ button.library-new {
 
 @media (max-width: 420px) {
   .header-transport .transport-group.transport .transport-btn {
-    width: 38px;
+    width: 34px;
   }
 
   .header-transport .transport-group.transport .transport-btn:nth-child(2) {
-    width: 42px;
-  }
-
-  .header-transport .tempo-input-wrap input {
     width: 38px;
-  }
-
-  .header-transport .metronome-toggle {
-    width: 38px;
-  }
-}
-
-@media (max-width: 380px) {
-  .header-transport .transport-group.transport .transport-btn {
-    width: 36px;
-  }
-
-  .header-transport .transport-group.transport .transport-btn:nth-child(2) {
-    width: 40px;
   }
 
   .header-transport .transport-group.transport .transport-btn svg {
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
   }
 
   .header-transport .transport-group.transport .transport-btn:nth-child(2) svg {
-    width: 19px;
-    height: 19px;
+    width: 18px;
+    height: 18px;
   }
 
   .header-transport .header-key select {
@@ -9436,7 +9418,7 @@ button.library-new {
   }
 
   .header-transport .tempo-input-wrap input {
-    width: 36px;
+    width: 34px;
   }
 
   .header-transport .time-sig-control select {
@@ -9445,11 +9427,16 @@ button.library-new {
   }
 
   .header-transport .metronome-toggle {
-    width: 36px;
+    width: 34px;
+  }
+
+  .header-transport .metronome-toggle svg {
+    width: 17px;
+    height: 17px;
   }
 
   .header-transport .metronome-caret {
-    width: 30px;
+    width: 28px;
   }
 }
 
