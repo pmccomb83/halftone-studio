@@ -1589,7 +1589,7 @@ export function Arrangement({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-6 w-full justify-start gap-[5px] rounded-[5px] border-[rgba(242,107,69,0.38)] bg-orange/[0.14] px-[7px] text-[10.5px] font-semibold tracking-[0.01em] text-[#ffd0bf] shadow-none hover:border-[rgba(242,107,69,0.65)] hover:bg-orange/[0.24] hover:text-[#ffe4d9] disabled:opacity-50 max-[760px]:h-7"
+                    className="h-6 justify-start gap-[5px] rounded-[5px] border-[rgba(242,107,69,0.38)] bg-orange/[0.14] px-[7px] text-[10.5px] font-semibold tracking-[0.01em] text-[#ffd0bf] shadow-none hover:border-[rgba(242,107,69,0.65)] hover:bg-orange/[0.24] hover:text-[#ffe4d9] disabled:opacity-50 max-[760px]:h-7"
                     disabled={disabled || isRecording || importing}
                     title="Add a track"
                   >
