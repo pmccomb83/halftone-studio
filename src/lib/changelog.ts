@@ -14,6 +14,24 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.9.0',
+    date: '2026-12-30',
+    title: 'Music player and playlists',
+    summary:
+      'The Library now has a music player. Play any song on its own, or make a playlist and play your songs in a row.',
+    groups: [
+      {
+        title: 'Music player',
+        items: [
+          'Play a single song from its card in the song library.',
+          'Create playlists, name them, and pick the songs in each one.',
+          'Play a playlist from start to finish, with previous, next, and seek controls.',
+          'Keep playlists on this device and delete them when you no longer need them.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.8.0',
     date: '2026-12-30',
     title: 'Compact Studio page and mobile layout',
