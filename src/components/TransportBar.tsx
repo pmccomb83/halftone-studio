@@ -356,7 +356,7 @@ export function TransportBar({
           title="Song key. Changing between keys transposes audio clips."
           className={cn(
             DARK_SELECT,
-            'h-[34px] min-w-[72px] max-w-[96px] max-[760px]:h-10! max-[760px]:min-w-[68px] max-[760px]:text-[15px]',
+            'h-[34px] min-w-[calc(3ch+26px)] max-[760px]:h-10! max-[760px]:min-w-[calc(3ch+30px)] max-[760px]:px-2 max-[760px]:text-[15px]',
           )}
         >
           <SelectValue placeholder="Key" />
