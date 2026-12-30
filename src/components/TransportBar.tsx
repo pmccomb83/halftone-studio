@@ -289,7 +289,7 @@ export function TransportBar({
           variant="ghost"
           size="icon"
           className={cn(
-            'size-6 flex-none justify-center gap-0 rounded-[5px] border border-white/20 bg-[linear-gradient(180deg,#ff7447,#ef5229)] p-0 text-[#200e07] shadow-[0_10px_24px_-10px_rgba(242,92,51,0.8),0_1px_0_rgba(255,255,255,0.35)_inset] hover:border-white/20 hover:bg-[linear-gradient(180deg,#ff814f,#f25a31)] hover:text-[#200e07] active:scale-[0.985] disabled:opacity-60 max-[760px]:size-9',
+            'size-6 flex-none justify-center gap-0 rounded-[5px] border border-white/20 bg-[linear-gradient(180deg,#ff7447,#ef5229)] p-0 text-[#200e07] shadow-[0_10px_24px_-10px_rgba(242,92,51,0.8),0_1px_0_rgba(255,255,255,0.35)_inset] hover:border-white/20 hover:bg-[linear-gradient(180deg,#ff814f,#f25a31)] hover:text-[#200e07] active:scale-[0.985] disabled:opacity-60 max-[760px]:size-7',
             isRecording &&
               'border-[#f8efe3] bg-[#f8efe3] text-[var(--ink)] shadow-[0_0_0_4px_rgba(242,92,51,0.24),0_12px_24px_-12px_rgba(0,0,0,0.6)] hover:border-[#f8efe3] hover:bg-[#f8efe3] hover:text-[var(--ink)]',
           )}
