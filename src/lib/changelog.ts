@@ -14,6 +14,37 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.8.0',
+    date: '2026-12-30',
+    title: 'Compact Studio page and mobile layout',
+    summary:
+      'The Studio page is more compact and easier to use on a phone, with a smaller header, groupable track controls, and a mobile drum editor.',
+    groups: [
+      {
+        title: 'Studio layout',
+        items: [
+          'Group the metronome, timing, key, and time signature in the header, and move the rewind, play, stop, loop, and record buttons to the header.',
+          'Show the stop button only when the song is playing or recording.',
+          'Move the Add track button to the Tracks column header and make it a drop-down menu with Blank, Import, and Drum track.',
+          'Group the mute and solo buttons to the left of the track menu and add a pan dial with manual volume and pan entry.',
+          'Move clip actions into a right-click menu on desktop and a long-press menu on mobile.',
+          'Remove the Insert Effect section, plugin import, the Track Levels heading, and the song track and clip counts.',
+          'Make all modals draggable by their header.',
+        ],
+      },
+      {
+        title: 'Mobile',
+        items: [
+          'Show a mobile drum editor with 8-step rows, voice names beside each row, and larger step cells.',
+          'Make the mobile track controls, inputs, and sliders smaller to fit phone screens.',
+          'Add safe-area padding for notch and home-bar phones.',
+          'Block page zoom, tap highlights, long-press menus, and text selection in the Studio.',
+          'Add a mobile track layout and keep the Studio transport on one line.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.7.0',
     date: '2026-12-29',
     title: 'Sticky header and menu placement',
