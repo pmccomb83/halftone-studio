@@ -84,9 +84,6 @@ function cellKey(voice: DrumVoiceId, step: number): string {
   return `${voice}:${step}`;
 }
 
-/** Phone layout: use rows of 8 steps so a full bar fits without sideways scrolling. */
-const MOBILE_STEP_GROUP = 8;
-
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
 
@@ -168,10 +165,6 @@ export function DrumEditor({
   const availableVoices = kitVoices(pattern.kit);
   const visibleVoices = pattern.voiceIds.filter((id) => availableVoices.includes(id));
   const addableVoices = availableVoices.filter((id) => !pattern.voiceIds.includes(id));
-  const mobileGroups = Array.from({ length: Math.ceil(steps / MOBILE_STEP_GROUP) }, (_, index) => {
-    const start = index * MOBILE_STEP_GROUP;
-    return { start, length: Math.min(MOBILE_STEP_GROUP, steps - start) };
-  });
 
   const hitSamples = useMemo(() => {
     const samples = {} as Record<DrumVoiceId, Float32Array>;
@@ -445,7 +438,12 @@ export function DrumEditor({
   };
 
   const renderVoiceCell = (voiceId: DrumVoiceId, label: string) => (
-    <div className={cn('flex min-w-0 items-center gap-[3px]', isMobileLayout && 'relative h-11 gap-0')}>
+    <div
+      className={cn(
+        'sticky left-0 z-10 flex min-w-0 items-center gap-[3px] bg-[#1b1e23] shadow-[4px_0_0_0_#1b1e23]',
+        isMobileLayout && 'h-11 gap-0',
+      )}
+    >
       <Button
         type="button"
         variant="ghost"
@@ -851,118 +849,54 @@ export function DrumEditor({
 
         <div
           className={cn(
-            'mt-3 overflow-x-auto pb-1',
-            isMobileLayout ? 'mt-2.5 overflow-visible pb-0' : '',
+            'mt-3 shrink-0 overflow-x-auto pb-1 [scrollbar-width:thin]',
+            isMobileLayout && 'mt-2.5',
           )}
         >
-          {isMobileLayout ? (
+          <div
+            className="flex min-w-[720px] flex-col gap-1.5"
+            role="group"
+            aria-label={`Drum pattern ${pattern.active}, ${timeSig}, ${steps} steps`}
+            style={{ minWidth: `${118 + steps * 38}px` }}
+          >
             <div
-              className="mx-auto flex w-full max-w-[500px] min-w-0 flex-col gap-2.5"
-              role="group"
-              aria-label={`Drum pattern ${pattern.active}, ${timeSig}, ${steps} steps`}
+              className="grid items-center gap-1"
+              aria-hidden="true"
+              style={{ gridTemplateColumns: `118px repeat(${steps}, minmax(0, 1fr))` }}
             >
-              {mobileGroups.map(({ start, length }) => (
-                <div className="flex min-w-0 flex-col gap-[3px]" key={start}>
-                  <div
-                    className="grid min-w-0 grid-cols-[80px_repeat(8,minmax(0,1fr))] items-center gap-0.5"
-                    aria-hidden="true"
-                  >
-                    <span className="overflow-hidden font-mono text-[8px] tracking-[0.1em] text-ellipsis whitespace-nowrap text-[var(--muted-2)] uppercase">
-                      Steps {start + 1}–{start + length}
-                    </span>
-                    <div className="contents">
-                      {Array.from({ length: MOBILE_STEP_GROUP }, (_, offset) => {
-                        if (offset >= length) {
-                          return <span key={`empty-${offset}`} className="h-11 invisible" />;
-                        }
-                        const step = start + offset;
-                        const inBar = step % barSteps;
-                        const isBeat = inBar % beatSteps === 0;
-                        const beatNumber = Math.floor(inBar / beatSteps) + 1;
-                        return (
-                          <span key={step} className={stepNumClass(step)}>
-                            {isBeat ? beatNumber : ''}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  {visibleVoices.map((voiceId) => {
-                    const label = voiceLabel(voiceId);
-                    return (
-                      <div
-                        className="grid min-w-0 grid-cols-[80px_repeat(8,minmax(0,1fr))] items-center gap-0.5"
-                        key={voiceId}
-                        style={{ '--voice-color': VOICE_COLORS[voiceId] } as CSSProperties}
-                      >
-                        {renderVoiceCell(voiceId, label)}
-                        <div className="contents">
-                          {Array.from({ length: MOBILE_STEP_GROUP }, (_, offset) => {
-                            const step = start + offset;
-                            if (step >= steps) {
-                              return (
-                                <span
-                                  key={`empty-${offset}`}
-                                  className="h-11 invisible"
-                                  aria-hidden="true"
-                                />
-                              );
-                            }
-                            return renderStepCell(voiceId, label, step);
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div
-              className="flex min-w-[720px] flex-col gap-1.5"
-              role="group"
-              aria-label={`Drum pattern ${pattern.active}, ${timeSig}, ${steps} steps`}
-              style={{ minWidth: `${118 + steps * 38}px` }}
-            >
-              <div
-                className="grid items-center gap-1"
-                aria-hidden="true"
-                style={{ gridTemplateColumns: `118px repeat(${steps}, minmax(0, 1fr))` }}
-              >
-                <span className="pl-0.5 font-mono text-[8px] tracking-[0.1em] text-[var(--muted-2)] uppercase">
-                  Voice
-                </span>
-                {Array.from({ length: steps }, (_, step) => {
-                  const inBar = step % barSteps;
-                  const isBeat = inBar % beatSteps === 0;
-                  const beatNumber = Math.floor(inBar / beatSteps) + 1;
-                  return (
-                    <span key={step} className={stepNumClass(step)}>
-                      {isBeat ? beatNumber : ''}
-                    </span>
-                  );
-                })}
-              </div>
-              {visibleVoices.map((voiceId) => {
-                const label = voiceLabel(voiceId);
+              <span className="sticky left-0 z-10 bg-[#1b1e23] pl-0.5 font-mono text-[8px] tracking-[0.1em] text-[var(--muted-2)] uppercase shadow-[4px_0_0_0_#1b1e23]">
+                Voice
+              </span>
+              {Array.from({ length: steps }, (_, step) => {
+                const inBar = step % barSteps;
+                const isBeat = inBar % beatSteps === 0;
+                const beatNumber = Math.floor(inBar / beatSteps) + 1;
                 return (
-                  <div
-                    className="grid items-center gap-1"
-                    key={voiceId}
-                    style={{
-                      gridTemplateColumns: `118px repeat(${steps}, minmax(0, 1fr))`,
-                      '--voice-color': VOICE_COLORS[voiceId],
-                    } as CSSProperties}
-                  >
-                    {renderVoiceCell(voiceId, label)}
-                    {Array.from({ length: steps }, (_, step) =>
-                      renderStepCell(voiceId, label, step),
-                    )}
-                  </div>
+                  <span key={step} className={stepNumClass(step)}>
+                    {isBeat ? beatNumber : ''}
+                  </span>
                 );
               })}
             </div>
-          )}
+            {visibleVoices.map((voiceId) => {
+              const label = voiceLabel(voiceId);
+              return (
+                <div
+                  className="grid items-center gap-1"
+                  key={voiceId}
+                  style={{
+                    gridTemplateColumns: `118px repeat(${steps}, minmax(0, 1fr))`,
+                    '--voice-color': VOICE_COLORS[voiceId],
+                  } as CSSProperties}
+                >
+                  {renderVoiceCell(voiceId, label)}
+                  {Array.from({ length: steps }, (_, step) =>
+                    renderStepCell(voiceId, label, step),
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         {addableVoices.length > 0 ? (
