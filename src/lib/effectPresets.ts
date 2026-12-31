@@ -13,87 +13,11 @@ export type ChainPreset = {
   id: string;
   name: string;
   description: string;
-  builtin?: boolean;
   effects: ChainPresetEffect[];
 };
 
 const USER_PRESETS_KEY = 'halftone:effect-chain-presets:v1';
 const CLIPBOARD_KEY = 'halftone:effect-chain-clipboard:v1';
-
-/** Ready-made chains for common jobs. */
-export const BUILTIN_CHAIN_PRESETS: ChainPreset[] = [
-  {
-    id: 'vocal-clean',
-    name: 'Vocal clean-up',
-    description: 'Gentle EQ and compression for a clear voice.',
-    builtin: true,
-    effects: [
-      { pluginId: 'builtin.eq', processor: 'eq', params: { low: -2, mid: 2, high: 2 } },
-      { pluginId: 'builtin.compressor', processor: 'compressor', params: { threshold: -20, ratio: 3, makeup: 2 } },
-    ],
-  },
-  {
-    id: 'guitar-amp',
-    name: 'Guitar amp',
-    description: 'Driven amp with a short echo and room.',
-    builtin: true,
-    effects: [
-      { pluginId: 'builtin.eq', processor: 'eq', params: { low: 1, mid: -2, high: 1 } },
-      { pluginId: 'builtin.amp', processor: 'amp', params: { drive: 55, tone: 55, level: -2 } },
-      { pluginId: 'builtin.delay', processor: 'delay', params: { time: 0.3, feedback: 25, mix: 20 } },
-      { pluginId: 'builtin.reverb', processor: 'reverb', params: { decay: 1.4, mix: 18 } },
-    ],
-  },
-  {
-    id: 'drum-glue',
-    name: 'Drum glue',
-    description: 'Adds punch and holds a drum mix together.',
-    builtin: true,
-    effects: [
-      { pluginId: 'builtin.eq', processor: 'eq', params: { low: 3, mid: 0, high: 2 } },
-      { pluginId: 'builtin.compressor', processor: 'compressor', params: { threshold: -16, ratio: 4, attack: 0.02, release: 0.15, makeup: 2 } },
-    ],
-  },
-  {
-    id: 'slapback',
-    name: 'Slapback echo',
-    description: 'One short repeat for a rock or rockabilly voice.',
-    builtin: true,
-    effects: [
-      { pluginId: 'builtin.delay', processor: 'delay', params: { time: 0.12, feedback: 15, mix: 25 } },
-    ],
-  },
-  {
-    id: 'space',
-    name: 'Space',
-    description: 'Long hall reverb with a quarter-note echo.',
-    builtin: true,
-    effects: [
-      { pluginId: 'builtin.reverb', processor: 'reverb', params: { decay: 2.5, mix: 35 } },
-      { pluginId: 'builtin.delay', processor: 'delay', params: { sync: 1, feedback: 35, mix: 25 } },
-    ],
-  },
-  {
-    id: 'distorted-lead',
-    name: 'Distorted lead',
-    description: 'Saturated lead sound with a timed echo.',
-    builtin: true,
-    effects: [
-      { pluginId: 'builtin.distortion', processor: 'distortion', params: { drive: 60, mix: 100, level: -3 } },
-      { pluginId: 'builtin.delay', processor: 'delay', params: { sync: 0.5, feedback: 30, mix: 20 } },
-    ],
-  },
-  {
-    id: 'bass-warmth',
-    name: 'Bass warmth',
-    description: 'Steady low end with light compression.',
-    builtin: true,
-    effects: [
-      { pluginId: 'builtin.compressor', processor: 'compressor', params: { threshold: -18, ratio: 5, attack: 0.01, release: 0.18, makeup: 3 } },
-      { pluginId: 'builtin.eq', processor: 'eq', params: { low: 2, mid: -1, high: -2 } },
-    ],
-  },
-];
 
 function sanitizePresetEffect(raw: unknown): ChainPresetEffect | null {
   if (!raw || typeof raw !== 'object') return null;

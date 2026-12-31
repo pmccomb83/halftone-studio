@@ -104,6 +104,48 @@ export const BUILTIN_EFFECTS: EffectDefinition[] = [
     tail: () => 0.02,
   },
   {
+    id: 'builtin.overdrive',
+    processor: 'overdrive',
+    name: 'Overdrive',
+    description: 'Tube-style overdrive with a warm mid push and a soft, singing clip.',
+    params: [
+      { key: 'drive', label: 'Drive', min: 0, max: 100, step: 1, defaultValue: 35, format: percentFormat },
+      { key: 'tone', label: 'Tone', hint: 'Low-pass', min: 0, max: 100, step: 1, defaultValue: 55, format: percentFormat },
+      { key: 'level', label: 'Level', hint: 'dB', min: -12, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
+      { key: 'mix', label: 'Mix', min: 0, max: 100, step: 1, defaultValue: 100, format: percentFormat },
+    ],
+    tail: () => 0.02,
+  },
+  {
+    id: 'builtin.fuzz',
+    processor: 'fuzz',
+    name: 'Fuzz',
+    description: 'Aggressive, gated fuzz with hard clipping and long sustain.',
+    params: [
+      { key: 'fuzz', label: 'Fuzz', min: 0, max: 100, step: 1, defaultValue: 55, format: percentFormat },
+      { key: 'tone', label: 'Tone', hint: 'Low-pass', min: 0, max: 100, step: 1, defaultValue: 50, format: percentFormat },
+      { key: 'level', label: 'Level', hint: 'dB', min: -12, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
+      { key: 'mix', label: 'Mix', min: 0, max: 100, step: 1, defaultValue: 100, format: percentFormat },
+    ],
+    tail: () => 0.02,
+  },
+  {
+    id: 'builtin.dookie',
+    processor: 'dookie',
+    name: 'Dookie Drive',
+    description: 'Dual-amp punk distortion inspired by the MXR Dookie Drive 30th Anniversary pedal. Mix blends voice A and voice B.',
+    params: [
+      { key: 'mix', label: 'Mix', hint: 'A to B', min: 0, max: 100, step: 1, defaultValue: 50, format: percentFormat },
+      { key: 'gainA', label: 'Gain A', min: 0, max: 100, step: 1, defaultValue: 50, format: percentFormat },
+      { key: 'gainB', label: 'Gain B', min: 0, max: 100, step: 1, defaultValue: 60, format: percentFormat },
+      { key: 'bass', label: 'Bass', hint: '110 Hz', min: -12, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
+      { key: 'mid', label: 'Mid', hint: '800 Hz', min: -12, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
+      { key: 'treble', label: 'Treble', hint: '3.2 kHz', min: -12, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
+      { key: 'level', label: 'Output', hint: 'dB', min: -18, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
+    ],
+    tail: () => 0.02,
+  },
+  {
     id: 'builtin.delay',
     processor: 'delay',
     name: 'Delay',
@@ -287,6 +329,23 @@ function distortionCurve(amount: number): Float32Array<ArrayBuffer> {
     const x = (i * 2) / (points - 1) - 1;
     curve[i] = Math.tanh(drive * x) / norm;
   }
+  return curve;
+}
+
+/** Asymmetric soft-clip curve: pre-gain drives it, bias adds even harmonics, output is normalised. */
+function tubeCurve(drive: number, bias: number): Float32Array<ArrayBuffer> {
+  const points = 2049;
+  const curve = new Float32Array(points);
+  const offset = Math.tanh(drive * bias);
+  let maxAbs = 0;
+  for (let i = 0; i < points; i += 1) {
+    const x = (i * 2) / (points - 1) - 1;
+    const value = Math.tanh(drive * (x + bias)) - offset;
+    curve[i] = value;
+    maxAbs = Math.max(maxAbs, Math.abs(value));
+  }
+  const norm = maxAbs || 1;
+  for (let i = 0; i < points; i += 1) curve[i] /= norm;
   return curve;
 }
 
@@ -582,6 +641,244 @@ export function createBuiltEffect(
       update,
       automate,
       dispose: () => disconnectNodes([input, dry, wet, convolver, tone, output]),
+    };
+  }
+
+  if (def.processor === 'overdrive') {
+    const input = ctx.createGain();
+    const pre = ctx.createGain();
+    const hump = ctx.createBiquadFilter();
+    hump.type = 'peaking';
+    hump.frequency.value = 720;
+    hump.Q.value = 0.9;
+    hump.gain.value = 4;
+    const shaper = ctx.createWaveShaper();
+    shaper.oversample = '4x';
+    shaper.curve = tubeCurve(1.7, 0.07);
+    const dc = ctx.createBiquadFilter();
+    dc.type = 'highpass';
+    dc.frequency.value = 30;
+    const tone = ctx.createBiquadFilter();
+    tone.type = 'lowpass';
+    tone.Q.value = 0.7;
+    const dry = ctx.createGain();
+    const wet = ctx.createGain();
+    const level = ctx.createGain();
+    input.connect(pre).connect(hump).connect(shaper).connect(dc).connect(tone).connect(wet).connect(level);
+    input.connect(dry).connect(level);
+    const update = (params: Record<string, number>, smooth: boolean, nextTempo?: number) => {
+      latest = params;
+      if (nextTempo !== undefined) currentTempo = nextTempo;
+      setNodeParam(pre.gain, dbToGain((readParam(def, params, 'drive') / 100) * 32), ctx, smooth);
+      setNodeParam(tone.frequency, 700 * Math.pow(16, readParam(def, params, 'tone') / 100), ctx, smooth);
+      const mix = readParam(def, params, 'mix') / 100;
+      setNodeParam(wet.gain, mix, ctx, smooth);
+      setNodeParam(dry.gain, 1 - mix, ctx, smooth);
+      setNodeParam(level.gain, dbToGain(readParam(def, params, 'level')), ctx, smooth);
+    };
+    update(instance.params, false);
+    const automate: BuiltEffect['automate'] = (key, points, startFrom, when) => {
+      const fallback = readParam(def, latest, key);
+      if (key === 'mix') {
+        scheduleAutomationParam(wet.gain, points, fallback, startFrom, when, (v) => clamp(v, 0, 100) / 100);
+        scheduleAutomationParam(dry.gain, points, fallback, startFrom, when, (v) => 1 - clamp(v, 0, 100) / 100);
+        return true;
+      }
+      const map: Record<string, { param: AudioParam; map: (value: number) => number }> = {
+        drive: { param: pre.gain, map: (v) => dbToGain((clamp(v, 0, 100) / 100) * 32) },
+        tone: { param: tone.frequency, map: (v) => 700 * Math.pow(16, clamp(v, 0, 100) / 100) },
+        level: { param: level.gain, map: (v) => dbToGain(v) },
+      };
+      const target = map[key];
+      if (!target) return false;
+      scheduleAutomationParam(target.param, points, fallback, startFrom, when, target.map);
+      return true;
+    };
+    return {
+      instanceId: instance.id,
+      input,
+      output: level,
+      params: latest,
+      update,
+      automate,
+      dispose: () => disconnectNodes([input, pre, hump, shaper, dc, tone, dry, wet, level]),
+    };
+  }
+
+  if (def.processor === 'fuzz') {
+    const input = ctx.createGain();
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 90;
+    hp.Q.value = 0.7;
+    const pre = ctx.createGain();
+    const shaper = ctx.createWaveShaper();
+    shaper.oversample = '4x';
+    shaper.curve = tubeCurve(6.5, 0.2);
+    const dc = ctx.createBiquadFilter();
+    dc.type = 'highpass';
+    dc.frequency.value = 40;
+    const tone = ctx.createBiquadFilter();
+    tone.type = 'lowpass';
+    tone.Q.value = 0.7;
+    const dry = ctx.createGain();
+    const wet = ctx.createGain();
+    const level = ctx.createGain();
+    input.connect(hp).connect(pre).connect(shaper).connect(dc).connect(tone).connect(wet).connect(level);
+    input.connect(dry).connect(level);
+    const update = (params: Record<string, number>, smooth: boolean, nextTempo?: number) => {
+      latest = params;
+      if (nextTempo !== undefined) currentTempo = nextTempo;
+      setNodeParam(pre.gain, dbToGain(12 + (readParam(def, params, 'fuzz') / 100) * 36), ctx, smooth);
+      setNodeParam(tone.frequency, 1200 * Math.pow(7.5, readParam(def, params, 'tone') / 100), ctx, smooth);
+      const mix = readParam(def, params, 'mix') / 100;
+      setNodeParam(wet.gain, mix, ctx, smooth);
+      setNodeParam(dry.gain, 1 - mix, ctx, smooth);
+      setNodeParam(level.gain, dbToGain(readParam(def, params, 'level')), ctx, smooth);
+    };
+    update(instance.params, false);
+    const automate: BuiltEffect['automate'] = (key, points, startFrom, when) => {
+      const fallback = readParam(def, latest, key);
+      if (key === 'mix') {
+        scheduleAutomationParam(wet.gain, points, fallback, startFrom, when, (v) => clamp(v, 0, 100) / 100);
+        scheduleAutomationParam(dry.gain, points, fallback, startFrom, when, (v) => 1 - clamp(v, 0, 100) / 100);
+        return true;
+      }
+      const map: Record<string, { param: AudioParam; map: (value: number) => number }> = {
+        fuzz: { param: pre.gain, map: (v) => dbToGain(12 + (clamp(v, 0, 100) / 100) * 36) },
+        tone: { param: tone.frequency, map: (v) => 1200 * Math.pow(7.5, clamp(v, 0, 100) / 100) },
+        level: { param: level.gain, map: (v) => dbToGain(v) },
+      };
+      const target = map[key];
+      if (!target) return false;
+      scheduleAutomationParam(target.param, points, fallback, startFrom, when, target.map);
+      return true;
+    };
+    return {
+      instanceId: instance.id,
+      input,
+      output: level,
+      params: latest,
+      update,
+      automate,
+      dispose: () => disconnectNodes([input, hp, pre, shaper, dc, tone, dry, wet, level]),
+    };
+  }
+
+  if (def.processor === 'dookie') {
+    const input = ctx.createGain();
+    // Voice A: tighter low cut and upper-mid bite, closer to the "Pete" amp.
+    const preA = ctx.createGain();
+    const hpA = ctx.createBiquadFilter();
+    hpA.type = 'highpass';
+    hpA.frequency.value = 140;
+    hpA.Q.value = 0.7;
+    const biteA = ctx.createBiquadFilter();
+    biteA.type = 'peaking';
+    biteA.frequency.value = 1100;
+    biteA.Q.value = 0.9;
+    biteA.gain.value = 3;
+    const shaperA = ctx.createWaveShaper();
+    shaperA.oversample = '4x';
+    shaperA.curve = tubeCurve(2.6, 0.06);
+    const dcA = ctx.createBiquadFilter();
+    dcA.type = 'highpass';
+    dcA.frequency.value = 30;
+    const blendA = ctx.createGain();
+    // Voice B: more gain and low-mid weight, closer to the "Meat" amp.
+    const preB = ctx.createGain();
+    const hpB = ctx.createBiquadFilter();
+    hpB.type = 'highpass';
+    hpB.frequency.value = 70;
+    hpB.Q.value = 0.7;
+    const fatB = ctx.createBiquadFilter();
+    fatB.type = 'lowshelf';
+    fatB.frequency.value = 240;
+    fatB.gain.value = 3;
+    const shaperB = ctx.createWaveShaper();
+    shaperB.oversample = '4x';
+    shaperB.curve = tubeCurve(3.6, 0.14);
+    const dcB = ctx.createBiquadFilter();
+    dcB.type = 'highpass';
+    dcB.frequency.value = 30;
+    const blendB = ctx.createGain();
+    const sum = ctx.createGain();
+    const bass = ctx.createBiquadFilter();
+    bass.type = 'lowshelf';
+    bass.frequency.value = 110;
+    const mid = ctx.createBiquadFilter();
+    mid.type = 'peaking';
+    mid.frequency.value = 800;
+    mid.Q.value = 0.8;
+    const treble = ctx.createBiquadFilter();
+    treble.type = 'highshelf';
+    treble.frequency.value = 3200;
+    const level = ctx.createGain();
+    input.connect(preA).connect(hpA).connect(biteA).connect(shaperA).connect(dcA).connect(blendA).connect(sum);
+    input.connect(preB).connect(hpB).connect(fatB).connect(shaperB).connect(dcB).connect(blendB).connect(sum);
+    sum.connect(bass).connect(mid).connect(treble).connect(level);
+    const update = (params: Record<string, number>, smooth: boolean, nextTempo?: number) => {
+      latest = params;
+      if (nextTempo !== undefined) currentTempo = nextTempo;
+      setNodeParam(preA.gain, dbToGain((readParam(def, params, 'gainA') / 100) * 34), ctx, smooth);
+      setNodeParam(preB.gain, dbToGain((readParam(def, params, 'gainB') / 100) * 36), ctx, smooth);
+      const mix = clamp(readParam(def, params, 'mix'), 0, 100) / 100;
+      setNodeParam(blendA.gain, 1 - mix, ctx, smooth);
+      setNodeParam(blendB.gain, mix, ctx, smooth);
+      setNodeParam(bass.gain, readParam(def, params, 'bass'), ctx, smooth);
+      setNodeParam(mid.gain, readParam(def, params, 'mid'), ctx, smooth);
+      setNodeParam(treble.gain, readParam(def, params, 'treble'), ctx, smooth);
+      setNodeParam(level.gain, dbToGain(readParam(def, params, 'level')), ctx, smooth);
+    };
+    update(instance.params, false);
+    const automate: BuiltEffect['automate'] = (key, points, startFrom, when) => {
+      const fallback = readParam(def, latest, key);
+      if (key === 'mix') {
+        scheduleAutomationParam(blendA.gain, points, fallback, startFrom, when, (v) => 1 - clamp(v, 0, 100) / 100);
+        scheduleAutomationParam(blendB.gain, points, fallback, startFrom, when, (v) => clamp(v, 0, 100) / 100);
+        return true;
+      }
+      const map: Record<string, { param: AudioParam; map: (value: number) => number }> = {
+        gainA: { param: preA.gain, map: (v) => dbToGain((clamp(v, 0, 100) / 100) * 34) },
+        gainB: { param: preB.gain, map: (v) => dbToGain((clamp(v, 0, 100) / 100) * 36) },
+        bass: { param: bass.gain, map: (v) => v },
+        mid: { param: mid.gain, map: (v) => v },
+        treble: { param: treble.gain, map: (v) => v },
+        level: { param: level.gain, map: (v) => dbToGain(v) },
+      };
+      const target = map[key];
+      if (!target) return false;
+      scheduleAutomationParam(target.param, points, fallback, startFrom, when, target.map);
+      return true;
+    };
+    return {
+      instanceId: instance.id,
+      input,
+      output: level,
+      params: latest,
+      update,
+      automate,
+      dispose: () =>
+        disconnectNodes([
+          input,
+          preA,
+          hpA,
+          biteA,
+          shaperA,
+          dcA,
+          blendA,
+          preB,
+          hpB,
+          fatB,
+          shaperB,
+          dcB,
+          blendB,
+          sum,
+          bass,
+          mid,
+          treble,
+          level,
+        ]),
     };
   }
 
