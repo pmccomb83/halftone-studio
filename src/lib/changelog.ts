@@ -14,6 +14,28 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.11.0',
+    date: '2026-12-31',
+    title: 'Track effects',
+    summary:
+      'Add built-in track effects: EQ, compressor, distortion, delay, reverb and amp. Effects process armed input while you monitor, can change during playback and recording without stopping, and let delay and reverb tails ring out at the end of the song. The Audio setup device lists now open in the right place.',
+    groups: [
+      {
+        title: 'Track effects',
+        items: [
+          'Add built-in track effects: EQ, compressor, distortion, delay, reverb and amp.',
+          'Route live input monitoring through the armed track effect chain, and keep recorded takes dry.',
+          'Add, remove, bypass or tune effects during playback and recording without stopping or restarting the backing track.',
+          'Let delay and reverb tails ring out at the end of the song, and update the playback end time when effects change.',
+        ],
+      },
+      {
+        title: 'Fixes',
+        items: ['Fix the Audio setup input and output device dropdowns.'],
+      },
+    ],
+  },
+  {
     version: '1.10.0',
     date: '2026-12-31',
     title: 'Phone Studio layout and desktop update fix',
