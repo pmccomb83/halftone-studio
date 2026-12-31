@@ -5088,7 +5088,7 @@ export default function App() {
       {effectsTrack ? (
         <TrackEffectsDialog
           track={effectsTrack}
-          disabled={isRecording || autoBusy || exporting}
+          disabled={autoBusy || exporting}
           onClose={() => setEffectsTrackId(null)}
           onUpdateInserts={(trackId, inserts) => updateTrack(trackId, { inserts })}
         />
