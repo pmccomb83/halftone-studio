@@ -3483,10 +3483,16 @@ export default function App() {
     const track = previous.find((item) => item.id === trackId);
     const clip = track?.clips.find((item) => item.id === clipId);
     if (!track || !clip) return;
+    // A drum beat always goes right after the last beat on its track, so
+    // repeated duplicates line up as one continuous loop.
+    const appendAt = roundTo(
+      track.clips.reduce((max, item) => Math.max(max, item.start + item.duration), 0),
+      3,
+    );
     const copy: AudioClip = {
       ...clip,
       id: makeId(),
-      start: placeClipStart(track, clip.start + clip.duration, clip.duration),
+      start: clip.drum ? appendAt : placeClipStart(track, clip.start + clip.duration, clip.duration),
     };
     const nextTracks = previous.map((item) =>
       item.id === trackId ? { ...item, clips: [...item.clips, copy] } : item,
@@ -3529,7 +3535,14 @@ export default function App() {
       );
       return;
     }
-    const start = roundTo(Math.max(0, engine.getPosition()), 3);
+    // A drum beat always goes right after the last beat on its track, so
+    // pasted beats line up as one continuous loop.
+    const start = copied.clip.drum
+      ? roundTo(
+          target.clips.reduce((max, item) => Math.max(max, item.start + item.duration), 0),
+          3,
+        )
+      : roundTo(Math.max(0, engine.getPosition()), 3);
     const pasted: AudioClip = { ...copied.clip, id: makeId(), start };
     const nextTracks = previous.map((track) =>
       track.id === target.id ? { ...track, clips: [...track.clips, pasted] } : track,
