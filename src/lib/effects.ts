@@ -304,7 +304,7 @@ export function createBuiltEffect(
     const level = ctx.createGain();
     input.connect(dry).connect(level);
     input.connect(shaper).connect(wet).connect(level);
-    let lastDrive = Number.NaN;
+    let lastDrive = -Infinity;
     const update = (params: Record<string, number>, smooth: boolean) => {
       const drive = readParam(def, params, 'drive');
       if (Math.abs(drive - lastDrive) > 0.001) {
@@ -363,7 +363,7 @@ export function createBuiltEffect(
     const output = ctx.createGain();
     input.connect(dry).connect(output);
     input.connect(convolver).connect(tone).connect(wet).connect(output);
-    let lastDecay = Number.NaN;
+    let lastDecay = -Infinity;
     const update = (params: Record<string, number>, smooth: boolean) => {
       const decay = readParam(def, params, 'decay');
       if (Math.abs(decay - lastDecay) > 0.05) {
