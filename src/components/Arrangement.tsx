@@ -11,7 +11,6 @@ import {
   Pencil,
   Plus,
   Scissors,
-  SlidersHorizontal,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -85,7 +84,6 @@ type ArrangementProps = {
   onDuplicateTrack: (trackId: string) => void;
   onReorderTrack: (trackId: string, toIndex: number) => void;
   onExportTrack: (trackId: string) => void;
-  onOpenEffects: (trackId: string) => void;
   onMoveClip: (trackId: string, clipId: string, start: number) => void;
   onTrimClip: (
     trackId: string,
@@ -380,7 +378,6 @@ type TrackHeaderProps = {
   onDelete: (trackId: string) => void;
   onDuplicate: (trackId: string) => void;
   onExport: (trackId: string) => void;
-  onOpenEffects: (trackId: string) => void;
   onNewBeat: (trackId: string) => void;
   onReorderStart: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   onReorderKey: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
@@ -401,7 +398,6 @@ function TrackHeader({
   onDelete,
   onDuplicate,
   onExport,
-  onOpenEffects,
   onNewBeat,
   onReorderStart,
   onReorderKey,
@@ -549,16 +545,6 @@ function TrackHeader({
             aria-label={`Options for ${track.name}`}
             className={cn(MENU_CONTENT, 'min-w-[168px]')}
           >
-            <DropdownMenuItem
-              className={MENU_ITEM}
-              onSelect={() => onOpenEffects(track.id)}
-              disabled={disabled || isRecording}
-            >
-              <SlidersHorizontal size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
-              <span>
-                Effects{(track.inserts?.length ?? 0) > 0 ? ` (${track.inserts.length})` : ''}
-              </span>
-            </DropdownMenuItem>
             <DropdownMenuItem
               className={MENU_ITEM}
               onSelect={() => onExport(track.id)}
@@ -1240,7 +1226,6 @@ export function Arrangement({
   onDuplicateTrack,
   onReorderTrack,
   onExportTrack,
-  onOpenEffects,
   onMoveClip,
   onTrimClip,
   onUpdateClip,
@@ -1713,7 +1698,6 @@ export function Arrangement({
                 onDelete={onDeleteTrack}
                 onDuplicate={onDuplicateTrack}
                 onExport={onExportTrack}
-                onOpenEffects={onOpenEffects}
                 onNewBeat={(trackId) => onOpenDrumEditor(trackId, null)}
                 onReorderStart={(event) => handleTrackReorderStart(event, track.id)}
                 onReorderKey={(event) => handleTrackReorderKey(event, track.id)}
