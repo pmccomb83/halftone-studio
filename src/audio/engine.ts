@@ -820,6 +820,7 @@ export class StudioEngine {
 
   private inputStream: MediaStream | null = null;
   private inputSource: MediaStreamAudioSourceNode | null = null;
+  private inputMono: GainNode | null = null;
   private inputGain: GainNode | null = null;
   private inputShaper: WaveShaperNode | null = null;
   private inputAnalyser: AnalyserNode | null = null;
@@ -1204,6 +1205,16 @@ export class StudioEngine {
     this.inputSampleRate = ctx.sampleRate;
 
     this.inputSource = ctx.createMediaStreamSource(stream);
+    // A stereo input is mixed to mono once here (Web Audio averages left and
+    // right with the speakers rule). Auto gain, clip detection, the meter,
+    // monitoring and takes then all use the same signal, and the monitor
+    // stays in the center of the stereo field.
+    this.inputMono = ctx.createGain();
+    this.inputMono.channelCount = 1;
+    this.inputMono.channelCountMode = 'explicit';
+    this.inputMono.channelInterpretation = 'speakers';
+    this.inputSource.connect(this.inputMono);
+
     this.inputGain = ctx.createGain();
     this.inputGain.gain.value = dbToGain(this.effectiveInputGainDb());
     // Round off peaks above about -2.5 dBFS so transients cannot clip the
@@ -1236,9 +1247,9 @@ export class StudioEngine {
     this.inputFxIn = ctx.createGain();
     this.inputFxOut = ctx.createGain();
 
-    this.inputSource.connect(this.inputGain);
+    this.inputMono.connect(this.inputGain);
     this.inputGain.connect(this.inputShaper);
-    this.inputSource.connect(this.inputPreAnalyser);
+    this.inputMono.connect(this.inputPreAnalyser);
     this.inputPreAnalyser.connect(this.inputSilencer);
     this.inputShaper.connect(this.inputAnalyser);
     this.inputShaper.connect(this.inputFxIn);
@@ -1332,6 +1343,7 @@ export class StudioEngine {
       }
     }
     this.stopInputMonitor();
+    this.inputMono?.disconnect();
     this.inputGain?.disconnect();
     this.inputShaper?.disconnect();
     this.inputAnalyser?.disconnect();
@@ -1347,6 +1359,7 @@ export class StudioEngine {
     }
     this.inputStream = null;
     this.inputSource = null;
+    this.inputMono = null;
     this.inputGain = null;
     this.inputShaper = null;
     this.inputAnalyser = null;
