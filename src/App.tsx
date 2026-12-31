@@ -206,6 +206,38 @@ const TONE_DOT: Record<'good' | 'warn' | 'bad' | 'idle', string> = {
   idle: 'bg-muted-foreground/60 shadow-[0_0_0_3px_rgba(148,154,164,0.1)]',
 };
 
+// The input gain slider uses a curved scale with 0 dB at the middle.
+// Below 0 dB, small cuts get more travel and the deepest cuts compress.
+const INPUT_GAIN_SLIDER_MAX = 240;
+const INPUT_GAIN_SLIDER_ZERO = INPUT_GAIN_SLIDER_MAX / 2;
+
+/** Convert an input gain slider position to dB. */
+function sliderToInputGain(position: number): number {
+  const pos = clamp(position, 0, INPUT_GAIN_SLIDER_MAX);
+  if (pos >= INPUT_GAIN_SLIDER_ZERO) {
+    return (
+      ((pos - INPUT_GAIN_SLIDER_ZERO) / (INPUT_GAIN_SLIDER_MAX - INPUT_GAIN_SLIDER_ZERO)) *
+      INPUT_GAIN_MAX_DB
+    );
+  }
+  const u = (INPUT_GAIN_SLIDER_ZERO - pos) / INPUT_GAIN_SLIDER_ZERO;
+  return INPUT_GAIN_MIN_DB * (0.5 * u + 0.5 * u * u);
+}
+
+/** Convert an input gain in dB to a slider position. */
+function inputGainToSlider(db: number): number {
+  const value = clamp(Number.isFinite(db) ? db : 0, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB);
+  if (value >= 0) {
+    return (
+      INPUT_GAIN_SLIDER_ZERO +
+      (value / INPUT_GAIN_MAX_DB) * (INPUT_GAIN_SLIDER_MAX - INPUT_GAIN_SLIDER_ZERO)
+    );
+  }
+  const cut = value / INPUT_GAIN_MIN_DB;
+  const u = (-1 + Math.sqrt(1 + 8 * cut)) / 2;
+  return INPUT_GAIN_SLIDER_ZERO * (1 - u);
+}
+
 /** True when a modal dialog is open. */
 function hasOpenDialog(): boolean {
   return (
@@ -4592,13 +4624,16 @@ export default function App() {
                           </div>
                         </div>
                         <Slider
-                          min={INPUT_GAIN_MIN_DB}
-                          max={INPUT_GAIN_MAX_DB}
-                          step={0.5}
-                          value={[inputGainDb]}
+                          min={0}
+                          max={INPUT_GAIN_SLIDER_MAX}
+                          step={1}
+                          value={[Math.round(inputGainToSlider(inputGainDb))]}
                           disabled={inputAutoGain}
-                          onValueChange={([value]) => setInputGainDb(value)}
+                          onValueChange={([position]) =>
+                            setInputGainDb(sliderToInputGain(position))
+                          }
                           aria-label="Input gain"
+                          aria-valuetext={formatSigned(inputGainDb, 1, ' dB')}
                           title={
                             inputAutoGain
                               ? 'Auto gain is on. Turn it off to set the input gain.'
