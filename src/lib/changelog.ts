@@ -18,20 +18,14 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: '2026-12-31',
     title: 'Track effects',
     summary:
-      'Add built-in track effects: EQ, compressor, distortion, delay, reverb and amp. Effects process armed input while you monitor, can change during playback and recording without stopping, and let delay and reverb tails ring out at the end of the song. The Audio setup device lists now open in the right place.',
+      'Add built-in track effects, and fix the Audio setup device dropdowns.',
     groups: [
       {
-        title: 'Track effects',
+        title: 'Changes',
         items: [
           'Add built-in track effects: EQ, compressor, distortion, delay, reverb and amp.',
-          'Route live input monitoring through the armed track effect chain, and keep recorded takes dry.',
-          'Add, remove, bypass or tune effects during playback and recording without stopping or restarting the backing track.',
-          'Let delay and reverb tails ring out at the end of the song, and update the playback end time when effects change.',
+          'Fix the Audio setup input and output device dropdowns.',
         ],
-      },
-      {
-        title: 'Fixes',
-        items: ['Fix the Audio setup input and output device dropdowns.'],
       },
     ],
   },
