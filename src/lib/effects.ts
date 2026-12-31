@@ -54,6 +54,14 @@ const DELAY_SYNC_OPTIONS: EffectParamOption[] = [
 const delaySyncFormat = (value: number) =>
   DELAY_SYNC_OPTIONS.find((option) => Math.abs(option.value - value) < 0.001)?.label ?? 'Free';
 
+const DOOKIE_SCOOP_OPTIONS: EffectParamOption[] = [
+  { value: 0, label: 'Out' },
+  { value: 1, label: 'In' },
+];
+
+// The pedal's Tone control is a ±5 dB shelf at 10 kHz.
+const dookieToneDb = (value: number) => (clamp(value, 0, 100) / 100) * 10 - 5;
+
 function delaySeconds(params: Record<string, number>, tempo: number): number {
   const sync = clamp(readParamValue(params, 'sync', 0), 0, 4);
   if (sync > 0) {
@@ -133,15 +141,15 @@ export const BUILTIN_EFFECTS: EffectDefinition[] = [
     id: 'builtin.dookie',
     processor: 'dookie',
     name: 'Dookie Drive',
-    description: 'Dual-amp punk distortion inspired by the MXR Dookie Drive 30th Anniversary pedal. Mix blends voice A and voice B.',
+    description: 'Dual-circuit punk distortion based on the MXR Dookie Drive 30th Anniversary pedal. Blend mixes the scoop-voiced High Gain circuit with the mid-forward Crunch circuit; Scoop cuts the mids.',
     params: [
-      { key: 'mix', label: 'Mix', hint: 'A to B', min: 0, max: 100, step: 1, defaultValue: 50, format: percentFormat },
-      { key: 'gainA', label: 'Gain A', min: 0, max: 100, step: 1, defaultValue: 50, format: percentFormat },
-      { key: 'gainB', label: 'Gain B', min: 0, max: 100, step: 1, defaultValue: 60, format: percentFormat },
-      { key: 'bass', label: 'Bass', hint: '110 Hz', min: -12, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
-      { key: 'mid', label: 'Mid', hint: '800 Hz', min: -12, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
-      { key: 'treble', label: 'Treble', hint: '3.2 kHz', min: -12, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
-      { key: 'level', label: 'Output', hint: 'dB', min: -18, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
+      { key: 'blend', label: 'Blend', hint: 'Crunch to High Gain', min: 0, max: 100, step: 1, defaultValue: 50, format: percentFormat },
+      { key: 'gain', label: 'Gain', hint: 'High Gain drive', min: 0, max: 100, step: 1, defaultValue: 50, format: percentFormat },
+      { key: 'tone', label: 'Tone', hint: '±5 dB highs', min: 0, max: 100, step: 1, defaultValue: 50, format: (value) => dbFormat(dookieToneDb(value)) },
+      { key: 'output', label: 'Output', hint: 'dB', min: -18, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
+      { key: 'crunchGain', label: 'Crunch Gain', hint: 'Inside pedal', min: 0, max: 100, step: 1, defaultValue: 50, format: percentFormat },
+      { key: 'crunchVol', label: 'Crunch Vol', hint: 'Inside pedal, dB', min: -18, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
+      { key: 'scoop', label: 'Scoop', hint: 'Mid cut -8 dB', min: 0, max: 1, step: 1, defaultValue: 0, format: (value) => (value >= 0.5 ? 'In' : 'Out'), options: DOOKIE_SCOOP_OPTIONS, automatable: false },
     ],
     tail: () => 0.02,
   },
@@ -766,85 +774,100 @@ export function createBuiltEffect(
   }
 
   if (def.processor === 'dookie') {
+    // MXR DD30 Dookie Drive: two blendable amp circuits. High Gain is the
+    // scooped, high-gain voice; Crunch is the open, mid-defined voice.
+    // Official specs: High Gain +9 to +70 dB, Crunch +2 to +45 dB at 1 kHz,
+    // Tone ±5 dB at 10 kHz, Scoop -8 dB at 1 kHz, plus internal Crunch Gain
+    // and Crunch Volume trimmers. The gain ranges here are scaled down so the
+    // digital clipper keeps useful response across the knob travel.
     const input = ctx.createGain();
-    // Voice A: tighter low cut and upper-mid bite, closer to the "Pete" amp.
-    const preA = ctx.createGain();
-    const hpA = ctx.createBiquadFilter();
-    hpA.type = 'highpass';
-    hpA.frequency.value = 140;
-    hpA.Q.value = 0.7;
-    const biteA = ctx.createBiquadFilter();
-    biteA.type = 'peaking';
-    biteA.frequency.value = 1100;
-    biteA.Q.value = 0.9;
-    biteA.gain.value = 3;
-    const shaperA = ctx.createWaveShaper();
-    shaperA.oversample = '4x';
-    shaperA.curve = tubeCurve(2.6, 0.06);
-    const dcA = ctx.createBiquadFilter();
-    dcA.type = 'highpass';
-    dcA.frequency.value = 30;
-    const blendA = ctx.createGain();
-    // Voice B: more gain and low-mid weight, closer to the "Meat" amp.
-    const preB = ctx.createGain();
-    const hpB = ctx.createBiquadFilter();
-    hpB.type = 'highpass';
-    hpB.frequency.value = 70;
-    hpB.Q.value = 0.7;
-    const fatB = ctx.createBiquadFilter();
-    fatB.type = 'lowshelf';
-    fatB.frequency.value = 240;
-    fatB.gain.value = 3;
-    const shaperB = ctx.createWaveShaper();
-    shaperB.oversample = '4x';
-    shaperB.curve = tubeCurve(3.6, 0.14);
-    const dcB = ctx.createBiquadFilter();
-    dcB.type = 'highpass';
-    dcB.frequency.value = 30;
-    const blendB = ctx.createGain();
+
+    const highPre = ctx.createGain();
+    const highHp = ctx.createBiquadFilter();
+    highHp.type = 'highpass';
+    highHp.frequency.value = 100;
+    highHp.Q.value = 0.7;
+    const highScoop = ctx.createBiquadFilter();
+    highScoop.type = 'peaking';
+    highScoop.frequency.value = 700;
+    highScoop.Q.value = 0.7;
+    highScoop.gain.value = -5;
+    const highShaper = ctx.createWaveShaper();
+    highShaper.oversample = '4x';
+    highShaper.curve = tubeCurve(4.2, 0.12);
+    const highDc = ctx.createBiquadFilter();
+    highDc.type = 'highpass';
+    highDc.frequency.value = 30;
+    const highLp = ctx.createBiquadFilter();
+    highLp.type = 'lowpass';
+    highLp.frequency.value = 4500;
+    highLp.Q.value = 0.6;
+    const highMix = ctx.createGain();
+
+    const crunchPre = ctx.createGain();
+    const crunchHp = ctx.createBiquadFilter();
+    crunchHp.type = 'highpass';
+    crunchHp.frequency.value = 70;
+    crunchHp.Q.value = 0.7;
+    const crunchMid = ctx.createBiquadFilter();
+    crunchMid.type = 'peaking';
+    crunchMid.frequency.value = 1200;
+    crunchMid.Q.value = 0.8;
+    crunchMid.gain.value = 3;
+    const crunchShaper = ctx.createWaveShaper();
+    crunchShaper.oversample = '4x';
+    crunchShaper.curve = tubeCurve(1.5, 0.06);
+    const crunchDc = ctx.createBiquadFilter();
+    crunchDc.type = 'highpass';
+    crunchDc.frequency.value = 30;
+    const crunchLp = ctx.createBiquadFilter();
+    crunchLp.type = 'lowpass';
+    crunchLp.frequency.value = 6000;
+    crunchLp.Q.value = 0.6;
+    const crunchMix = ctx.createGain();
+    const crunchLevel = ctx.createGain();
+
     const sum = ctx.createGain();
-    const bass = ctx.createBiquadFilter();
-    bass.type = 'lowshelf';
-    bass.frequency.value = 110;
-    const mid = ctx.createBiquadFilter();
-    mid.type = 'peaking';
-    mid.frequency.value = 800;
-    mid.Q.value = 0.8;
-    const treble = ctx.createBiquadFilter();
-    treble.type = 'highshelf';
-    treble.frequency.value = 3200;
-    const level = ctx.createGain();
-    input.connect(preA).connect(hpA).connect(biteA).connect(shaperA).connect(dcA).connect(blendA).connect(sum);
-    input.connect(preB).connect(hpB).connect(fatB).connect(shaperB).connect(dcB).connect(blendB).connect(sum);
-    sum.connect(bass).connect(mid).connect(treble).connect(level);
+    const tone = ctx.createBiquadFilter();
+    tone.type = 'highshelf';
+    tone.frequency.value = 10000;
+    const scoop = ctx.createBiquadFilter();
+    scoop.type = 'peaking';
+    scoop.frequency.value = 1000;
+    scoop.Q.value = 0.7;
+    const output = ctx.createGain();
+
+    input.connect(highPre).connect(highHp).connect(highScoop).connect(highShaper).connect(highDc).connect(highLp).connect(highMix).connect(sum);
+    input.connect(crunchPre).connect(crunchHp).connect(crunchMid).connect(crunchShaper).connect(crunchDc).connect(crunchLp).connect(crunchMix).connect(crunchLevel).connect(sum);
+    sum.connect(tone).connect(scoop).connect(output);
+
     const update = (params: Record<string, number>, smooth: boolean, nextTempo?: number) => {
       latest = params;
       if (nextTempo !== undefined) currentTempo = nextTempo;
-      setNodeParam(preA.gain, dbToGain((readParam(def, params, 'gainA') / 100) * 34), ctx, smooth);
-      setNodeParam(preB.gain, dbToGain((readParam(def, params, 'gainB') / 100) * 36), ctx, smooth);
-      const mix = clamp(readParam(def, params, 'mix'), 0, 100) / 100;
-      setNodeParam(blendA.gain, 1 - mix, ctx, smooth);
-      setNodeParam(blendB.gain, mix, ctx, smooth);
-      setNodeParam(bass.gain, readParam(def, params, 'bass'), ctx, smooth);
-      setNodeParam(mid.gain, readParam(def, params, 'mid'), ctx, smooth);
-      setNodeParam(treble.gain, readParam(def, params, 'treble'), ctx, smooth);
-      setNodeParam(level.gain, dbToGain(readParam(def, params, 'level')), ctx, smooth);
+      setNodeParam(highPre.gain, dbToGain(9 + (readParam(def, params, 'gain') / 100) * 27), ctx, smooth);
+      setNodeParam(crunchPre.gain, dbToGain(2 + (readParam(def, params, 'crunchGain') / 100) * 28), ctx, smooth);
+      setNodeParam(crunchLevel.gain, dbToGain(readParam(def, params, 'crunchVol')), ctx, smooth);
+      const blend = clamp(readParam(def, params, 'blend'), 0, 100) / 100;
+      setNodeParam(crunchMix.gain, 1 - blend, ctx, smooth);
+      setNodeParam(highMix.gain, blend, ctx, smooth);
+      setNodeParam(tone.gain, dookieToneDb(readParam(def, params, 'tone')), ctx, smooth);
+      setNodeParam(scoop.gain, readParam(def, params, 'scoop') >= 0.5 ? -8 : 0, ctx, smooth);
+      setNodeParam(output.gain, dbToGain(readParam(def, params, 'output')), ctx, smooth);
     };
     update(instance.params, false);
     const automate: BuiltEffect['automate'] = (key, points, startFrom, when) => {
       const fallback = readParam(def, latest, key);
-      if (key === 'mix') {
-        scheduleAutomationParam(blendA.gain, points, fallback, startFrom, when, (v) => 1 - clamp(v, 0, 100) / 100);
-        scheduleAutomationParam(blendB.gain, points, fallback, startFrom, when, (v) => clamp(v, 0, 100) / 100);
+      if (key === 'blend') {
+        scheduleAutomationParam(crunchMix.gain, points, fallback, startFrom, when, (v) => 1 - clamp(v, 0, 100) / 100);
+        scheduleAutomationParam(highMix.gain, points, fallback, startFrom, when, (v) => clamp(v, 0, 100) / 100);
         return true;
       }
       const map: Record<string, { param: AudioParam; map: (value: number) => number }> = {
-        gainA: { param: preA.gain, map: (v) => dbToGain((clamp(v, 0, 100) / 100) * 34) },
-        gainB: { param: preB.gain, map: (v) => dbToGain((clamp(v, 0, 100) / 100) * 36) },
-        bass: { param: bass.gain, map: (v) => v },
-        mid: { param: mid.gain, map: (v) => v },
-        treble: { param: treble.gain, map: (v) => v },
-        level: { param: level.gain, map: (v) => dbToGain(v) },
+        gain: { param: highPre.gain, map: (v) => dbToGain(9 + (clamp(v, 0, 100) / 100) * 27) },
+        crunchGain: { param: crunchPre.gain, map: (v) => dbToGain(2 + (clamp(v, 0, 100) / 100) * 28) },
+        crunchVol: { param: crunchLevel.gain, map: (v) => dbToGain(v) },
+        tone: { param: tone.gain, map: (v) => dookieToneDb(v) },
+        output: { param: output.gain, map: (v) => dbToGain(v) },
       };
       const target = map[key];
       if (!target) return false;
@@ -854,30 +877,32 @@ export function createBuiltEffect(
     return {
       instanceId: instance.id,
       input,
-      output: level,
+      output,
       params: latest,
       update,
       automate,
       dispose: () =>
         disconnectNodes([
           input,
-          preA,
-          hpA,
-          biteA,
-          shaperA,
-          dcA,
-          blendA,
-          preB,
-          hpB,
-          fatB,
-          shaperB,
-          dcB,
-          blendB,
+          highPre,
+          highHp,
+          highScoop,
+          highShaper,
+          highDc,
+          highLp,
+          highMix,
+          crunchPre,
+          crunchHp,
+          crunchMid,
+          crunchShaper,
+          crunchDc,
+          crunchLp,
+          crunchMix,
+          crunchLevel,
           sum,
-          bass,
-          mid,
-          treble,
-          level,
+          tone,
+          scoop,
+          output,
         ]),
     };
   }
