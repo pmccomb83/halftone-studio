@@ -8,6 +8,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
+  SelectValue,
 } from '@/components/ui/select';
 
 function DeviceIcon({ kind }: { kind: DeviceIconKind }) {
@@ -78,9 +79,10 @@ export function DeviceSelect({
           <DeviceIcon kind={iconKind} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-[15.5px] leading-normal font-[650] tracking-[-0.012em] text-foreground">
-            {shown ? shown.label : placeholder}
-          </span>
+          <SelectValue
+            placeholder={placeholder}
+            className="truncate text-[15.5px] leading-normal font-[650] tracking-[-0.012em] text-foreground"
+          />
           <span className="truncate text-[11.5px] leading-normal text-muted-foreground">
             {metaParts.join(' · ')}
           </span>
