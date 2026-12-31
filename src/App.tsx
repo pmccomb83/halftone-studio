@@ -28,6 +28,8 @@ import {
   autoMaster,
   bounceTrackEffects,
   exportBufferChannels,
+  INPUT_GAIN_MAX_DB,
+  INPUT_GAIN_MIN_DB,
   renderMasteredMix,
   renderTrackStem,
   StudioEngine,
@@ -1780,7 +1782,7 @@ export default function App() {
                 ? legacyDoc.outputId
                 : 'default',
             inputGainDb: isFiniteNumber(legacyDoc.inputGainDb)
-              ? clamp(legacyDoc.inputGainDb, -12, 12)
+              ? clamp(legacyDoc.inputGainDb, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB)
               : 0,
             inputAutoGain:
               typeof legacyDoc.inputAutoGain === 'boolean' ? legacyDoc.inputAutoGain : true,
@@ -1836,7 +1838,7 @@ export default function App() {
       const savedOutputId =
         typeof settings?.outputId === 'string' && settings.outputId ? settings.outputId : 'default';
       const savedGain = isFiniteNumber(settings?.inputGainDb)
-        ? clamp(settings.inputGainDb, -12, 12)
+        ? clamp(settings.inputGainDb, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB)
         : 0;
       const savedAutoGain =
         typeof settings?.inputAutoGain === 'boolean' ? settings.inputAutoGain : true;
@@ -4590,8 +4592,8 @@ export default function App() {
                           </div>
                         </div>
                         <Slider
-                          min={-12}
-                          max={12}
+                          min={INPUT_GAIN_MIN_DB}
+                          max={INPUT_GAIN_MAX_DB}
                           step={0.5}
                           value={[inputGainDb]}
                           disabled={inputAutoGain}

@@ -93,6 +93,9 @@ type EngineCallbacks = {
   onInputGainAdjusted?: (gainDb: number) => void;
 };
 
+/** Lowest and highest input gain the user can set with the slider, in dB. */
+export const INPUT_GAIN_MIN_DB = -36;
+export const INPUT_GAIN_MAX_DB = 12;
 /** Peak level the auto gain holds the input under (-3 dBFS), leaving headroom for effects. */
 const AUTO_GAIN_TARGET_PEAK = 0.71;
 /** How often auto gain checks the input peak, in milliseconds. Shorter than the analyser window. */
@@ -987,7 +990,7 @@ export class StudioEngine {
 
   /** The gain the user set with the slider. Auto gain may lower it to avoid clipping. */
   setInputGain(db: number): void {
-    this.inputGainDb = clamp(Number.isFinite(db) ? db : 0, -12, 12);
+    this.inputGainDb = clamp(Number.isFinite(db) ? db : 0, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB);
     this.applyInputGain();
   }
 
@@ -1023,7 +1026,7 @@ export class StudioEngine {
   }
 
   private effectiveInputGainDb(): number {
-    return clamp(this.inputGainDb + this.inputAutoTrimDb, -36, 12);
+    return clamp(this.inputGainDb + this.inputAutoTrimDb, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB);
   }
 
   private applyInputGain(smooth = 0.015): void {
