@@ -14,6 +14,22 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.11.0',
+    date: '2026-12-31',
+    title: 'Track effects',
+    summary:
+      'Add built-in track effects, and fix the Audio setup device dropdowns.',
+    groups: [
+      {
+        title: 'Changes',
+        items: [
+          'Add built-in track effects: EQ, compressor, distortion, delay, reverb and amp.',
+          'Fix the Audio setup input and output device dropdowns.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.10.0',
     date: '2026-12-31',
     title: 'Phone Studio layout and desktop update fix',

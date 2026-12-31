@@ -11,6 +11,7 @@ import {
   Pencil,
   Plus,
   Scissors,
+  SlidersHorizontal,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -84,6 +85,7 @@ type ArrangementProps = {
   onDuplicateTrack: (trackId: string) => void;
   onReorderTrack: (trackId: string, toIndex: number) => void;
   onExportTrack: (trackId: string) => void;
+  onOpenEffects: (trackId: string) => void;
   onMoveClip: (trackId: string, clipId: string, start: number) => void;
   onTrimClip: (
     trackId: string,
@@ -378,6 +380,7 @@ type TrackHeaderProps = {
   onDelete: (trackId: string) => void;
   onDuplicate: (trackId: string) => void;
   onExport: (trackId: string) => void;
+  onOpenEffects: (trackId: string) => void;
   onNewBeat: (trackId: string) => void;
   onReorderStart: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   onReorderKey: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
@@ -398,6 +401,7 @@ function TrackHeader({
   onDelete,
   onDuplicate,
   onExport,
+  onOpenEffects,
   onNewBeat,
   onReorderStart,
   onReorderKey,
@@ -527,7 +531,7 @@ function TrackHeader({
               variant="ghost"
               size="icon-xs"
               className="size-6 flex-none rounded-[7px] text-muted-foreground hover:bg-white/[0.08] hover:text-foreground data-[state=open]:bg-white/[0.08] data-[state=open]:text-foreground disabled:opacity-30 max-[760px]:size-8"
-              disabled={disabled || isRecording}
+              disabled={disabled}
               aria-label={`Track options for ${track.name}`}
               title="Track options"
             >
@@ -547,8 +551,18 @@ function TrackHeader({
           >
             <DropdownMenuItem
               className={MENU_ITEM}
+              onSelect={() => onOpenEffects(track.id)}
+              disabled={disabled}
+            >
+              <SlidersHorizontal size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
+              <span>
+                Effects{(track.inserts?.length ?? 0) > 0 ? ` (${track.inserts.length})` : ''}
+              </span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className={MENU_ITEM}
               onSelect={() => onExport(track.id)}
-              disabled={track.clips.length === 0}
+              disabled={track.clips.length === 0 || isRecording}
               title={
                 track.clips.length === 0
                   ? 'Add audio to this track first'
@@ -558,13 +572,18 @@ function TrackHeader({
               <Download size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
               <span>Export track</span>
             </DropdownMenuItem>
-            <DropdownMenuItem className={MENU_ITEM} onSelect={() => onDuplicate(track.id)}>
+            <DropdownMenuItem
+              className={MENU_ITEM}
+              onSelect={() => onDuplicate(track.id)}
+              disabled={isRecording}
+            >
               <Copy size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
               <span>Duplicate</span>
             </DropdownMenuItem>
             <DropdownMenuItem
               className={cn(MENU_ITEM, MENU_DANGER)}
               onSelect={() => onDelete(track.id)}
+              disabled={isRecording}
             >
               <Trash2 size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
               <span>Delete</span>
@@ -1226,6 +1245,7 @@ export function Arrangement({
   onDuplicateTrack,
   onReorderTrack,
   onExportTrack,
+  onOpenEffects,
   onMoveClip,
   onTrimClip,
   onUpdateClip,
@@ -1698,6 +1718,7 @@ export function Arrangement({
                 onDelete={onDeleteTrack}
                 onDuplicate={onDuplicateTrack}
                 onExport={onExportTrack}
+                onOpenEffects={onOpenEffects}
                 onNewBeat={(trackId) => onOpenDrumEditor(trackId, null)}
                 onReorderStart={(event) => handleTrackReorderStart(event, track.id)}
                 onReorderKey={(event) => handleTrackReorderKey(event, track.id)}
