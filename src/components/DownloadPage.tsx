@@ -8,8 +8,38 @@ import {
   type DesktopInstaller,
   type DesktopOs,
 } from '../lib/downloads';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
 import { PageHeaderActions } from './PageHeaderActions';
 import { PageMenu } from './PageMenu';
+
+const HEADER_CLASS =
+  'sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur-md';
+const HEADER_INNER_CLASS =
+  'mx-auto flex w-full max-w-[1400px] flex-wrap items-center gap-3.5 px-4 pt-3 pb-2.5 min-[641px]:px-5 min-[761px]:px-7 min-[981px]:flex-nowrap';
+const SHELL_CLASS =
+  'mx-auto w-full max-w-[1400px] px-4 pb-2 min-[641px]:px-5 min-[761px]:px-7';
+const BRAND_CLASS = 'flex flex-none items-center gap-2';
+const CRUMB_CLASS =
+  'ml-1 inline-flex items-center gap-1.5 self-center border-l border-border pl-[18px] font-mono text-[9.5px] font-medium uppercase tracking-[0.16em] text-muted-foreground max-[430px]:ml-0 max-[430px]:pl-3';
+const EYEBROW_CLASS =
+  'inline-flex items-center gap-2 font-mono text-[9.5px] font-medium uppercase leading-tight tracking-[0.14em] text-muted-foreground';
+const TITLE_CLASS =
+  'mt-2 font-sans text-[clamp(28px,3.4vw,40px)] font-bold leading-[1.04] tracking-[-0.03em] text-foreground';
+const COPY_CLASS = 'mt-2.5 max-w-[470px] text-[13px] leading-[1.55] text-muted-foreground';
+const PICK_CLASS = 'flex min-w-0 flex-col items-start gap-2.5';
+const PICK_LABEL_CLASS =
+  'inline-flex items-center gap-1.5 font-mono text-[9.5px] font-medium uppercase tracking-[0.14em] text-muted-foreground';
+const HINT_CLASS = 'text-[11.5px] text-[var(--muted-2)]';
+const PRIMARY_CTA_CLASS =
+  'min-h-[42px] rounded-lg bg-gradient-to-b from-[#ff7a4d] to-[#ef5a32] px-[18px] text-[13px] font-semibold text-[#1d0e08] no-underline hover:from-[#ff8b60] hover:to-[#f26b45] hover:text-[#1d0e08] max-[430px]:flex-1 max-[430px]:basis-full';
+const SECONDARY_CTA_CLASS =
+  'min-h-[42px] rounded-lg border border-[var(--line-strong)] bg-[#1d2025] px-[18px] text-[13px] font-semibold text-foreground no-underline hover:border-white/30 hover:bg-[#262a31] hover:text-foreground max-[430px]:flex-1 max-[430px]:basis-full';
+const TAG_CLASS =
+  'rounded-full border-orange/35 bg-transparent px-[7px] py-[3px] font-mono text-[8.5px] font-medium uppercase tracking-[0.09em] text-orange-bright';
 
 type Props = {
   onOpenLibrary: () => void;
@@ -63,74 +93,90 @@ export function DownloadPage({
 
   return (
     <>
-      <header className="topbar shell">
-        <PageMenu current="download" onOpenLibrary={onOpenLibrary} onOpenAbout={onOpenAbout} />
-        <div className="brand">
-          <img src="/icon.svg" alt="" width={42} height={42} className="brand-mark" />
-          <span className="brand-text">
-            <span className="brand-name">halftone</span>
-            <span className="brand-tag">studio</span>
+      <header className={HEADER_CLASS}>
+        <div className={HEADER_INNER_CLASS}>
+          <PageMenu current="download" onOpenLibrary={onOpenLibrary} onOpenAbout={onOpenAbout} />
+          <div className={BRAND_CLASS}>
+            <img src="/icon.svg" alt="" width={34} height={34} className="block size-[34px] rounded-lg" />
+            <span className="flex flex-col gap-0.5 leading-none">
+              <span className="font-sans text-xl font-bold tracking-[-0.03em] text-foreground">
+                halftone
+              </span>
+              <span className="mt-0.5 pl-0.5 font-mono text-[8px] uppercase tracking-[0.2em] text-muted-foreground">
+                studio
+              </span>
+            </span>
+          </div>
+          <span className={CRUMB_CLASS}>
+            <Download size={14} strokeWidth={1.9} aria-hidden="true" />
+            Download
           </span>
+          <PageHeaderActions
+            canInstall={canInstall}
+            onInstall={onInstall}
+            showDownload={showDownload}
+            onOpenDownload={onOpenDownload}
+          />
         </div>
-        <span className="library-crumb">
-          <Download size={14} strokeWidth={1.9} aria-hidden="true" />
-          Download
-        </span>
-        <PageHeaderActions
-          canInstall={canInstall}
-          onInstall={onInstall}
-          showDownload={showDownload}
-          onOpenDownload={onOpenDownload}
-        />
       </header>
 
-      <main className="shell download-page">
-        <section className="download-hero" aria-labelledby="download-title">
-          <div className="download-hero-copy">
-            <span className="eyebrow">Desktop app</span>
-            <h2 className="download-title" id="download-title">
+      <main className={SHELL_CLASS}>
+        <section
+          className="mt-2 flex flex-wrap items-end justify-between gap-x-7 gap-y-[18px] rounded-xl border border-border bg-[radial-gradient(120%_170%_at_92%_-34%,rgba(242,107,69,0.22),transparent_58%),linear-gradient(180deg,#1f2227,#191b1f)] p-5 shadow-[0_26px_52px_-36px_rgba(0,0,0,0.85)] min-[761px]:px-7 min-[761px]:py-[26px]"
+          aria-labelledby="download-title"
+        >
+          <div className="min-w-0 max-w-[560px]">
+            <span className={EYEBROW_CLASS}>Desktop app</span>
+            <h2 className={TITLE_CLASS} id="download-title">
               Halftone Studio, on your desktop.
             </h2>
-            <p className="download-copy">
-              Run the full studio in its own window. It works offline, and every song stays on
-              this device.
+            <p className={COPY_CLASS}>
+              Run the full studio in its own window. It works offline, and every song stays on this
+              device.
             </p>
           </div>
 
-          <div className="download-pick">
+          <div className={PICK_CLASS}>
             {detectedOs === 'unknown' ? (
-              <span className="download-pick-label">Choose your platform below</span>
+              <span className={PICK_LABEL_CLASS}>Choose your platform below</span>
             ) : (
               <>
-                <span className="download-pick-label">We detected {osName}</span>
-                <div className="download-pick-actions">
+                <span className={PICK_LABEL_CLASS}>We detected {osName}</span>
+                <div className="flex flex-wrap gap-2.5 max-[430px]:w-full">
                   {recommended.map((installer, index) => (
-                    <a
+                    <Button
                       key={installer.id}
-                      className={`download-cta${index === 0 ? ' is-primary' : ''}`}
-                      href={installerUrl(installer)}
-                      title={`Download ${installer.fileName}`}
+                      asChild
+                      variant="ghost"
+                      className={index === 0 ? PRIMARY_CTA_CLASS : SECONDARY_CTA_CLASS}
                     >
-                      <Download size={16} strokeWidth={2.1} aria-hidden="true" />
-                      <span>{primaryLabel(installer)}</span>
-                    </a>
+                      <a href={installerUrl(installer)} title={`Download ${installer.fileName}`}>
+                        <Download
+                          size={16}
+                          strokeWidth={2.1}
+                          aria-hidden="true"
+                          className={index === 0 ? undefined : 'text-orange-bright'}
+                        />
+                        <span>{primaryLabel(installer)}</span>
+                      </a>
+                    </Button>
                   ))}
                 </div>
-                <span className="download-pick-hint">
-                  Not your system? Pick another installer below.
-                </span>
+                <span className={HINT_CLASS}>Not your system? Pick another installer below.</span>
               </>
             )}
           </div>
         </section>
 
-        <section className="download-platforms" aria-labelledby="download-platforms-title">
-          <div className="download-section-head">
-            <h3 id="download-platforms-title">All desktop installers</h3>
-            <p>
+        <section aria-labelledby="download-platforms-title">
+          <div className="mx-1 mt-[26px] mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5">
+            <h3 id="download-platforms-title" className="text-lg font-bold tracking-[-0.015em] text-foreground">
+              All desktop installers
+            </h3>
+            <p className="text-xs text-muted-foreground">
               Each link downloads from GitHub Releases.{' '}
               <a
-                className="download-releases-link"
+                className="font-semibold text-foreground underline-offset-2 hover:underline"
                 href={RELEASES_URL}
                 target="_blank"
                 rel="noreferrer"
@@ -140,57 +186,79 @@ export function DownloadPage({
             </p>
           </div>
 
-          <div className="download-grid">
+          <div className="grid grid-cols-1 gap-3 min-[901px]:grid-cols-3">
             {PLATFORM_IDS.map((platformOs) => {
               const installers = DESKTOP_INSTALLERS.filter(
                 (installer) => installer.os === platformOs,
               );
               const current = platformOs === detectedOs;
               return (
-                <article
+                <Card
                   key={platformOs}
-                  className={`download-card${current ? ' is-current' : ''}`}
+                  className={cn(
+                    'gap-3 rounded-[10px] border-border bg-[#1c1f24] p-4 shadow-none',
+                    current && 'border-orange/55 shadow-[inset_0_0_0_1px_rgba(242,107,69,0.22)]',
+                  )}
                 >
-                  <div className="download-card-head">
-                    <span className="download-card-icon">
+                  <CardHeader className="flex min-h-[34px] flex-row items-center gap-[9px] px-0">
+                    <span className="grid size-[34px] flex-none place-items-center rounded-lg bg-orange/15 text-orange-bright">
                       <PlatformIcon os={platformOs} />
                     </span>
-                    <h4>{PLATFORM_TITLES[platformOs]}</h4>
-                    {current ? <span className="download-tag">Your system</span> : null}
-                  </div>
-                  <ul className="download-list">
-                    {installers.map((installer) => (
-                      <li key={installer.id}>
-                        <a
-                          className="download-row"
-                          href={installerUrl(installer)}
-                          title={`Download ${installer.fileName}`}
-                        >
-                          <span className="download-row-copy">
-                            <span className="download-row-name">{installer.name}</span>
-                            <span className="download-row-detail">{installer.detail}</span>
-                          </span>
-                          <Download size={15} strokeWidth={1.9} aria-hidden="true" />
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </article>
+                    <CardTitle className="text-[15px] font-semibold leading-tight tracking-[-0.01em] text-foreground">
+                      {PLATFORM_TITLES[platformOs]}
+                    </CardTitle>
+                    {current ? (
+                      <Badge variant="outline" className={cn('ml-auto', TAG_CLASS)}>
+                        Your system
+                      </Badge>
+                    ) : null}
+                  </CardHeader>
+                  <CardContent className="px-0">
+                    <ul className="m-0 flex list-none flex-col gap-[7px] p-0">
+                      {installers.map((installer) => (
+                        <li key={installer.id}>
+                          <a
+                            className="flex items-center justify-between gap-2.5 rounded-lg border border-border bg-[#14161a] px-[11px] py-[9px] text-foreground no-underline transition-colors hover:border-[var(--line-strong)] hover:bg-[#1a1d22]"
+                            href={installerUrl(installer)}
+                            title={`Download ${installer.fileName}`}
+                          >
+                            <span className="flex min-w-0 flex-col gap-px">
+                              <span className="text-[12.5px] font-semibold">{installer.name}</span>
+                              <span className="text-[11px] text-muted-foreground">
+                                {installer.detail}
+                              </span>
+                            </span>
+                            <Download
+                              size={15}
+                              strokeWidth={1.9}
+                              className="flex-none text-orange-bright"
+                              aria-hidden="true"
+                            />
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </CardContent>
+                </Card>
               );
             })}
           </div>
         </section>
 
-        <section className="download-note" aria-label="Installer notes">
-          <TriangleAlert size={16} strokeWidth={1.9} aria-hidden="true" />
-          <p>
-            These builds are not verified by Apple or Microsoft, so your system may show a
-            warning the first time you open the app. On macOS, open System Settings, go to
-            Privacy & Security, and click Open Anyway. On Windows, click More info, then Run
-            anyway. The app asks for microphone permission when you record a take.
-          </p>
-        </section>
-
+        <Alert
+          className="mt-4 flex flex-row items-start gap-2.5 rounded-[10px] border-border bg-[#181a1e] px-[15px] py-[13px] text-xs leading-normal text-muted-foreground"
+          aria-label="Installer notes"
+        >
+          <TriangleAlert size={16} strokeWidth={1.9} aria-hidden="true" className="mt-px flex-none text-gold" />
+          <AlertDescription className="text-xs leading-normal text-muted-foreground">
+            <p>
+              These builds are not verified by Apple or Microsoft, so your system may show a
+              warning the first time you open the app. On macOS, open System Settings, go to
+              Privacy &amp; Security, and click Open Anyway. On Windows, click More info, then Run
+              anyway. The app asks for microphone permission when you record a take.
+            </p>
+          </AlertDescription>
+        </Alert>
       </main>
     </>
   );

@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
-import { createPortal } from 'react-dom';
 import {
-  Check,
   ClipboardPaste,
   Copy,
   Download,
@@ -19,7 +17,26 @@ import {
 import type { StudioEngine } from '../audio/engine';
 import { clipPeakBuckets } from '../audio/peaks';
 import { MiniWave } from './MiniWave';
-import { useDraggableModal } from '../lib/useDraggableModal';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { Slider } from '@/components/ui/slider';
+import { cn } from '@/lib/utils';
 import type { AudioClip, DrumTimeSignature, LoopRange, Track } from '../types';
 import {
   clamp,
@@ -130,6 +147,105 @@ type DragState = {
   el: HTMLDivElement;
 };
 
+/* Shared Tailwind class strings for the dark studio menus and small controls. */
+
+const MENU_CONTENT =
+  'z-[1000] rounded-[10px] border-[var(--line-strong)] bg-[#1b1e23] p-1.5 text-[var(--ink-soft)] shadow-[0_18px_40px_-16px_rgba(0,0,0,0.85)]';
+const MENU_ITEM =
+  'gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-soft)] focus:bg-white/[0.07] focus:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-40';
+const MENU_SHORTCUT =
+  'ml-auto pl-3 font-mono text-[8px] tracking-[0.02em] text-[var(--muted-2)]';
+const MENU_DANGER =
+  'text-[#ff9c8a] focus:bg-[#e05a44]/[0.16] focus:text-[#ffb5a6]';
+const MENU_ICON = 'size-3.5 text-current';
+
+const MS_BUTTON =
+  'h-[21px] w-[21px] rounded-[5px] border border-border bg-[#22262c] p-0 font-mono text-[8.5px] leading-none font-bold text-muted-foreground shadow-none hover:border-[var(--line-strong)] hover:bg-[#22262c] hover:text-foreground disabled:opacity-30 max-[760px]:h-8 max-[760px]:w-8 max-[760px]:rounded-md max-[760px]:text-[10.5px]';
+const MS_MUTE_ON =
+  'border-[#f0ede7] bg-[#f0ede7] text-[#17181b] hover:border-[#f0ede7] hover:bg-[#f0ede7] hover:text-[#17181b]';
+const MS_SOLO_ON =
+  'border-[#d59631] bg-[#e2a13c] text-[#25190a] hover:border-[#d59631] hover:bg-[#e2a13c] hover:text-[#25190a]';
+
+const HORIZONTAL_SLIDER =
+  'flex-1 min-w-[36px] [&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-track]]:bg-white/15 [&_[data-slot=slider-range]]:bg-[var(--ink-soft)] [&_[data-slot=slider-thumb]]:size-2.5 [&_[data-slot=slider-thumb]]:border-[var(--ink-soft)] [&_[data-slot=slider-thumb]]:bg-[#16181c] max-[760px]:h-8 max-[760px]:[&_[data-slot=slider-thumb]]:size-3.5';
+
+const VERTICAL_SLIDER =
+  'mx-auto flex h-[108px]! min-h-0! w-[34px]! justify-center [&_[data-slot=slider-track]]:w-1 [&_[data-slot=slider-track]]:bg-white/15 [&_[data-slot=slider-range]]:bg-[var(--ink-soft)] [&_[data-slot=slider-thumb]]:h-3 [&_[data-slot=slider-thumb]]:w-5 [&_[data-slot=slider-thumb]]:rounded-[4px] [&_[data-slot=slider-thumb]]:border [&_[data-slot=slider-thumb]]:border-[var(--ink-soft)] [&_[data-slot=slider-thumb]]:bg-[linear-gradient(90deg,transparent_0_44%,#e8e6e1_44%_56%,transparent_56%),#2a2e35]';
+
+const TRACK_NAME_INPUT =
+  'h-6 min-w-0 flex-1 rounded-md border-transparent bg-transparent px-1 text-xs font-semibold tracking-[-0.005em] text-foreground shadow-none hover:border-border focus-visible:border-[var(--line-strong)] focus-visible:bg-[#14161a] focus-visible:ring-2 focus-visible:ring-orange/25 max-[760px]:h-8 max-[760px]:text-[13px]';
+const TRACK_FIELD =
+  'inline-flex h-6 flex-none items-center rounded-md border border-transparent bg-transparent px-1 text-xs font-semibold tracking-[-0.005em] text-foreground hover:border-border focus-within:border-[var(--line-strong)] focus-within:bg-[#14161a] focus-within:ring-2 focus-within:ring-orange/25 max-[760px]:h-8';
+const NUMBER_INPUT =
+  'h-6 rounded-none border-0 bg-transparent p-0 text-left text-xs font-semibold tracking-[-0.005em] text-foreground shadow-none focus-visible:border-transparent focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
+
+type NumberFieldProps = {
+  value: number;
+  min: number;
+  max: number;
+  onCommit: (value: number) => void;
+  disabled?: boolean;
+  className?: string;
+  styleForText?: (text: string) => CSSProperties;
+  ariaLabel: string;
+  title: string;
+};
+
+/**
+ * Whole-number field that lets the text be cleared or half typed (like "-" or an
+ * empty field) without snapping back to the old value. A valid number is applied
+ * as it is typed; an empty or invalid text is dropped on blur and the field shows
+ * the current value again.
+ */
+function NumberField({
+  value,
+  min,
+  max,
+  onCommit,
+  disabled,
+  className,
+  styleForText,
+  ariaLabel,
+  title,
+}: NumberFieldProps) {
+  const [text, setText] = useState<string | null>(null);
+  const shown = text ?? String(value);
+  return (
+    <Input
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      step={1}
+      value={shown}
+      disabled={disabled}
+      onChange={(event) => {
+        const raw = event.target.value;
+        setText(raw);
+        const parsed = Number(raw);
+        if (raw.trim() !== '' && Number.isFinite(parsed)) {
+          onCommit(clamp(Math.round(parsed), min, max));
+        }
+      }}
+      onFocus={(event) => event.currentTarget.select()}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.currentTarget.blur();
+        } else if (event.key === 'Escape') {
+          setText(null);
+          event.currentTarget.blur();
+        }
+      }}
+      onBlur={() => setText(null)}
+      className={cn(NUMBER_INPUT, className)}
+      style={styleForText ? styleForText(shown) : undefined}
+      aria-label={ariaLabel}
+      title={title}
+    />
+  );
+}
+
 function hexToRgba(hex: string, alpha: number): string {
   const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
   if (!match) return `rgba(242, 92, 51, ${alpha})`;
@@ -202,7 +318,7 @@ function PanDial({ value, disabled, label, onChange }: PanDialProps) {
 
   return (
     <div
-      className={`pan-dial${Math.abs(value) < 0.04 ? ' is-center' : ''}`}
+      className="relative size-[26px] flex-none cursor-ns-resize touch-none rounded-full border border-border bg-[radial-gradient(circle_at_50%_35%,#2c3139,#17191d_72%)] outline-none hover:border-[var(--line-strong)] focus-visible:border-[var(--line-strong)] focus-visible:shadow-[0_0_0_2px_rgba(242,107,69,0.35)] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       role="slider"
       tabIndex={disabled ? -1 : 0}
       aria-label={label}
@@ -221,10 +337,15 @@ function PanDial({ value, disabled, label, onChange }: PanDialProps) {
         if (!disabled) setPan(0);
       }}
     >
-      <svg viewBox="0 0 32 32" aria-hidden="true">
-        <circle className="pan-dial-track" cx="16" cy="16" r="12" />
+      <svg className="absolute inset-0 size-full" viewBox="0 0 32 32" aria-hidden="true">
         <circle
-          className="pan-dial-value"
+          className="fill-none stroke-white/[0.14] [stroke-width:2.4]"
+          cx="16"
+          cy="16"
+          r="12"
+        />
+        <circle
+          className="fill-none stroke-orange-bright [stroke-width:2.4] [stroke-linecap:round]"
           cx="16"
           cy="16"
           r="12"
@@ -234,7 +355,7 @@ function PanDial({ value, disabled, label, onChange }: PanDialProps) {
         />
       </svg>
       <span
-        className="pan-dial-pointer"
+        className="pointer-events-none absolute top-1/2 left-1/2 -mt-[3.5px] -ml-px h-[7px] w-0.5 origin-center rounded-sm bg-foreground"
         aria-hidden="true"
         style={{ transform: `rotate(${angle}deg) translateY(-8px)` }}
       />
@@ -282,85 +403,53 @@ function TrackHeader({
   onReorderKey,
 }: TrackHeaderProps) {
   const audible = !track.muted && (!anySolo || track.soloed);
-  const volumeFill = `${Math.min(100, (track.volume / 1.5) * 100)}%`;
-  const panText = String(Math.round(track.pan * 100));
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (menuRef.current?.contains(target) || menuButtonRef.current?.contains(target)) return;
-      setMenuOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setMenuOpen(false);
-        menuButtonRef.current?.focus();
-      }
-    };
-    const onDismiss = () => setMenuOpen(false);
-    const onScroll = (event: Event) => {
-      const target = event.target;
-      if (
-        target instanceof HTMLElement &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-      ) {
-        return;
-      }
-      setMenuOpen(false);
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('resize', onDismiss);
-    window.addEventListener('scroll', onScroll, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('resize', onDismiss);
-      window.removeEventListener('scroll', onScroll, true);
-    };
-  }, [menuOpen]);
-
-  const toggleMenu = () => {
-    if (menuOpen) {
-      setMenuOpen(false);
-      return;
-    }
-    const rect = menuButtonRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    setMenuPos({ top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) });
-    setMenuOpen(true);
-  };
 
   return (
     <div
-      className={`track-header${audible ? '' : ' is-silent'}${armed ? ' is-armed' : ''}${track.kind === 'drum' ? ' is-drum' : ''}${dragging ? ' is-dragging' : ''}${dropHint ? ` is-drop-${dropHint}` : ''}`}
+      className={cn(
+        'relative flex h-[var(--lane-h)] flex-col justify-between gap-1 border-b border-white/[0.07] px-2 pt-[7px] pb-1.5 transition-[background,opacity] select-none',
+        armed && 'bg-gradient-to-r from-orange/15 to-white/[0.02] shadow-[inset_3px_0_0_var(--track-color)]',
+        dragging && 'opacity-55',
+      )}
       style={{ '--track-color': track.color } as CSSProperties}
       data-track-id={track.id}
       onClick={() => onArm(track.id)}
     >
-      <div className="th-top">
-        <button
+      {dropHint ? (
+        <span
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute inset-x-0 z-[4] h-[3px] rounded-full bg-orange shadow-[0_0_0_2px_rgba(242,92,51,0.25)]',
+            dropHint === 'before' ? 'top-0' : 'bottom-0',
+          )}
+        />
+      ) : null}
+      <div className="flex h-6 min-w-0 items-center gap-1 max-[760px]:h-8">
+        <Button
           type="button"
-          className="th-grip"
+          variant="ghost"
+          size="icon-xs"
+          className="h-6 w-4 flex-none cursor-grab touch-none rounded-md p-0 text-muted-foreground select-none hover:bg-white/[0.08] hover:text-foreground active:cursor-grabbing disabled:cursor-default disabled:opacity-30 max-[760px]:h-8 max-[760px]:w-6"
           onPointerDown={onReorderStart}
           onKeyDown={onReorderKey}
           disabled={!canReorder}
           aria-label={`Reorder ${track.name.trim() || `track ${index + 1}`}. Drag, or press Up or Down arrow.`}
           title="Drag to reorder track"
         >
-          <GripVertical size={14} strokeWidth={1.9} aria-hidden="true" />
-        </button>
-        <span className="th-index" aria-hidden="true">
+          <GripVertical size={14} strokeWidth={1.9} className="size-3.5" aria-hidden="true" />
+        </Button>
+        <span
+          className="flex-none font-mono text-[8.5px] font-medium tracking-[0.02em] text-[var(--muted-2)]"
+          aria-hidden="true"
+        >
           {String(index + 1).padStart(2, '0')}
         </span>
-        <span className="th-swatch" aria-hidden="true" />
-        <input
-          className="th-name"
+        <span
+          className="size-2 flex-none rounded-full bg-[var(--track-color)] shadow-[0_0_0_3px_rgba(255,255,255,0.06)]"
+          aria-hidden="true"
+        />
+        <Input
+          className={cn(TRACK_NAME_INPUT, !audible && 'opacity-55')}
           value={track.name}
           onChange={(event) => onUpdate(track.id, { name: event.target.value })}
           onKeyDown={(event) => {
@@ -385,10 +474,16 @@ function TrackHeader({
           spellCheck={false}
           aria-label={`Track name for track ${index + 1}`}
         />
-        <div className="th-ms-group" role="group" aria-label={`Mute and solo for ${track.name}`}>
-          <button
+        <div
+          className="inline-flex flex-none items-center gap-0.5"
+          role="group"
+          aria-label={`Mute and solo for ${track.name}`}
+        >
+          <Button
             type="button"
-            className={`ms-btn mute-btn${track.muted ? ' is-active' : ''}`}
+            variant="outline"
+            size="icon-xs"
+            className={cn(MS_BUTTON, track.muted && MS_MUTE_ON)}
             onClick={() => onUpdate(track.id, { muted: !track.muted })}
             disabled={disabled}
             aria-pressed={track.muted}
@@ -396,10 +491,12 @@ function TrackHeader({
             title="Mute"
           >
             M
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className={`ms-btn solo-btn${track.soloed ? ' is-active' : ''}`}
+            variant="outline"
+            size="icon-xs"
+            className={cn(MS_BUTTON, track.soloed && MS_SOLO_ON)}
             onClick={() => onUpdate(track.id, { soloed: !track.soloed })}
             disabled={disabled}
             aria-pressed={track.soloed}
@@ -407,141 +504,125 @@ function TrackHeader({
             title="Solo"
           >
             S
-          </button>
+          </Button>
         </div>
         {track.kind === 'drum' ? (
-          <button
+          <Button
             type="button"
-            className="th-beat"
+            variant="ghost"
+            size="icon-xs"
+            className="size-6 flex-none rounded-[7px] bg-[color-mix(in_srgb,var(--track-color)_16%,transparent)] text-[var(--track-color)] hover:bg-[color-mix(in_srgb,var(--track-color)_30%,transparent)] hover:text-foreground disabled:opacity-30 max-[760px]:size-8"
             onClick={() => onNewBeat(track.id)}
             disabled={disabled || isRecording}
             aria-label={`New beat on ${track.name}`}
             title="Open the drum machine and add a beat"
           >
-            <Drum size={13} strokeWidth={1.8} aria-hidden="true" />
-          </button>
+            <Drum size={13} strokeWidth={1.8} className="size-[13px]" aria-hidden="true" />
+          </Button>
         ) : null}
-        <button
-          type="button"
-          className={`th-more${menuOpen ? ' is-open' : ''}`}
-          ref={menuButtonRef}
-          onClick={toggleMenu}
-          disabled={disabled || isRecording}
-          aria-label={`Track options for ${track.name}`}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          title="Track options"
-        >
-          <EllipsisVertical size={14} strokeWidth={1.9} aria-hidden="true" />
-        </button>
-        {menuOpen && menuPos
-          ? createPortal(
-              <div
-                className="track-menu"
-                role="menu"
-                aria-label={`Options for ${track.name}`}
-                ref={menuRef}
-                style={{ top: menuPos.top, right: menuPos.right }}
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="track-menu-item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onExport(track.id);
-                  }}
-                  disabled={track.clips.length === 0}
-                  title={track.clips.length === 0 ? 'Add audio to this track first' : 'Export this track as a WAV'}
-                >
-                  <Download size={14} strokeWidth={1.8} aria-hidden="true" />
-                  <span>Export track</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="track-menu-item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onDuplicate(track.id);
-                  }}
-                >
-                  <Copy size={14} strokeWidth={1.8} aria-hidden="true" />
-                  <span>Duplicate</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="track-menu-item is-danger"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onDelete(track.id);
-                  }}
-                >
-                  <Trash2 size={14} strokeWidth={1.8} aria-hidden="true" />
-                  <span>Delete</span>
-                </button>
-              </div>,
-              document.body,
-            )
-          : null}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="size-6 flex-none rounded-[7px] text-muted-foreground hover:bg-white/[0.08] hover:text-foreground data-[state=open]:bg-white/[0.08] data-[state=open]:text-foreground disabled:opacity-30 max-[760px]:size-8"
+              disabled={disabled || isRecording}
+              aria-label={`Track options for ${track.name}`}
+              title="Track options"
+            >
+              <EllipsisVertical
+                size={14}
+                strokeWidth={1.9}
+                className="size-3.5"
+                aria-hidden="true"
+              />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            sideOffset={4}
+            aria-label={`Options for ${track.name}`}
+            className={cn(MENU_CONTENT, 'min-w-[168px]')}
+          >
+            <DropdownMenuItem
+              className={MENU_ITEM}
+              onSelect={() => onExport(track.id)}
+              disabled={track.clips.length === 0}
+              title={
+                track.clips.length === 0
+                  ? 'Add audio to this track first'
+                  : 'Export this track as a WAV'
+              }
+            >
+              <Download size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
+              <span>Export track</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem className={MENU_ITEM} onSelect={() => onDuplicate(track.id)}>
+              <Copy size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
+              <span>Duplicate</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className={cn(MENU_ITEM, MENU_DANGER)}
+              onSelect={() => onDelete(track.id)}
+            >
+              <Trash2 size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
+              <span>Delete</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
-      <div className="th-actions">
-        <div className="th-control th-volume">
-          <span className="th-control-label">Vol</span>
-          <input
-            type="range"
-            className="mini-range"
+      <div className="mt-0.5 flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <span className="flex-none font-mono text-[7.5px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
+            Vol
+          </span>
+          <Slider
             min={0}
             max={1.5}
             step={0.01}
-            value={track.volume}
-            onChange={(event) => onUpdate(track.id, { volume: Number(event.target.value) })}
-            style={{ '--fill': volumeFill } as CSSProperties}
+            value={[track.volume]}
+            onValueChange={(values) =>
+              onUpdate(track.id, { volume: values[0] ?? track.volume })
+            }
             disabled={disabled}
             aria-label={`Volume slider for ${track.name}`}
+            className={HORIZONTAL_SLIDER}
           />
-          <label className="th-num">
-            <input
-              type="number"
+          <label className={TRACK_FIELD}>
+            <NumberField
+              value={Math.round(track.volume * 100)}
               min={0}
               max={150}
-              step={1}
-              value={Math.round(track.volume * 100)}
+              onCommit={(next) => onUpdate(track.id, { volume: clamp(next / 100, 0, 1.5) })}
               disabled={disabled}
-              onChange={(event) => {
-                const value = event.target.valueAsNumber;
-                if (Number.isFinite(value)) onUpdate(track.id, { volume: clamp(value / 100, 0, 1.5) });
-              }}
-              aria-label={`Volume percent for ${track.name}`}
+              className="w-[28px]"
+              ariaLabel={`Volume percent for ${track.name}`}
               title="Volume percent, from 0 to 150"
             />
-            <span>%</span>
+            <span className="text-[9px] font-medium text-muted-foreground">%</span>
           </label>
         </div>
-        <div className="th-control th-pan-control">
-          <span className="th-control-label">Pan</span>
+        <div className="flex flex-none items-center gap-[3px]">
+          <span className="flex-none font-mono text-[7.5px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
+            Pan
+          </span>
           <PanDial
             value={track.pan}
             disabled={disabled}
             label={`Pan dial for ${track.name}`}
             onChange={(pan) => onUpdate(track.id, { pan })}
           />
-          <label className="th-num th-pan-num">
-            <input
-              type="number"
+          <label className={TRACK_FIELD}>
+            <NumberField
+              value={Math.round(track.pan * 100)}
               min={-100}
               max={100}
-              step={1}
-              value={panText}
-              style={{ width: `${Math.max(2, panText.length)}ch` }}
+              onCommit={(next) => onUpdate(track.id, { pan: clamp(next / 100, -1, 1) })}
               disabled={disabled}
-              onChange={(event) => {
-                const value = event.target.valueAsNumber;
-                if (Number.isFinite(value)) onUpdate(track.id, { pan: clamp(value / 100, -1, 1) });
-              }}
-              aria-label={`Pan for ${track.name}, minus 100 is full left and 100 is full right`}
+              styleForText={(text) => ({ width: `${Math.max(2, text.length)}ch` })}
+              ariaLabel={`Pan for ${track.name}, minus 100 is full left and 100 is full right`}
               title={`Pan: ${formatPan(track.pan)}. Enter -100 for full left, 0 for center, 100 for full right.`}
             />
           </label>
@@ -559,6 +640,7 @@ type ClipViewProps = {
   clip: AudioClip;
   track: Track;
   selected: boolean;
+  audible: boolean;
   visibleDuration: number;
   disabled: boolean;
   onSelect: () => void;
@@ -574,6 +656,7 @@ function ClipView({
   clip,
   track,
   selected,
+  audible,
   visibleDuration,
   disabled,
   onSelect,
@@ -613,11 +696,11 @@ function ClipView({
     }
     onSelect();
     const el = clipRef.current;
-    const lane = el?.closest<HTMLElement>('.daw-lane');
+    const lane = el?.closest<HTMLElement>('[data-lane]');
     if (!el || !lane) return;
     const rect = lane.getBoundingClientRect();
     if (rect.width <= 0) return;
-    if (mode === 'move') lane.classList.add('is-clip-dragging');
+    if (mode === 'move') lane.dataset.clipDragging = 'true';
     dragRef.current = {
       mode,
       pointerId: event.pointerId,
@@ -648,7 +731,7 @@ function ClipView({
         const current = dragRef.current;
         if (!current || current.moved || current.pointerId !== pointerId) return;
         dragRef.current = null;
-        current.originLane.classList.remove('is-clip-dragging');
+        delete current.originLane.dataset.clipDragging;
         try {
           el.releasePointerCapture(pointerId);
         } catch {
@@ -680,8 +763,8 @@ function ClipView({
       const nextTrackId = hit && hit.trackId !== track.id ? hit.trackId : null;
       const nextLane = nextTrackId ? hit?.lane ?? null : null;
       if (nextLane !== drag.targetLane) {
-        drag.targetLane?.classList.remove('is-clip-target');
-        nextLane?.classList.add('is-clip-target');
+        if (drag.targetLane) delete drag.targetLane.dataset.clipTarget;
+        if (nextLane) nextLane.dataset.clipTarget = 'true';
         drag.targetLane = nextLane;
         drag.targetTrackId = nextTrackId;
       }
@@ -723,7 +806,7 @@ function ClipView({
     drag.el.style.transform = '';
     drag.el.style.left = left;
     drag.el.style.width = width;
-    drag.originLane.classList.remove('is-clip-dragging');
+    delete drag.originLane.dataset.clipDragging;
   };
 
   const finishDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -742,8 +825,8 @@ function ClipView({
       return;
     }
     if (drag.mode === 'move') {
-      drag.targetLane?.classList.remove('is-clip-target');
-      drag.originLane.classList.remove('is-clip-dragging');
+      if (drag.targetLane) delete drag.targetLane.dataset.clipTarget;
+      delete drag.originLane.dataset.clipDragging;
       const targetTrackId = drag.targetTrackId;
       drag.targetTrackId = null;
       drag.targetLane = null;
@@ -771,11 +854,11 @@ function ClipView({
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
-    drag.targetLane?.classList.remove('is-clip-target');
+    if (drag.targetLane) delete drag.targetLane.dataset.clipTarget;
+    delete drag.originLane.dataset.clipDragging;
     drag.el.style.transform = '';
     drag.el.style.left = left;
     drag.el.style.width = width;
-    drag.originLane.classList.remove('is-clip-dragging');
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -788,11 +871,19 @@ function ClipView({
   };
 
   const gainLabel = Math.abs(clip.gainDb) >= 0.05 ? formatSigned(clip.gainDb, 1, ' dB') : '';
+  const handleBase =
+    'absolute inset-y-0 z-[3] w-[7px] cursor-ew-resize opacity-0 pointer-events-none transition-opacity duration-150 after:absolute after:top-1/2 after:left-[40%] after:h-[18px] after:w-0.5 after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:bg-white/55 after:content-[""]';
 
   return (
     <div
       ref={clipRef}
-      className={`clip${selected ? ' is-selected' : ''}${disabled ? ' is-locked' : ''}${clip.drum ? ' clip-drum' : ''}`}
+      className={cn(
+        'group absolute inset-y-[9px] z-[2] flex min-w-[6px] cursor-grab touch-none flex-col overflow-hidden rounded-[10px] border border-solid shadow-[0_1px_0_rgba(255,255,255,0.12)_inset,0_7px_14px_-12px_rgba(0,0,0,0.85)] transition-[box-shadow,opacity] select-none [container-type:inline-size] [background-image:linear-gradient(180deg,rgba(255,255,255,0.08),rgba(0,0,0,0.16))] before:absolute before:inset-y-0 before:left-0 before:z-[1] before:w-[3px] before:bg-[var(--clip-color)] hover:z-[4] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-orange',
+        selected &&
+          'z-[6] shadow-[0_12px_22px_-14px_rgba(0,0,0,0.7)] outline-2 outline-[#f1eee8] outline-offset-1',
+        disabled && 'cursor-default',
+        !audible && !selected && 'opacity-[0.48]',
+      )}
       style={
         {
           left,
@@ -826,18 +917,54 @@ function ClipView({
       }}
       onKeyDown={onKeyDown}
     >
-      <div className="clip-top">
-        <span className="clip-name">
-          {clip.drum ? <Drum size={10} strokeWidth={2} aria-hidden="true" /> : null}
-          <span>{clip.name.trim() || 'Clip'}</span>
+      <div
+        className={cn(
+          'pointer-events-none relative z-[1] flex min-h-[19px] flex-none items-center justify-between gap-1.5 bg-[rgba(10,11,14,0.4)] py-px text-[10px] leading-[1.2] font-semibold text-[#f3f0ea] @max-[46px]:hidden',
+          selected ? 'px-[11px]' : 'pr-2 pl-[9px]',
+        )}
+      >
+        <span className="inline-flex min-w-0 items-center gap-1 overflow-hidden">
+          {clip.drum ? (
+            <Drum
+              size={10}
+              strokeWidth={2}
+              className="size-2.5 flex-none opacity-85"
+              aria-hidden="true"
+            />
+          ) : null}
+          <span className="truncate">{clip.name.trim() || 'Clip'}</span>
         </span>
-        {gainLabel ? <span className="clip-gain">{gainLabel}</span> : null}
+        {gainLabel ? (
+          <span className="flex-none font-mono text-[8px] font-medium text-white/70 @max-[78px]:hidden">
+            {gainLabel}
+          </span>
+        ) : null}
       </div>
-      <div className="clip-wave">
+      <div className="pointer-events-none relative z-[1] min-h-0 flex-1 px-[5px] pt-px pb-1 text-[var(--clip-color)] brightness-[1.22] saturate-[1.05] @max-[46px]:px-1 @max-[46px]:py-[3px] [&>svg]:size-full [&>svg]:overflow-visible">
         <MiniWave peaks={peaks} color={track.color} />
       </div>
-      <span className="clip-handle clip-handle-left" aria-hidden="true" onPointerDown={(event) => beginDrag(event, 'trim-left')} />
-      <span className="clip-handle clip-handle-right" aria-hidden="true" onPointerDown={(event) => beginDrag(event, 'trim-right')} />
+      <span
+        className={cn(
+          handleBase,
+          'left-0 z-[4]',
+          selected && 'pointer-events-auto opacity-100',
+          !selected && 'group-hover:opacity-100',
+          disabled && 'hidden',
+        )}
+        aria-hidden="true"
+        onPointerDown={(event) => beginDrag(event, 'trim-left')}
+      />
+      <span
+        className={cn(
+          handleBase,
+          'right-0 after:left-[60%]',
+          selected && 'pointer-events-auto opacity-100',
+          !selected && 'group-hover:opacity-100',
+          disabled && 'hidden',
+        )}
+        aria-hidden="true"
+        onPointerDown={(event) => beginDrag(event, 'trim-right')}
+      />
     </div>
   );
 }
@@ -863,7 +990,13 @@ function TimelinePlayhead({ engine, visibleDuration }: { engine: StudioEngine; v
     return () => window.cancelAnimationFrame(frame);
   }, [engine, visibleDuration]);
 
-  return <div className="timeline-playhead" ref={ref} aria-hidden="true" />;
+  return (
+    <div
+      className="pointer-events-none absolute -top-[var(--ruler-h)] bottom-0 left-0 z-[7] -ml-[0.75px] w-[1.5px] bg-[#ff7a52] shadow-[0_0_0_1px_rgba(0,0,0,0.35)] will-change-[left] before:absolute before:top-0 before:left-1/2 before:mt-[5px] before:size-[9px] before:-translate-x-1/2 before:rotate-45 before:rounded-[2px] before:bg-[#ff7a52] before:shadow-[0_0_0_1.5px_rgba(0,0,0,0.45)] before:content-['']"
+      ref={ref}
+      aria-hidden="true"
+    />
+  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -891,8 +1024,17 @@ function VerticalMeter({ getLevel, ariaLabel }: { getLevel: () => number; ariaLa
   }, [getLevel]);
 
   return (
-    <div className="v-meter" role="meter" aria-label={ariaLabel} aria-valuemin={-54} aria-valuemax={0}>
-      <div className="v-meter-fill" ref={fillRef} />
+    <div
+      className="relative h-[108px] w-2 flex-none overflow-hidden rounded-full bg-white/10 [-webkit-mask-image:repeating-linear-gradient(0deg,#000_0_5px,transparent_5px_8px)] [mask-image:repeating-linear-gradient(0deg,#000_0_5px,transparent_5px_8px)]"
+      role="meter"
+      aria-label={ariaLabel}
+      aria-valuemin={-54}
+      aria-valuemax={0}
+    >
+      <div
+        className="absolute inset-0 origin-bottom rounded-full bg-[linear-gradient(0deg,#407e67_0%,#6d9d6f_46%,#d9a441_74%,#f25c33_90%,#ff8f68_100%)] will-change-transform"
+        ref={fillRef}
+      />
     </div>
   );
 }
@@ -909,69 +1051,100 @@ type TrackLevelStripProps = {
 
 function TrackLevelStrip({ engine, track, index, armed, audible, disabled, onUpdate }: TrackLevelStripProps) {
   const getLevel = useCallback(() => engine.getTrackLevel(track.id), [engine, track.id]);
-  const volumeFill = `${Math.min(100, (track.volume / 1.5) * 100)}%`;
   const dbLabel = track.volume <= 0.0005 ? '−∞ dB' : formatSigned(gainToDb(track.volume), 1, ' dB');
   const name = track.name.trim() || `Track ${String(index + 1).padStart(2, '0')}`;
 
   return (
     <div
-      className={`level-strip${audible ? '' : ' is-silent'}${armed ? ' is-armed' : ''}`}
+      className={cn(
+        'relative flex w-[116px] flex-none flex-col gap-[7px] rounded-md border border-border bg-[linear-gradient(180deg,#24282f,#1e2127)] px-2 pt-2.5 pb-2 shadow-[inset_0_3px_0_var(--track-color)] transition-[opacity,border-color]',
+        armed && 'border-[var(--line-strong)] bg-[linear-gradient(180deg,#292d35,#22262c)]',
+      )}
       style={{ '--track-color': track.color } as CSSProperties}
       data-track-id={track.id}
     >
-      <div className="ls-head">
+      <div className="flex min-w-0 items-center gap-1">
         {track.kind === 'drum' ? (
-          <Drum size={11} strokeWidth={2} className="ls-kind" aria-hidden="true" />
+          <Drum
+            size={11}
+            strokeWidth={2}
+            className="size-[11px] flex-none text-[var(--track-color)]"
+            aria-hidden="true"
+          />
         ) : (
-          <span className="ls-swatch" aria-hidden="true" />
+          <span
+            className="size-1.5 flex-none rounded-full bg-[var(--track-color)]"
+            aria-hidden="true"
+          />
         )}
-        <span className="ls-index" aria-hidden="true">
+        <span
+          className="flex-none font-mono text-[8px] font-medium tracking-[0.02em] text-muted-foreground"
+          aria-hidden="true"
+        >
           {String(index + 1).padStart(2, '0')}
         </span>
-        <span className="ls-name" title={name}>
+        <span
+          className={cn(
+            'min-w-0 truncate text-[10.5px] leading-[1.2] font-semibold text-foreground',
+            !audible && 'opacity-50',
+          )}
+          title={name}
+        >
           {name}
         </span>
       </div>
-      <div className="ls-stage">
-        <div className="ls-fader-slot">
-          <input
-            type="range"
-            className="ls-fader"
+      <div className="flex items-center justify-center gap-2 py-0.5">
+        <div className={cn('relative h-[108px] w-[34px] flex-none', !audible && 'opacity-50')}>
+          <Slider
+            orientation="vertical"
             min={0}
             max={1.5}
             step={0.01}
-            value={track.volume}
-            onChange={(event) => onUpdate(track.id, { volume: Number(event.target.value) })}
-            style={{ '--fill': volumeFill } as CSSProperties}
+            value={[track.volume]}
+            onValueChange={(values) =>
+              onUpdate(track.id, { volume: values[0] ?? track.volume })
+            }
             disabled={disabled}
             aria-label={`Level for ${name}`}
             title={`${name} · ${dbLabel}`}
+            className={VERTICAL_SLIDER}
           />
         </div>
         <VerticalMeter getLevel={getLevel} ariaLabel={`${name} output level`} />
       </div>
-      <span className="ls-readout">{dbLabel}</span>
-      <div className="ls-actions">
-        <button
+      <span
+        className={cn(
+          'text-center font-mono text-[8.5px] whitespace-nowrap text-muted-foreground tabular-nums transition-opacity',
+          !audible && 'opacity-50',
+        )}
+      >
+        {dbLabel}
+      </span>
+      <div className="flex justify-center gap-[5px]">
+        <Button
           type="button"
-          className={`ms-btn mute-btn${track.muted ? ' is-active' : ''}`}
+          variant="outline"
+          size="icon-xs"
+          className={cn(MS_BUTTON, 'size-6 rounded-[7px] text-[8.5px]', track.muted && MS_MUTE_ON)}
           onClick={() => onUpdate(track.id, { muted: !track.muted })}
           aria-pressed={track.muted}
           aria-label={`Mute ${name}`}
           title="Mute"
         >
           M
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className={`ms-btn solo-btn${track.soloed ? ' is-active' : ''}`}
+          variant="outline"
+          size="icon-xs"
+          className={cn(MS_BUTTON, 'size-6 rounded-[7px] text-[8.5px]', track.soloed && MS_SOLO_ON)}
           onClick={() => onUpdate(track.id, { soloed: !track.soloed })}
           aria-pressed={track.soloed}
           aria-label={`Solo ${name}`}
           title="Solo"
         >
           S
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -988,11 +1161,16 @@ type TrackLevelsProps = {
 
 function TrackLevels({ engine, tracks, armedTrackId, anySolo, disabled, onUpdateTrack }: TrackLevelsProps) {
   return (
-    <div className="track-levels" aria-label="Track levels">
+    <div
+      className="mt-2 rounded-lg border border-border bg-[#1b1e23] p-2 max-[760px]:hidden"
+      aria-label="Track levels"
+    >
       {tracks.length === 0 ? (
-        <span className="levels-empty">Add a track to see its level.</span>
+        <span className="block px-0.5 py-1.5 text-[11px] text-[var(--muted-2)]">
+          Add a track to see its level.
+        </span>
       ) : (
-        <div className="levels-strip">
+        <div className="flex items-stretch gap-2 overflow-x-auto pb-[3px] [scrollbar-width:thin]">
           {tracks.map((track, index) => (
             <TrackLevelStrip
               key={track.id}
@@ -1107,106 +1285,32 @@ export function Arrangement({
   const [trackDropIndex, setTrackDropIndex] = useState<number | null>(null);
   const canReorderTracks = !disabled && !isRecording && !transportBusy;
   const shownLoopRange = draftRange ?? loopRange;
-  const loopStateClass = draftRange ? ' is-draft' : loopEnabled ? ' is-active' : ' is-off';
-  const [addMenuOpen, setAddMenuOpen] = useState(false);
-  const [addMenuPos, setAddMenuPos] = useState<{ top: number; left: number } | null>(null);
-  const addButtonRef = useRef<HTMLButtonElement>(null);
-  const addMenuRef = useRef<HTMLDivElement>(null);
+  const loopDraft = Boolean(draftRange);
+  const loopOff = !draftRange && !loopEnabled;
   const [clipMenu, setClipMenu] = useState<{
     x: number;
     y: number;
     trackId: string;
     clipId: string;
   } | null>(null);
-  const clipMenuRef = useRef<HTMLDivElement>(null);
   const [timelineMenu, setTimelineMenu] = useState<{ x: number; y: number } | null>(null);
-  const timelineMenuRef = useRef<HTMLDivElement>(null);
   const [renameTarget, setRenameTarget] = useState<{
     trackId: string;
     clipId: string;
     value: string;
   } | null>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
-  const renameDialogRef = useRef<HTMLDivElement>(null);
-  const renameDragProps = useDraggableModal(renameDialogRef, Boolean(renameTarget));
-
-  const closeMenus = useCallback(() => {
-    setAddMenuOpen(false);
-    setClipMenu(null);
-    setTimelineMenu(null);
-  }, []);
-
-  useEffect(() => {
-    if (!addMenuOpen && !clipMenu && !timelineMenu) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (
-        addMenuRef.current?.contains(target) ||
-        addButtonRef.current?.contains(target) ||
-        clipMenuRef.current?.contains(target) ||
-        timelineMenuRef.current?.contains(target)
-      ) {
-        return;
-      }
-      closeMenus();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeMenus();
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('resize', closeMenus);
-    window.addEventListener('scroll', closeMenus, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('resize', closeMenus);
-      window.removeEventListener('scroll', closeMenus, true);
-    };
-  }, [addMenuOpen, clipMenu, timelineMenu, closeMenus]);
 
   useEffect(() => {
     if (!renameTarget) return;
-    renameInputRef.current?.focus();
-    renameInputRef.current?.select();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setRenameTarget(null);
+    const focus = () => {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    focus();
+    const frame = window.requestAnimationFrame(focus);
+    return () => window.cancelAnimationFrame(frame);
   }, [renameTarget]);
-
-  const toggleAddMenu = () => {
-    if (addMenuOpen) {
-      setAddMenuOpen(false);
-      return;
-    }
-    const rect = addButtonRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    setClipMenu(null);
-    setAddMenuPos({ top: rect.bottom + 4, left: Math.max(8, rect.left) });
-    setAddMenuOpen(true);
-  };
-
-  const openTimelineMenu = (clientX: number, clientY: number) => {
-    setAddMenuOpen(false);
-    setClipMenu(null);
-    setTimelineMenu({
-      x: clamp(clientX, 8, Math.max(8, window.innerWidth - 216)),
-      y: clamp(clientY, 8, Math.max(8, window.innerHeight - 100)),
-    });
-  };
-
-  const openClipMenu = (trackId: string, clipId: string, clientX: number, clientY: number) => {
-    setAddMenuOpen(false);
-    setTimelineMenu(null);
-    setClipMenu({
-      x: clamp(clientX, 8, Math.max(8, window.innerWidth - 216)),
-      y: clamp(clientY, 8, Math.max(8, window.innerHeight - 300)),
-      trackId,
-      clipId,
-    });
-  };
 
   const commitRename = () => {
     if (!renameTarget) return;
@@ -1395,7 +1499,7 @@ export function Arrangement({
   };
 
   const trackDropIndexAt = useCallback((clientY: number): number => {
-    const headers = headerListRef.current?.querySelectorAll<HTMLElement>('.track-header');
+    const headers = headerListRef.current?.querySelectorAll<HTMLElement>('[data-track-id]');
     if (!headers || headers.length === 0) return 0;
     for (let i = 0; i < headers.length; i += 1) {
       const rect = headers[i].getBoundingClientRect();
@@ -1475,7 +1579,7 @@ export function Arrangement({
 
   const resolveDropTrack = useCallback(
     (clientY: number, clip: AudioClip): { trackId: string; lane: HTMLElement } | null => {
-      const lanes = lanesRef.current?.querySelectorAll<HTMLElement>('.daw-lane');
+      const lanes = lanesRef.current?.querySelectorAll<HTMLElement>('[data-lane]');
       if (!lanes) return null;
       for (const lane of lanes) {
         const rect = lane.getBoundingClientRect();
@@ -1518,79 +1622,64 @@ export function Arrangement({
     return null;
   };
 
+  const loopHandleClass =
+    'absolute inset-y-0 z-[2] w-2 cursor-ew-resize touch-none border-0 bg-transparent p-0 outline-none after:absolute after:top-1/2 after:left-1/2 after:h-3.5 after:w-[3px] after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:shadow-[0_0_0_1px_rgba(22,24,28,0.8)] after:transition-transform after:content-[""] hover:after:scale-y-115 focus-visible:after:scale-y-115';
+
   return (
-    <section className="arrangement-panel" aria-label="Arrangement" data-armed-track={armedTrackId ?? ''}>
-      <div className="daw-scroll">
-        <div className="daw">
-          <div className="daw-left" ref={headerListRef}>
-            <div className="daw-corner add-track-corner">
-              <button
-                type="button"
-                className={`add-track-btn${addMenuOpen ? ' is-open' : ''}`}
-                ref={addButtonRef}
-                onClick={toggleAddMenu}
-                disabled={disabled || isRecording || importing}
-                aria-haspopup="menu"
-                aria-expanded={addMenuOpen}
-                title="Add a track"
-              >
-                {importing ? (
-                  <LoaderCircle size={13} className="spin" aria-hidden="true" />
-                ) : (
-                  <Plus size={14} strokeWidth={2.2} aria-hidden="true" />
-                )}
-                <span>{importing ? 'Reading audio…' : 'Add track'}</span>
-              </button>
-              {addMenuOpen && addMenuPos
-                ? createPortal(
-                    <div
-                      className="track-menu add-track-menu"
-                      role="menu"
-                      aria-label="Add track"
-                      ref={addMenuRef}
-                      style={{ top: addMenuPos.top, left: addMenuPos.left }}
-                    >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="track-menu-item"
-                        onClick={() => {
-                          closeMenus();
-                          onAddTrack();
-                        }}
-                      >
-                        <Plus size={14} strokeWidth={2} aria-hidden="true" />
-                        <span>Blank</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="track-menu-item"
-                        onClick={() => {
-                          closeMenus();
-                          onImportClick();
-                        }}
-                        disabled={importing}
-                      >
-                        <Upload size={14} strokeWidth={1.8} aria-hidden="true" />
-                        <span>Import</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="track-menu-item"
-                        onClick={() => {
-                          closeMenus();
-                          onAddDrumTrack();
-                        }}
-                      >
-                        <Drum size={14} strokeWidth={1.8} aria-hidden="true" />
-                        <span>Drum track</span>
-                      </button>
-                    </div>,
-                    document.body,
-                  )
-                : null}
+    <section
+      className="flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border border-border bg-[#14161a] p-2"
+      aria-label="Arrangement"
+      data-armed-track={armedTrackId ?? ''}
+    >
+      <div className="min-h-0 flex-1 overflow-auto pb-1 [scrollbar-width:thin]">
+        <div className="flex min-w-[660px] overflow-hidden rounded-md border border-border bg-[#16181c] [--lane-h:96px] [--ruler-h:28px]">
+          <div
+            className="w-[332px] flex-none border-r border-border bg-[#1c1f24] max-[760px]:w-[288px] max-[560px]:w-[280px]"
+            ref={headerListRef}
+          >
+            <div className="flex h-[var(--ruler-h)] items-center border-b border-border bg-[#1a1d22] px-1.5">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 justify-start gap-[5px] rounded-[5px] border-[rgba(242,107,69,0.38)] bg-orange/[0.14] px-[7px] text-[10.5px] font-semibold tracking-[0.01em] text-[#ffd0bf] shadow-none hover:border-[rgba(242,107,69,0.65)] hover:bg-orange/[0.24] hover:text-[#ffe4d9] disabled:opacity-50 max-[760px]:h-7"
+                    disabled={disabled || isRecording || importing}
+                    title="Add a track"
+                  >
+                    {importing ? (
+                      <LoaderCircle size={13} className="size-[13px] animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Plus size={14} strokeWidth={2.2} className="size-3.5" aria-hidden="true" />
+                    )}
+                    <span>{importing ? 'Reading audio…' : 'Add track'}</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="start"
+                  sideOffset={4}
+                  aria-label="Add track"
+                  className={cn(MENU_CONTENT, 'min-w-[168px]')}
+                >
+                  <DropdownMenuItem className={MENU_ITEM} onSelect={onAddTrack}>
+                    <Plus size={14} strokeWidth={2} className={MENU_ICON} aria-hidden="true" />
+                    <span>Blank</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className={MENU_ITEM}
+                    onSelect={onImportClick}
+                    disabled={importing}
+                  >
+                    <Upload size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
+                    <span>Import</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className={MENU_ITEM} onSelect={onAddDrumTrack}>
+                    <Drum size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
+                    <span>Drum track</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
             {tracks.map((track, index) => (
               <TrackHeader
@@ -1617,16 +1706,19 @@ export function Arrangement({
           </div>
 
           <div
-            className="daw-right"
+            className="relative min-w-0 flex-1 bg-[#16181c]"
             onContextMenu={(event) => {
-              if ((event.target as HTMLElement).closest('.clip')) return;
+              if ((event.target as HTMLElement).closest('[data-clip-id]')) return;
               event.preventDefault();
-              openTimelineMenu(event.clientX, event.clientY);
+              setTimelineMenu({
+                x: clamp(event.clientX, 8, Math.max(8, window.innerWidth - 216)),
+                y: clamp(event.clientY, 8, Math.max(8, window.innerHeight - 100)),
+              });
             }}
           >
             <div
               ref={rulerRef}
-              className="daw-ruler"
+              className="relative h-[var(--ruler-h)] cursor-pointer touch-none overflow-hidden border-b border-border bg-[#1a1d22] select-none"
               onPointerDown={handleRulerPointerDown}
               onPointerMove={handleRulerPointerMove}
               onPointerUp={(event) => finishRulerPointer(event, false)}
@@ -1640,7 +1732,14 @@ export function Arrangement({
             >
               {shownLoopRange ? (
                 <div
-                  className={`loop-band${loopStateClass}`}
+                  className={cn(
+                    'absolute inset-y-0 z-[1] min-w-[2px] cursor-grab touch-none border-x-[1.5px] select-none transition-opacity',
+                    loopDraft
+                      ? 'cursor-grabbing border-dashed border-orange/65 bg-orange/[0.15]'
+                      : loopEnabled
+                        ? 'border-orange bg-orange/[0.26]'
+                        : 'border-[var(--muted-2)] bg-white/[0.08] opacity-55',
+                  )}
                   style={{
                     left: `${clamp(shownLoopRange.start / visibleDuration, 0, 1) * 100}%`,
                     width: `${Math.max(
@@ -1654,7 +1753,13 @@ export function Arrangement({
                 >
                   <button
                     type="button"
-                    className="loop-handle loop-handle-start"
+                    className={cn(
+                      loopHandleClass,
+                      'left-0',
+                      loopOff
+                        ? 'after:bg-[var(--muted-2)] after:shadow-none'
+                        : 'after:bg-orange',
+                    )}
                     onPointerDown={(event) => handleLoopHandlePointerDown(event, 'start')}
                     onKeyDown={(event) => nudgeLoopEdge(event, 'start')}
                     aria-label={`Loop start ${formatClock(shownLoopRange.start, true)}. Drag or use arrow keys to adjust.`}
@@ -1662,7 +1767,13 @@ export function Arrangement({
                   />
                   <button
                     type="button"
-                    className="loop-handle loop-handle-end"
+                    className={cn(
+                      loopHandleClass,
+                      'right-0',
+                      loopOff
+                        ? 'after:bg-[var(--muted-2)] after:shadow-none'
+                        : 'after:bg-orange',
+                    )}
                     onPointerDown={(event) => handleLoopHandlePointerDown(event, 'end')}
                     onKeyDown={(event) => nudgeLoopEdge(event, 'end')}
                     aria-label={`Loop end ${formatClock(shownLoopRange.end, true)}. Drag or use arrow keys to adjust.`}
@@ -1673,7 +1784,7 @@ export function Arrangement({
               {ticks.map((tick) => (
                 <span
                   key={tick.time}
-                  className="ruler-tick"
+                  className="pointer-events-none absolute inset-y-0 z-[2] flex items-center border-l border-white/10 pl-1.5 font-mono text-[8.5px] tracking-[0.01em] whitespace-nowrap text-muted-foreground"
                   style={{ left: `${(tick.time / visibleDuration) * 100}%` }}
                 >
                   {tick.label}
@@ -1681,7 +1792,7 @@ export function Arrangement({
               ))}
             </div>
 
-            <div className="daw-lanes" ref={lanesRef}>
+            <div className="relative" ref={lanesRef}>
               {tracks.map((track, index) => {
                 const audible = !track.muted && (!anySolo || track.soloed);
                 const recordingHere = isRecording && track.id === armedTrackId;
@@ -1689,17 +1800,31 @@ export function Arrangement({
                 return (
                   <div
                     key={track.id}
-                    className={`daw-lane${audible ? '' : ' is-silent'}${track.id === draggingTrackId ? ' is-dragging' : ''}${dropHint ? ` is-drop-${dropHint}` : ''}`}
+                    className={cn(
+                      'relative h-[var(--lane-h)] cursor-crosshair overflow-hidden border-b border-white/[0.07] bg-[#17191d] [background-image:linear-gradient(90deg,rgba(255,255,255,0.05)_1px,transparent_1px)] [background-repeat:repeat-x] even:bg-[#1b1e23] data-[clip-dragging=true]:z-30 data-[clip-dragging=true]:overflow-visible data-[clip-target=true]:bg-orange/[0.09] data-[clip-target=true]:shadow-[inset_0_0_0_2px_rgba(242,107,69,0.45)]',
+                      track.id === draggingTrackId && 'opacity-55',
+                    )}
                     data-track-id={track.id}
+                    data-lane=""
                     style={{ backgroundSize: `${gridStep} 100%` }}
                     onPointerDown={handleLanePointerDown}
                   >
+                    {dropHint ? (
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'pointer-events-none absolute inset-x-0 z-[4] h-[3px] rounded-full bg-orange shadow-[0_0_0_2px_rgba(242,92,51,0.25)]',
+                          dropHint === 'before' ? 'top-0' : 'bottom-0',
+                        )}
+                      />
+                    ) : null}
                     {track.clips.map((clip) => (
                       <ClipView
                         key={clip.id}
                         clip={clip}
                         track={track}
                         selected={selectedClip?.trackId === track.id && selectedClip.clipId === clip.id}
+                        audible={audible}
                         visibleDuration={visibleDuration}
                         disabled={disabled || isRecording}
                         onSelect={() => onSelectClip({ trackId: track.id, clipId: clip.id })}
@@ -1712,12 +1837,20 @@ export function Arrangement({
                         onOpenDrum={
                           clip.drum ? () => onOpenDrumEditor(track.id, clip.id) : undefined
                         }
-                        onOpenMenu={(x, y) => openClipMenu(track.id, clip.id, x, y)}
+                        onOpenMenu={(x, y) => {
+                          setTimelineMenu(null);
+                          setClipMenu({
+                            x: clamp(x, 8, Math.max(8, window.innerWidth - 216)),
+                            y: clamp(y, 8, Math.max(8, window.innerHeight - 300)),
+                            trackId: track.id,
+                            clipId: clip.id,
+                          });
+                        }}
                       />
                     ))}
 
                     {track.clips.length === 0 && !recordingHere ? (
-                      <span className="lane-empty">
+                      <span className="pointer-events-none absolute inset-0 flex items-center px-4 text-[11px] leading-[1.4] text-[var(--muted-2)]">
                         {track.kind === 'drum'
                           ? 'Drum track — click the drum button in the track header to create a beat.'
                           : track.id === armedTrackId
@@ -1728,24 +1861,35 @@ export function Arrangement({
 
                     {recordingHere ? (
                       <div
-                        className="clip clip-recording"
+                        className="absolute inset-y-[9px] z-[5] flex min-w-[6px] cursor-default flex-row items-center gap-1.5 overflow-hidden rounded-[10px] border-[1.5px] border-dashed border-[rgba(255,133,92,0.8)] bg-orange/[0.16] px-2 font-mono text-[8.5px] tracking-[0.04em] whitespace-nowrap text-[#ffb193]"
                         style={{
                           left: `${clamp(recordStartOffset / visibleDuration, 0, 1) * 100}%`,
                           width: `${Math.max(0.6, clamp(recordingGhostWidth / visibleDuration, 0, 1) * 100)}%`,
                         }}
                         aria-hidden="true"
                       >
-                        <span className="rec-pulse" />
-                        <span className="rec-label">Recording…</span>
+                        <span className="size-[7px] flex-none rounded-full bg-orange shadow-[0_0_0_3px_rgba(242,92,51,0.18)]" />
+                        <span className="@max-[78px]:hidden">Recording…</span>
                       </div>
                     ) : null}
                   </div>
                 );
               })}
-              {tracks.length === 0 ? <div className="lane-empty standalone">Add a track to get started.</div> : null}
+              {tracks.length === 0 ? (
+                <div className="relative flex h-[var(--lane-h)] items-center px-4 text-[11px] text-[var(--muted-2)]">
+                  Add a track to get started.
+                </div>
+              ) : null}
               {shownLoopRange ? (
                 <div
-                  className={`loop-region${loopStateClass}`}
+                  className={cn(
+                    'pointer-events-none absolute inset-y-0 z-[1] border-x transition-opacity',
+                    loopDraft
+                      ? 'border-dashed border-orange/50 bg-orange/[0.05]'
+                      : loopEnabled
+                        ? 'border-orange/50 bg-orange/[0.07]'
+                        : 'border-white/20 bg-white/[0.04] opacity-55',
+                  )}
                   style={{
                     left: `${clamp(shownLoopRange.start / visibleDuration, 0, 1) * 100}%`,
                     width: `${Math.max(
@@ -1771,214 +1915,196 @@ export function Arrangement({
         onUpdateTrack={onUpdateTrack}
       />
 
-      {timelineMenu
-        ? createPortal(
-            <div
-              className="track-menu timeline-menu"
-              role="menu"
-              aria-label="Timeline display"
-              ref={timelineMenuRef}
-              style={{ left: timelineMenu.x, top: timelineMenu.y }}
-            >
-              <button
-                type="button"
-                role="menuitemradio"
-                aria-checked={timelineMode === 'time'}
-                className={`track-menu-item${timelineMode === 'time' ? ' is-checked' : ''}`}
-                onClick={() => {
-                  onTimelineModeChange('time');
-                  closeMenus();
-                }}
-              >
-                <span>Time</span>
-                {timelineMode === 'time' ? (
-                  <Check size={14} strokeWidth={2} className="menu-check" aria-hidden="true" />
-                ) : null}
-              </button>
-              <button
-                type="button"
-                role="menuitemradio"
-                aria-checked={timelineMode === 'beats'}
-                className={`track-menu-item${timelineMode === 'beats' ? ' is-checked' : ''}`}
-                onClick={() => {
-                  onTimelineModeChange('beats');
-                  closeMenus();
-                }}
-              >
-                <span>Beats</span>
-                {timelineMode === 'beats' ? (
-                  <Check size={14} strokeWidth={2} className="menu-check" aria-hidden="true" />
-                ) : null}
-              </button>
-            </div>,
-            document.body,
-          )
-        : null}
+      {/* Timeline right-click menu: time or beats. */}
+      <DropdownMenu
+        open={Boolean(timelineMenu)}
+        onOpenChange={(open) => {
+          if (!open) setTimelineMenu(null);
+        }}
+      >
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-hidden="true"
+            tabIndex={-1}
+            className="pointer-events-none fixed z-[-1] size-0 opacity-0"
+            style={{ left: timelineMenu?.x ?? 0, top: timelineMenu?.y ?? 0 }}
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          sideOffset={0}
+          aria-label="Timeline display"
+          className={cn(MENU_CONTENT, 'min-w-[168px]')}
+        >
+          <DropdownMenuRadioGroup
+            value={timelineMode}
+            onValueChange={(value) => onTimelineModeChange(value as TimelineDisplayMode)}
+          >
+            <DropdownMenuRadioItem value="time" className={MENU_ITEM}>
+              Time
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="beats" className={MENU_ITEM}>
+              Beats
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
-      {clipMenu && menuClip
-        ? createPortal(
-            <div
-              className="track-menu clip-menu"
-              role="menu"
-              aria-label={`Options for ${menuClip.name.trim() || 'clip'}`}
-              ref={clipMenuRef}
-              style={{ left: clipMenu.x, top: clipMenu.y }}
-            >
-              <button
-                type="button"
-                role="menuitem"
-                className="track-menu-item"
-                onClick={() => {
+      {/* Clip right-click menu. */}
+      <DropdownMenu
+        open={Boolean(clipMenu && menuClip)}
+        onOpenChange={(open) => {
+          if (!open) setClipMenu(null);
+        }}
+      >
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-hidden="true"
+            tabIndex={-1}
+            className="pointer-events-none fixed z-[-1] size-0 opacity-0"
+            style={{ left: clipMenu?.x ?? 0, top: clipMenu?.y ?? 0 }}
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          sideOffset={0}
+          aria-label={`Options for ${menuClip?.name.trim() || 'clip'}`}
+          className={cn(MENU_CONTENT, 'min-w-[196px]')}
+        >
+          {clipMenu && menuClip ? (
+            <>
+              <DropdownMenuItem
+                className={MENU_ITEM}
+                onSelect={() => {
                   setRenameTarget({
                     trackId: clipMenu.trackId,
                     clipId: clipMenu.clipId,
                     value: menuClip.name,
                   });
-                  setClipMenu(null);
                 }}
               >
-                <Pencil size={14} strokeWidth={1.8} aria-hidden="true" />
+                <Pencil size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
                 <span>Rename</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="track-menu-item"
-                onClick={() => {
-                  onCopyClip(clipMenu.trackId, clipMenu.clipId);
-                  setClipMenu(null);
-                }}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className={MENU_ITEM}
+                onSelect={() => onCopyClip(clipMenu.trackId, clipMenu.clipId)}
               >
-                <Copy size={14} strokeWidth={1.8} aria-hidden="true" />
+                <Copy size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
                 <span>Copy</span>
-                <span className="menu-shortcut" aria-hidden="true">Ctrl+C</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="track-menu-item"
-                onClick={() => {
-                  onPasteClip();
-                  setClipMenu(null);
-                }}
+                <span className={MENU_SHORTCUT} aria-hidden="true">
+                  Ctrl+C
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className={MENU_ITEM}
+                onSelect={onPasteClip}
                 disabled={!hasClipboard || disabled || isRecording}
               >
-                <ClipboardPaste size={14} strokeWidth={1.8} aria-hidden="true" />
+                <ClipboardPaste
+                  size={14}
+                  strokeWidth={1.8}
+                  className={MENU_ICON}
+                  aria-hidden="true"
+                />
                 <span>Paste at playhead</span>
-                <span className="menu-shortcut" aria-hidden="true">Ctrl+V</span>
-              </button>
-              <div className="track-menu-divider" role="separator" />
-              <button
-                type="button"
-                role="menuitem"
-                className="track-menu-item"
-                onClick={() => {
-                  onSplitClip(clipMenu.trackId, clipMenu.clipId);
-                  setClipMenu(null);
-                }}
+                <span className={MENU_SHORTCUT} aria-hidden="true">
+                  Ctrl+V
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator className="mx-1.5 my-1 h-px bg-white/[0.08]" />
+              <DropdownMenuItem
+                className={MENU_ITEM}
+                onSelect={() => onSplitClip(clipMenu.trackId, clipMenu.clipId)}
                 disabled={disabled || isRecording}
               >
-                <Scissors size={14} strokeWidth={1.8} aria-hidden="true" />
+                <Scissors size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
                 <span>Split at playhead</span>
-              </button>
+              </DropdownMenuItem>
               {menuClip.drum ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="track-menu-item"
-                  onClick={() => {
-                    onOpenDrumEditor(clipMenu.trackId, clipMenu.clipId);
-                    setClipMenu(null);
-                  }}
+                <DropdownMenuItem
+                  className={MENU_ITEM}
+                  onSelect={() => onOpenDrumEditor(clipMenu.trackId, clipMenu.clipId)}
                   disabled={disabled}
                 >
-                  <Drum size={14} strokeWidth={1.8} aria-hidden="true" />
+                  <Drum size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
                   <span>Edit beat</span>
-                </button>
+                </DropdownMenuItem>
               ) : null}
-              <button
-                type="button"
-                role="menuitem"
-                className="track-menu-item"
-                onClick={() => {
-                  onDuplicateClip(clipMenu.trackId, clipMenu.clipId);
-                  setClipMenu(null);
-                }}
+              <DropdownMenuItem
+                className={MENU_ITEM}
+                onSelect={() => onDuplicateClip(clipMenu.trackId, clipMenu.clipId)}
                 disabled={disabled || isRecording}
               >
-                <Copy size={14} strokeWidth={1.8} aria-hidden="true" />
+                <Copy size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
                 <span>Duplicate</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="track-menu-item is-danger"
-                onClick={() => {
-                  onDeleteClip(clipMenu.trackId, clipMenu.clipId);
-                  setClipMenu(null);
-                }}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className={cn(MENU_ITEM, MENU_DANGER)}
+                onSelect={() => onDeleteClip(clipMenu.trackId, clipMenu.clipId)}
                 disabled={disabled || isRecording}
               >
-                <Trash2 size={14} strokeWidth={1.8} aria-hidden="true" />
+                <Trash2 size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
                 <span>Delete</span>
-              </button>
-            </div>,
-            document.body,
-          )
-        : null}
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
 
-      {renameTarget
-        ? createPortal(
-            <div
-              className="clip-rename-backdrop"
-              onMouseDown={(event) => {
-                if (event.target === event.currentTarget) setRenameTarget(null);
-              }}
+      {/* Rename clip dialog. */}
+      <Dialog
+        open={Boolean(renameTarget)}
+        onOpenChange={(open) => {
+          if (!open) setRenameTarget(null);
+        }}
+      >
+        <DialogContent
+          showCloseButton={false}
+          aria-describedby={undefined}
+          className="gap-2.5 rounded-[10px] border-[var(--line-strong)] bg-[#1b1e23] p-4 text-foreground shadow-[0_24px_50px_-18px_rgba(0,0,0,0.9)] sm:max-w-[340px]"
+        >
+          <DialogHeader data-modal-drag-handle className="gap-0">
+            <DialogTitle className="text-[15px] font-semibold">Rename clip</DialogTitle>
+          </DialogHeader>
+          <Input
+            ref={renameInputRef}
+            className="h-[34px] rounded-md border-[var(--line-strong)] bg-[#14161a] px-2.5 text-[13px] text-foreground shadow-none focus-visible:ring-2 focus-visible:ring-orange/30"
+            type="text"
+            value={renameTarget?.value ?? ''}
+            maxLength={40}
+            spellCheck={false}
+            onChange={(event) =>
+              setRenameTarget((current) =>
+                current ? { ...current, value: event.target.value } : current,
+              )
+            }
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') commitRename();
+            }}
+            aria-label="Clip name"
+          />
+          <DialogFooter className="gap-1.5 sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-[30px] rounded-md border-border bg-[#22262c] px-3 text-xs font-semibold text-[var(--ink-soft)] shadow-none hover:border-[var(--line-strong)] hover:bg-[#2b3038] hover:text-[var(--ink-soft)]"
+              onClick={() => setRenameTarget(null)}
             >
-              <div
-                className="clip-rename-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="clip-rename-title"
-                ref={renameDialogRef}
-                {...renameDragProps}
-              >
-                <h2 id="clip-rename-title" data-modal-drag-handle>
-                  Rename clip
-                </h2>
-                <input
-                  ref={renameInputRef}
-                  type="text"
-                  value={renameTarget.value}
-                  maxLength={40}
-                  spellCheck={false}
-                  onChange={(event) =>
-                    setRenameTarget((current) =>
-                      current ? { ...current, value: event.target.value } : current,
-                    )
-                  }
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') commitRename();
-                  }}
-                  aria-label="Clip name"
-                />
-                <div className="clip-rename-actions">
-                  <button
-                    type="button"
-                    className="ci-btn"
-                    onClick={() => setRenameTarget(null)}
-                  >
-                    Cancel
-                  </button>
-                  <button type="button" className="ci-btn clip-rename-save" onClick={commitRename}>
-                    Rename
-                  </button>
-                </div>
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="h-[30px] rounded-md border-transparent bg-[linear-gradient(180deg,#ff7a4d,#ef5a32)] px-3 text-xs font-semibold text-[#1d0e08] shadow-none hover:brightness-105"
+              onClick={commitRename}
+            >
+              Rename
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

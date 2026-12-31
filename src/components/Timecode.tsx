@@ -32,11 +32,20 @@ export function Timecode({ engine }: { engine: StudioEngine }) {
   }, [engine]);
 
   return (
-    <div className="timecode" aria-label="Session time">
-      <span className="timecode-current" ref={currentRef}>
+    <div
+      className="flex flex-none items-baseline gap-[7px] font-mono tabular-nums"
+      aria-label="Session time"
+    >
+      <span
+        className="text-[15px] leading-none font-medium tracking-[-0.035em] text-foreground"
+        ref={currentRef}
+      >
         00:00.0
       </span>
-      <span className="timecode-total" ref={totalRef}>
+      <span
+        className="hidden text-[11px] tracking-[0.02em] text-[rgba(247,239,228,0.4)]"
+        ref={totalRef}
+      >
         / 00:00.0
       </span>
     </div>

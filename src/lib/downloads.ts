@@ -9,8 +9,8 @@ export type DesktopInstaller = {
   fileName: string;
 };
 
-export const DESKTOP_VERSION = '1.9.0';
-export const REPO_URL = 'https://github.com/pmccomb83/studio';
+export const DESKTOP_VERSION = '1.10.0';
+export const REPO_URL = __REPO_URL__;
 export const RELEASES_URL = `${REPO_URL}/releases`;
 const DOWNLOAD_URL = `${RELEASES_URL}/latest/download`;
 

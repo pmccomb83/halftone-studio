@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChangeEvent, CSSProperties } from 'react';
-import { createPortal } from 'react-dom';
+import type { ChangeEvent } from 'react';
 import {
   AudioLines,
   Check,
@@ -65,6 +64,32 @@ import { SaveCommentDialog } from './components/SaveCommentDialog';
 import { TransportBar } from './components/TransportBar';
 import { VersionHistory } from './components/VersionHistory';
 import { Meter } from './components/Meter';
+import { Alert } from './components/ui/alert';
+import { Badge } from './components/ui/badge';
+import { Button } from './components/ui/button';
+import { Card, CardContent } from './components/ui/card';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from './components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from './components/ui/dropdown-menu';
+import { Input } from './components/ui/input';
+import { Label } from './components/ui/label';
+import { Slider } from './components/ui/slider';
+import { Switch } from './components/ui/switch';
+import { ToggleGroup, ToggleGroupItem } from './components/ui/toggle-group';
 import { canShowInstallButton, isNativeDesktopApp } from './lib/device';
 import {
   desktopBridge,
@@ -76,7 +101,7 @@ import { blankPlaylist, sanitizePlaylists, sortPlaylists } from './lib/playlists
 import { parseRoute, pushRoute, replaceRoute } from './lib/router';
 import { restoreTracksFromSession, sanitizeInserts } from './lib/session';
 import { useMusicPlayer } from './lib/useMusicPlayer';
-import { useDraggableModal } from './lib/useDraggableModal';
+import { cn } from './lib/utils';
 import {
   PRESETS,
   TARGETS,
@@ -155,6 +180,34 @@ const MAX_TITLE = 56;
 const MAX_NOTES = 20000;
 const MAX_COMMENT = 200;
 const ZERO_METRICS: MasterMetrics = { lufs: null, peak: null, before: null, analyzing: false };
+
+const PANEL_LABEL_CLASS =
+  'font-mono text-[8.5px] leading-none font-medium tracking-[0.13em] whitespace-nowrap text-muted-foreground uppercase';
+const STAT_LABEL_CLASS =
+  'font-mono text-[8px] tracking-[0.08em] whitespace-nowrap text-muted-foreground uppercase';
+const STAT_VALUE_CLASS =
+  'font-mono text-[10.5px] font-medium whitespace-nowrap text-foreground tabular-nums';
+const TONE_TEXT: Record<'good' | 'warn' | 'bad' | 'idle', string> = {
+  good: 'text-[#86cdb4]',
+  warn: 'text-[#e6b566]',
+  bad: 'text-[#ff9c8a]',
+  idle: 'text-muted-foreground',
+};
+const TONE_DOT: Record<'good' | 'warn' | 'bad' | 'idle', string> = {
+  good: 'bg-[#4bb392] shadow-[0_0_0_3px_rgba(75,179,146,0.16)]',
+  warn: 'animate-pulse bg-gold shadow-[0_0_0_3px_rgba(210,145,47,0.16)]',
+  bad: 'bg-destructive shadow-[0_0_0_3px_rgba(224,90,68,0.16)]',
+  idle: 'bg-muted-foreground/60 shadow-[0_0_0_3px_rgba(148,154,164,0.1)]',
+};
+
+/** True when a modal dialog is open. */
+function hasOpenDialog(): boolean {
+  return (
+    document.querySelector(
+      '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
+    ) !== null
+  );
+}
 
 type SaveStatus = 'loading' | 'saving' | 'saved' | 'error';
 
@@ -1002,7 +1055,6 @@ export default function App() {
   const [autoBusy, setAutoBusy] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [studioMenuOpen, setStudioMenuOpen] = useState(false);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
@@ -1042,14 +1094,6 @@ export default function App() {
   const selectedClipRef = useRef<SelectedClip>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const clipClipboardRef = useRef<{ clip: AudioClip; sourceTrackId: string } | null>(null);
-  const studioMenuRef = useRef<HTMLDivElement>(null);
-  const studioMenuButtonRef = useRef<HTMLButtonElement>(null);
-  const masteringDialogRef = useRef<HTMLDivElement>(null);
-  const setupDialogRef = useRef<HTMLDivElement>(null);
-  const leaveDialogRef = useRef<HTMLDivElement>(null);
-  const setupDragProps = useDraggableModal(setupDialogRef, setupOpen);
-  const masteringDragProps = useDraggableModal(masteringDialogRef, masteringOpen);
-  const leaveDragProps = useDraggableModal(leaveDialogRef, leavePrompt);
   const keyboardActionsRef = useRef<{
     togglePlay: () => void;
     deleteSelected: () => void;
@@ -3782,7 +3826,7 @@ export default function App() {
     if (view !== 'studio') return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (document.querySelector('.modal-backdrop')) return;
+      if (hasOpenDialog()) return;
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName ?? '';
       const typing =
@@ -3817,7 +3861,7 @@ export default function App() {
       const key = event.key.toLowerCase();
       if (key !== 'c' && key !== 'v') return;
       if (isTextEntryTarget(event.target as HTMLElement | null)) return;
-      if (document.querySelector('.modal-backdrop')) return;
+      if (hasOpenDialog()) return;
       event.preventDefault();
       if (key === 'c') keyboardActionsRef.current.copySelected();
       else keyboardActionsRef.current.pasteClip();
@@ -3837,7 +3881,7 @@ export default function App() {
       const isRedo = (key === 'z' && event.shiftKey) || (key === 'y' && !event.shiftKey);
       if (!isUndo && !isRedo) return;
       if (isTextEntryTarget(event.target as HTMLElement | null)) return;
-      if (document.querySelector('.modal-backdrop')) return;
+      if (hasOpenDialog()) return;
       if (isRecordingRef.current) return;
       event.preventDefault();
       if (event.repeat) return;
@@ -3855,21 +3899,12 @@ export default function App() {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 's') return;
       event.preventDefault();
       if (event.repeat) return;
-      if (document.querySelector('.modal-backdrop:not(.notes-backdrop)')) return;
+      if (hasOpenDialog() && !notesOpen) return;
       saveActionRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [view]);
-
-  useEffect(() => {
-    if (!leavePrompt) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') answerLeavePrompt('cancel');
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [leavePrompt, answerLeavePrompt]);
+  }, [view, notesOpen]);
 
   // Browser back and forward move between the library and song pages.
   useEffect(() => {
@@ -3976,64 +4011,22 @@ export default function App() {
     ? clamp(Math.round((updateProgress.received / updateProgress.total) * 100), 0, 100)
     : null;
 
-  const closeStudioMenu = useCallback(() => {
-    setStudioMenuOpen(false);
-  }, []);
-
-  useEffect(() => {
-    if (!masteringOpen) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMasteringOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    masteringDialogRef.current?.focus();
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [masteringOpen]);
-
-  useEffect(() => {
-    if (!setupOpen) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSetupOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    setupDialogRef.current?.focus();
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [setupOpen]);
-
-  useEffect(() => {
-    if (!studioMenuOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!studioMenuRef.current?.contains(event.target as Node)) closeStudioMenu();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        closeStudioMenu();
-        studioMenuButtonRef.current?.focus();
-      }
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [studioMenuOpen, closeStudioMenu]);
-
   return (
     <div
-      className={`app${view === 'studio' ? ' app-studio' : ''}${view !== 'studio' && player.queue.length > 0 ? ' has-player' : ''}`}
+      className={cn(
+        'relative min-h-svh overflow-x-clip pb-[env(safe-area-inset-bottom)]',
+        view === 'studio' && 'flex h-dvh min-h-0 flex-col overflow-hidden select-none',
+        view !== 'studio' && player.queue.length > 0 && 'pb-40',
+      )}
     >
-      <div className="grain" aria-hidden="true" />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 opacity-40"
+        style={{
+          backgroundImage:
+            "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.2'/%3E%3C/svg%3E\")",
+        }}
+      />
       <h1 className="sr-only">Halftone Studio — record and master music</h1>
 
       {view === 'library' ? (
@@ -4146,817 +4139,915 @@ export default function App() {
         />
       ) : (
         <>
-      <header className="topbar shell studio-topbar">
-        <div className="studio-menu" ref={studioMenuRef}>
-          <button
-            type="button"
-            className={`studio-menu-btn${studioMenuOpen ? ' is-open' : ''}`}
-            ref={studioMenuButtonRef}
-            onClick={() => {
-              setStudioMenuOpen((open) => !open);
-            }}
-            aria-label="Studio menu"
-            aria-haspopup="menu"
-            aria-expanded={studioMenuOpen}
-            title="Studio menu"
-          >
-            <Menu size={17} strokeWidth={2} aria-hidden="true" />
-          </button>
-          {studioMenuOpen ? (
-            <div className="studio-menu-panel" role="menu" aria-label="Studio menu">
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-menu-item"
-                onClick={() => {
-                  closeStudioMenu();
-                  undoAction();
-                }}
-                disabled={!historyState.canUndo || isRecording}
-              >
-                <Undo2 size={14} strokeWidth={1.9} aria-hidden="true" />
-                <span className="studio-menu-label">Undo</span>
-                <span className="studio-menu-shortcut" aria-hidden="true">Ctrl+Z</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-menu-item"
-                onClick={() => {
-                  closeStudioMenu();
-                  redoAction();
-                }}
-                disabled={!historyState.canRedo || isRecording}
-              >
-                <Redo2 size={14} strokeWidth={1.9} aria-hidden="true" />
-                <span className="studio-menu-label">Redo</span>
-                <span className="studio-menu-shortcut" aria-hidden="true">Ctrl+Shift+Z</span>
-              </button>
-              <div className="studio-menu-divider" role="separator" />
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-menu-item notes-btn"
-                onClick={() => {
-                  closeStudioMenu();
-                  setNotesOpen(true);
-                }}
-              >
-                <StickyNote size={14} strokeWidth={1.9} aria-hidden="true" />
-                <span className="studio-menu-label">Notes</span>
-                {notes.trim() ? <span className="notes-dot" aria-hidden="true" /> : null}
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-menu-item"
-                onClick={() => {
-                  closeStudioMenu();
-                  setHistoryOpen(true);
-                }}
-                title="Version history"
-              >
-                <History size={14} strokeWidth={1.9} aria-hidden="true" />
-                <span className="studio-menu-label">History</span>
-                {baseline.revision > 0 ? (
-                  <span className="history-count">{baseline.revision}</span>
-                ) : null}
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-menu-item"
-                onClick={() => {
-                  closeStudioMenu();
-                  setSetupOpen(true);
-                }}
-                title="Open the audio setup"
-              >
-                <SlidersHorizontal size={14} strokeWidth={1.9} aria-hidden="true" />
-                <span className="studio-menu-label">Audio setup</span>
-                <span className={`setup-state is-${inputStatus}`}>
-                  <span className="status-dot" aria-hidden="true" />
-                  {inputStatusLabel}
-                </span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-menu-item"
-                onClick={() => {
-                  closeStudioMenu();
-                  setMasteringOpen(true);
-                }}
-                title="Open the mastering controls"
-              >
-                <AudioLines size={14} strokeWidth={1.9} aria-hidden="true" />
-                <span className="studio-menu-label">Mastering</span>
-                <span className="studio-menu-shortcut">{master.bypass ? 'Bypassed' : 'On'}</span>
-              </button>
-              <div className="studio-menu-divider" role="separator" />
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-menu-item studio-menu-save"
-                onClick={() => {
-                  closeStudioMenu();
-                  requestSave();
-                }}
-                disabled={saveDisabled}
-                title={
-                  isRecording
-                    ? 'Stop recording first'
-                    : dirty || songId === null
-                      ? 'Save song (Ctrl+S)'
-                      : 'No unsaved changes'
-                }
-              >
-                {saveStatus === 'saving' ? (
-                  <LoaderCircle size={14} className="spin" aria-hidden="true" />
-                ) : (
-                  <Save size={14} strokeWidth={2} aria-hidden="true" />
-                )}
-                <span className="studio-menu-label">Save</span>
-                <span className="studio-menu-shortcut" aria-hidden="true">Ctrl+S</span>
-              </button>
-              <div className="studio-menu-divider" role="separator" />
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-menu-item"
-                onClick={() => {
-                  closeStudioMenu();
-                  void handleExportSong();
-                }}
-                disabled={!hasAudio || autoBusy || exporting || isRecording}
-                title={
-                  !hasAudio
-                    ? 'Record or import audio first'
-                    : isRecording
-                      ? 'Stop recording first'
-                      : 'Export every track as a WAV file, with the project file, notes, and version history'
-                }
-              >
-                {exporting ? (
-                  <LoaderCircle size={14} className="spin" aria-hidden="true" />
-                ) : (
-                  <FolderDown size={14} strokeWidth={1.9} aria-hidden="true" />
-                )}
-                <span className="studio-menu-label">Export song</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-menu-item"
-                onClick={() => {
-                  closeStudioMenu();
-                  openExport();
-                }}
-                disabled={!hasAudio || autoBusy || exporting || isRecording}
-                title={
-                  !hasAudio
-                    ? 'Record or import audio first'
-                    : isRecording
-                      ? 'Stop recording first'
-                      : 'Export your mastered mix'
-                }
-              >
-                <Download size={14} strokeWidth={1.9} aria-hidden="true" />
-                <span className="studio-menu-label">Export master</span>
-              </button>
-              <div className="studio-menu-divider" role="separator" />
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-menu-item"
-                onClick={() => {
-                  closeStudioMenu();
-                  void handleGoLibrary();
-                }}
-              >
-                <X size={14} strokeWidth={1.9} aria-hidden="true" />
-                <span className="studio-menu-label">Close</span>
-              </button>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="project">
-          <input
-            className="project-title"
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                event.stopPropagation();
-                event.currentTarget.blur();
-              }
-            }}
-            onBlur={() => {
-              if (!title.trim()) setTitle('Untitled session');
-            }}
-            onFocus={(event) => event.currentTarget.select()}
-            maxLength={MAX_TITLE}
-            spellCheck={false}
-            aria-label="Session title"
-          />
-        </div>
-
-        <TransportBar
-          engine={engine}
-          isPlaying={isPlaying}
-          isRecording={isRecording}
-          transportBusy={transportBusy}
-          disabled={autoBusy || exporting}
-          hasAudio={hasAudio}
-          loopRange={effectiveLoopRange}
-          loopEnabled={loopEnabled}
-          songKey={songKey}
-          songKeyDisabled={isRecording || autoBusy || exporting}
-          onSongKeyChange={handleSongKeyChange}
-          tempo={tempo}
-          tempoDisabled={isRecording || transportBusy || autoBusy || exporting}
-          timeSignature={timeSignature}
-          metronomeOn={metronomeOn}
-          metronomeVolume={metronomeVolume}
-          metronomeSound={metronomeSound}
-          metronomePreviewing={metronomePreviewing}
-          metronomeMenuOpen={metronomeMenuOpen}
-          countInBars={countInBars}
-          countingIn={countingIn}
-          onPlayPause={() => {
-            void handlePlayPause();
-          }}
-          onResetPlayhead={() => {
-            void handleSeek(0);
-          }}
-          onStop={() => {
-            void handleStop();
-          }}
-          onLoopToggle={() => handleLoopEnabledChange(!loopEnabled)}
-          onRecordToggle={() => {
-            void handleRecordToggle();
-          }}
-          onTempoChange={handleTempoChange}
-          onTimeSignatureChange={handleTimeSignatureChange}
-          onMetronomeToggle={() => setMetronomeOn((on) => !on)}
-          onMetronomeMenuChange={(open) => {
-            setMetronomeMenuOpen(open);
-            if (!open) setMetronomePreviewing(false);
-          }}
-          onMetronomeVolumeChange={setMetronomeVolume}
-          onMetronomeSoundChange={setMetronomeSound}
-          onMetronomePreviewToggle={() => setMetronomePreviewing((on) => !on)}
-          onCountInChange={setCountInBars}
-        />
-
-        <div className="topbar-actions">
-          <div className="save-cluster">
-            <div className={`save-state save-${saveTone}`} role="status" aria-live="polite">
-              {saveTone === 'saved' ? (
-                <CloudCheck size={15} strokeWidth={1.9} aria-hidden="true" />
-              ) : saveTone === 'error' ? (
-                <TriangleAlert size={14} strokeWidth={1.9} aria-hidden="true" />
-              ) : saveTone === 'unsaved' ? (
-                <span className="unsaved-dot" aria-hidden="true" />
-              ) : (
-                <LoaderCircle size={14} className="spin" aria-hidden="true" />
-              )}
-              <span>{saveText}</span>
-            </div>
-          </div>
-
-          {offlineReady ? (
-            <span className="offline-pill" title="The app is cached and ready to use offline.">
-              <WifiOff size={13} strokeWidth={1.9} aria-hidden="true" />
-              Offline ready
-            </span>
-          ) : null}
-
-
-        </div>
-      </header>
-
-      <main className="shell studio-shell">
-        {setupOpen
-          ? createPortal(
-              <div
-                className="modal-backdrop setup-backdrop"
-                onMouseDown={(event) => {
-                  if (event.target === event.currentTarget) setSetupOpen(false);
-                }}
-              >
-                <div
-                  className="setup-modal"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-labelledby="setup-title"
-                  tabIndex={-1}
-                  ref={setupDialogRef}
-                  {...setupDragProps}
-                >
-                  <button
+          <header className="relative z-40 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-surface px-4 pt-[calc(8px+env(safe-area-inset-top))] pb-2 shadow-[0_1px_0_rgba(0,0,0,0.4)] max-[760px]:px-2 md:grid md:grid-cols-[1fr_auto_1fr] lg:px-7">
+            <div className="relative z-[1] flex min-w-0 items-center gap-2.5 justify-self-start max-[760px]:flex-1 md:col-start-1 md:row-start-1">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
                     type="button"
-                    className="modal-close setup-close"
-                    onClick={() => setSetupOpen(false)}
-                    aria-label="Close audio setup"
+                    variant="outline"
+                    size="icon-sm"
+                    className="size-[34px] shrink-0 rounded-[9px] border-border bg-surface text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:bg-surface-strong hover:text-foreground max-[760px]:size-10"
+                    aria-label="Studio menu"
+                    title="Studio menu"
                   >
-                    <X size={18} />
-                  </button>
-                  <div className="master-head setup-head" data-modal-drag-handle>
-                    <div>
-                      <span className="eyebrow on-dark">
-                        <span className="accent-dot" aria-hidden="true" />
-                        Audio routing
-                      </span>
-                      <h2 className="master-title" id="setup-title">
-                        Audio setup
-                      </h2>
-                    </div>
-                  </div>
-        <section className="io-row io-setup" id="audio-setup" aria-label="Audio routing">
-          <article className="io-card">
-            <div className="io-head">
-              <span className="eyebrow">
-                <span className="io-step">01</span> Input
-              </span>
-              <span className={`io-status tone-${inputStatusTone}`}>
-                <span className="status-dot" aria-hidden="true" />
-                {inputStatusLabel}
-              </span>
-            </div>
-            <div className="io-main">
-              <DeviceSelect
-                kind="audioinput"
-                devices={inputOptions}
-                value={selectedInputId}
-                onChange={(deviceId) => {
-                  void handleInputChange(deviceId);
-                }}
-                disabled={isRecording || inputBusy}
-                placeholder={inputBusy ? 'Connecting microphone…' : 'Choose a microphone'}
-                detail={inputDetail}
-                ariaLabel="Input device"
-              />
-              <div className="gain-control io-gain">
-                <div className="gain-control-head">
-                  <span className="mini-label">
-                    Input gain{' '}
-                    <b>
-                      {formatSigned(inputAutoGain ? inputGainEffectiveDb : inputGainDb, 1, ' dB')}
-                    </b>
-                  </span>
-                  <button
-                    type="button"
-                    className={`auto-gain-toggle${inputAutoGain ? ' is-on' : ''}`}
-                    onClick={() => setInputAutoGain((on) => !on)}
-                    aria-pressed={inputAutoGain}
-                    aria-label={`Auto gain ${inputAutoGain ? 'on' : 'off'}`}
+                    <Menu size={17} strokeWidth={2} aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="start"
+                  sideOffset={8}
+                  aria-label="Studio menu"
+                  className="w-[218px] min-w-[218px] gap-0.5 rounded-[10px] border-border bg-surface p-1.5"
+                >
+                  <DropdownMenuItem
+                    disabled={!historyState.canUndo || isRecording}
+                    onSelect={() => undoAction()}
+                  >
+                    <Undo2 size={14} strokeWidth={1.9} aria-hidden="true" />
+                    <span className="flex-1">Undo</span>
+                    <DropdownMenuShortcut className="font-mono text-[9px] tracking-[0.03em]">
+                      Ctrl+Z
+                    </DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={!historyState.canRedo || isRecording}
+                    onSelect={() => redoAction()}
+                  >
+                    <Redo2 size={14} strokeWidth={1.9} aria-hidden="true" />
+                    <span className="flex-1">Redo</span>
+                    <DropdownMenuShortcut className="font-mono text-[9px] tracking-[0.03em]">
+                      Ctrl+Shift+Z
+                    </DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() => setNotesOpen(true)}
+                    title="Notes and lyrics"
+                  >
+                    <StickyNote size={14} strokeWidth={1.9} aria-hidden="true" />
+                    <span className="flex-1">Notes</span>
+                    {notes.trim() ? (
+                      <span className="size-1.5 rounded-full bg-orange" aria-hidden="true" />
+                    ) : null}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setHistoryOpen(true)} title="Version history">
+                    <History size={14} strokeWidth={1.9} aria-hidden="true" />
+                    <span className="flex-1">History</span>
+                    {baseline.revision > 0 ? (
+                      <Badge
+                        variant="secondary"
+                        className="h-4 min-w-5 rounded-[5px] bg-muted px-1 font-mono text-[9px] font-medium text-muted-foreground"
+                      >
+                        {baseline.revision}
+                      </Badge>
+                    ) : null}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => setSetupOpen(true)}
+                    title="Open the audio setup"
+                  >
+                    <SlidersHorizontal size={14} strokeWidth={1.9} aria-hidden="true" />
+                    <span className="flex-1">Audio setup</span>
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1.5 font-mono text-[8.5px] font-medium uppercase tracking-[0.08em] text-muted-foreground',
+                        inputStatus === 'live' && 'text-[#86cdb4]',
+                        inputStatus === 'busy' && 'text-[#e6b566]',
+                        (inputStatus === 'blocked' || inputStatus === 'unavailable') &&
+                          'text-[#ff9c8a]',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'size-1.5 rounded-full bg-muted-foreground/60',
+                          inputStatus === 'live' && 'bg-[#4bb392] shadow-[0_0_0_3px_rgba(75,179,146,0.16)]',
+                          inputStatus === 'busy' && 'animate-pulse bg-gold',
+                          (inputStatus === 'blocked' || inputStatus === 'unavailable') &&
+                            'bg-orange-bright',
+                        )}
+                        aria-hidden="true"
+                      />
+                      {inputStatusLabel}
+                    </span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => setMasteringOpen(true)}
+                    title="Open the mastering controls"
+                  >
+                    <AudioLines size={14} strokeWidth={1.9} aria-hidden="true" />
+                    <span className="flex-1">Mastering</span>
+                    <DropdownMenuShortcut className="font-mono text-[9px] tracking-[0.03em]">
+                      {master.bypass ? 'Bypassed' : 'On'}
+                    </DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() => requestSave()}
+                    disabled={saveDisabled}
                     title={
-                      inputAutoGain
-                        ? inputGainEffectiveDb < inputGainDb - 0.05
-                          ? 'Auto gain is lowering the input to avoid clipping. Click to turn it off.'
-                          : 'Auto gain is on. It lowers the input when it would clip. Click to turn it off.'
-                        : 'Auto gain is off. Click to lower the input automatically when it would clip.'
+                      isRecording
+                        ? 'Stop recording first'
+                        : dirty || songId === null
+                          ? 'Save song (Ctrl+S)'
+                          : 'No unsaved changes'
+                    }
+                    className="text-[#ffd0bf] focus:bg-[#f26b45]/18 focus:text-[#ffe2d8] [&_svg]:text-orange-bright"
+                  >
+                    {saveStatus === 'saving' ? (
+                      <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Save size={14} strokeWidth={2} aria-hidden="true" />
+                    )}
+                    <span className="flex-1">Save</span>
+                    <DropdownMenuShortcut className="font-mono text-[9px] tracking-[0.03em] text-[#ffd0bf]/70">
+                      Ctrl+S
+                    </DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      void handleExportSong();
+                    }}
+                    disabled={!hasAudio || autoBusy || exporting || isRecording}
+                    title={
+                      !hasAudio
+                        ? 'Record or import audio first'
+                        : isRecording
+                          ? 'Stop recording first'
+                          : 'Export every track as a WAV file, with the project file, notes, and version history'
                     }
                   >
-                    Auto
-                  </button>
-                </div>
-                <input
-                  type="range"
-                  className="dark-range"
-                  min={-12}
-                  max={12}
-                  step={0.5}
-                  value={inputGainDb}
-                  disabled={inputAutoGain}
-                  onChange={(event) => setInputGainDb(Number(event.target.value))}
-                  aria-label="Input gain"
-                  title={
-                    inputAutoGain
-                      ? 'Auto gain is on. Turn it off to set the input gain.'
-                      : 'Input gain setting'
+                    {exporting ? (
+                      <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <FolderDown size={14} strokeWidth={1.9} aria-hidden="true" />
+                    )}
+                    <span className="flex-1">Export song</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => openExport()}
+                    disabled={!hasAudio || autoBusy || exporting || isRecording}
+                    title={
+                      !hasAudio
+                        ? 'Record or import audio first'
+                        : isRecording
+                          ? 'Stop recording first'
+                          : 'Export your mastered mix'
+                    }
+                  >
+                    <Download size={14} strokeWidth={1.9} aria-hidden="true" />
+                    <span className="flex-1">Export master</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      void handleGoLibrary();
+                    }}
+                  >
+                    <X size={14} strokeWidth={1.9} aria-hidden="true" />
+                    <span className="flex-1">Close</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <Input
+                className="h-auto w-full min-w-0 rounded-lg border-transparent bg-transparent px-2 py-0.5 font-sans text-base font-semibold tracking-[-0.025em] text-foreground shadow-none transition-colors placeholder:text-muted-foreground hover:border-border focus-visible:border-input focus-visible:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/20 max-[760px]:min-h-10 max-[760px]:py-2 md:max-w-[230px] md:text-[15px]"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    event.currentTarget.blur();
                   }
-                  style={{ '--fill': `${((inputGainDb + 12) / 24) * 100}%` } as CSSProperties}
-                />
-              </div>
-            </div>
-            <div className="io-foot">
-              <Meter getLevel={getInputLevel} ariaLabel="Input level" />
-              <button
-                type="button"
-                className={`monitor-toggle io-monitor-btn${monitorOn ? ' is-on' : ''}`}
-                onClick={() => {
-                  void handleMonitorToggle();
                 }}
-                disabled={!inputOpen}
-                aria-pressed={monitorOn}
-                aria-label={`Monitor ${monitorOn ? 'on' : 'off'}`}
-                title={
-                  !inputOpen
-                    ? 'Enable input first, then turn on monitoring'
-                    : monitorOn
-                      ? 'Monitoring is on. Click to turn it off.'
-                      : 'Hear your input through the selected output'
-                }
-              >
-                <Headphones size={14} strokeWidth={1.9} aria-hidden="true" />
-                <span>{monitorOn ? 'Monitoring' : 'Monitor'}</span>
-              </button>
-              {!inputOpen ? (
-                <button
-                  type="button"
-                  className="io-enable"
-                  onClick={() => {
-                    void openInput(selectedInputId);
-                  }}
-                  disabled={inputBusy || permission === 'unavailable'}
-                >
-                  {inputBusy ? (
-                    <LoaderCircle size={14} className="spin" aria-hidden="true" />
-                  ) : (
-                    <Mic size={14} strokeWidth={1.9} aria-hidden="true" />
-                  )}
-                  <span>
-                    {inputBusy ? 'Connecting…' : permission === 'denied' ? 'Try again' : 'Enable input'}
-                  </span>
-                </button>
-              ) : (
-                <span className="io-foot-note">Ready to record</span>
-              )}
-            </div>
-          </article>
-
-          <article className="io-card">
-            <div className="io-head">
-              <span className="eyebrow">
-                <span className="io-step">02</span> Output
-              </span>
-              <div className="io-head-right">
-                <span className={`io-status tone-${outputSinkSupported ? 'good' : 'idle'}`}>
-                  <span className="status-dot" aria-hidden="true" />
-                  {outputSinkSupported ? 'Routable' : 'System routed'}
-                </span>
-                <button
-                  type="button"
-                  className="refresh-btn"
-                  onClick={() => {
-                    void refreshDevices(true);
-                  }}
-                  aria-label="Refresh audio devices"
-                  title="Refresh audio devices"
-                >
-                  <RefreshCw size={14} strokeWidth={1.9} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-            <div className="io-main">
-              <DeviceSelect
-                kind="audiooutput"
-                devices={outputOptions}
-                value={selectedOutputId}
-                onChange={(deviceId) => {
-                  void handleOutputChange(deviceId);
+                onBlur={() => {
+                  if (!title.trim()) setTitle('Untitled session');
                 }}
-                disabled={!outputSinkSupported || exporting}
-                placeholder="System default output"
-                detail={outputDetail}
-                ariaLabel="Output device"
+                onFocus={(event) => event.currentTarget.select()}
+                maxLength={MAX_TITLE}
+                spellCheck={false}
+                aria-label="Session title"
               />
             </div>
-            <div className="io-foot">
-              <Meter getLevel={getOutputLevel} ariaLabel="Master output level" />
-              <span className="io-foot-note">
-                {outputSinkSupported ? 'Speakers · headphones · Bluetooth' : 'Pick output in your system settings'}
-              </span>
+
+            <div className="order-6 flex w-full min-w-0 basis-full items-center justify-center md:order-none md:col-start-2 md:row-start-1 md:w-auto md:basis-auto md:justify-self-center">
+              <TransportBar
+                engine={engine}
+                isPlaying={isPlaying}
+                isRecording={isRecording}
+                transportBusy={transportBusy}
+                disabled={autoBusy || exporting}
+                hasAudio={hasAudio}
+                loopRange={effectiveLoopRange}
+                loopEnabled={loopEnabled}
+                songKey={songKey}
+                songKeyDisabled={isRecording || autoBusy || exporting}
+                onSongKeyChange={handleSongKeyChange}
+                tempo={tempo}
+                tempoDisabled={isRecording || transportBusy || autoBusy || exporting}
+                timeSignature={timeSignature}
+                metronomeOn={metronomeOn}
+                metronomeVolume={metronomeVolume}
+                metronomeSound={metronomeSound}
+                metronomePreviewing={metronomePreviewing}
+                metronomeMenuOpen={metronomeMenuOpen}
+                countInBars={countInBars}
+                countingIn={countingIn}
+                onPlayPause={() => {
+                  void handlePlayPause();
+                }}
+                onResetPlayhead={() => {
+                  void handleSeek(0);
+                }}
+                onStop={() => {
+                  void handleStop();
+                }}
+                onLoopToggle={() => handleLoopEnabledChange(!loopEnabled)}
+                onRecordToggle={() => {
+                  void handleRecordToggle();
+                }}
+                onTempoChange={handleTempoChange}
+                onTimeSignatureChange={handleTimeSignatureChange}
+                onMetronomeToggle={() => setMetronomeOn((on) => !on)}
+                onMetronomeMenuChange={(open) => {
+                  setMetronomeMenuOpen(open);
+                  if (!open) setMetronomePreviewing(false);
+                }}
+                onMetronomeVolumeChange={setMetronomeVolume}
+                onMetronomeSoundChange={setMetronomeSound}
+                onMetronomePreviewToggle={() => setMetronomePreviewing((on) => !on)}
+                onCountInChange={setCountInBars}
+              />
             </div>
-          </article>
-        </section>
-                </div>
-              </div>,
-              document.body,
-            )
-          : null}
 
-        <div className="workspace">
-          <div className="studio-main">
-          <Arrangement
-            engine={engine}
-            tracks={tracks}
-            visibleDuration={visibleDuration}
-            armedTrackId={armedTrackId}
-            selectedClip={selectedClip}
-            isRecording={isRecording}
-            transportBusy={transportBusy}
-            position={position}
-            recordStartOffset={recordStartOffset}
-            recordingElapsed={recordingElapsed}
-            importing={importing}
-            disabled={autoBusy || exporting}
-            loopRange={effectiveLoopRange}
-            loopEnabled={loopEnabled}
-            hasClipboard={clipClipboard !== null}
-            tempo={tempo}
-            timeSignature={timeSignature}
-            timelineMode={timelineMode}
-            onTimelineModeChange={setTimelineMode}
-            onLoopRangeChange={handleLoopRangeChange}
-            onAddTrack={handleAddTrack}
-            onAddDrumTrack={handleAddDrumTrack}
-            onOpenDrumEditor={handleOpenDrumEditor}
-            onImportClick={handleImportClick}
-            onSeek={(seconds) => {
-              void handleSeek(seconds);
-            }}
-            onSelectClip={setSelectedClip}
-            onSelectTrack={handleArmTrack}
-            onUpdateTrack={updateTrack}
-            onDeleteTrack={handleDeleteTrack}
-            onDuplicateTrack={handleDuplicateTrack}
-            onReorderTrack={handleReorderTrack}
-            onExportTrack={(trackId) => {
-              void handleExportTrack(trackId);
-            }}
-            onMoveClip={handleMoveClip}
-            onTrimClip={handleTrimClip}
-            onUpdateClip={handleUpdateClip}
-            onMoveClipToTrack={handleMoveClipToTrack}
-            onDeleteClip={handleDeleteClip}
-            onDuplicateClip={handleDuplicateClip}
-            onSplitClip={handleSplitClip}
-            onCopyClip={handleCopyClip}
-            onPasteClip={handlePasteClip}
-          />
+            <div className="order-3 ml-auto flex shrink-0 items-center gap-1.5 md:order-none md:col-start-3 md:row-start-1 md:ml-0 md:justify-self-end">
+              <div
+                role="status"
+                aria-live="polite"
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11.5px] font-medium whitespace-nowrap text-muted-foreground',
+                  saveTone === 'error' && 'text-destructive',
+                )}
+              >
+                {saveTone === 'saved' ? (
+                  <CloudCheck size={15} strokeWidth={1.9} className="text-green" aria-hidden="true" />
+                ) : saveTone === 'error' ? (
+                  <TriangleAlert size={14} strokeWidth={1.9} aria-hidden="true" />
+                ) : saveTone === 'unsaved' ? (
+                  <span className="size-1.5 rounded-full bg-orange" aria-hidden="true" />
+                ) : (
+                  <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                )}
+                <span>{saveText}</span>
+              </div>
 
-          </div>
-
-          {masteringOpen
-            ? createPortal(
-                <div
-                  className="modal-backdrop mastering-backdrop"
-                  onMouseDown={(event) => {
-                    if (event.target === event.currentTarget) setMasteringOpen(false);
-                  }}
+              {offlineReady ? (
+                <Badge
+                  variant="outline"
+                  className="gap-1.5 rounded-full border-green/25 bg-green/12 px-2.5 py-1.5 font-mono text-[9px] font-medium tracking-[0.07em] text-green uppercase max-[760px]:hidden"
+                  title="The app is cached and ready to use offline."
                 >
-                  <div
-                    className="mastering-modal"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby="mastering-title"
-                    tabIndex={-1}
-                    ref={masteringDialogRef}
-                    {...masteringDragProps}
-                  >
-                    <button
-                      type="button"
-                      className="modal-close mastering-close"
-                      onClick={() => setMasteringOpen(false)}
-                      aria-label="Close mastering"
+                  <WifiOff size={13} strokeWidth={1.9} aria-hidden="true" />
+                  Offline ready
+                </Badge>
+              ) : null}
+            </div>
+          </header>
+
+          <main className="relative z-[1] flex min-h-0 w-full flex-1 flex-col overflow-hidden pr-[env(safe-area-inset-right)] pb-1.5 pl-[env(safe-area-inset-left)]">
+            <Dialog open={setupOpen} onOpenChange={setSetupOpen}>
+              <DialogContent
+                showCloseButton={false}
+                className="max-h-[calc(100svh-44px)] w-[min(880px,100%)] max-w-[calc(100%-2rem)] gap-3 overflow-y-auto rounded-[10px] border-border bg-surface p-4 text-foreground shadow-[0_40px_90px_-30px_rgba(0,0,0,0.9)] sm:max-w-[880px]"
+              >
+                <DialogHeader
+                  data-modal-drag-handle
+                  className="flex-row items-start justify-between gap-3 pr-9 text-left"
+                >
+                  <div>
+                    <span className="inline-flex items-center gap-2 font-mono text-[9.5px] leading-none font-medium tracking-[0.14em] text-muted-foreground uppercase">
+                      <span
+                        className="size-1.5 rounded-full bg-orange-bright shadow-[0_0_0_3px_rgba(242,92,51,0.18)]"
+                        aria-hidden="true"
+                      />
+                      Audio routing
+                    </span>
+                    <DialogTitle
+                      id="setup-title"
+                      className="mt-1 font-sans text-lg font-bold tracking-[-0.02em] text-foreground"
                     >
-                      <X size={18} />
-                    </button>
-          <aside className="master-panel" aria-label="Mastering chain">
-            <div className="master-head" data-modal-drag-handle>
-              <div>
-                <span className="eyebrow on-dark">
-                  <span className="accent-dot" aria-hidden="true" />
-                  Master bus
-                </span>
-                <h2 className="master-title" id="mastering-title">Master</h2>
-              </div>
-              <button
-                type="button"
-                className={`master-power${master.bypass ? ' is-bypassed' : ''}`}
-                onClick={toggleBypass}
-                aria-pressed={!master.bypass}
-                title="Toggle the whole master chain"
-              >
-                <span className="power-dot" aria-hidden="true" />
-                {master.bypass ? 'Bypassed' : 'On'}
-              </button>
-            </div>
-
-            <div className="master-out">
-              <span className="panel-label">Output</span>
-              <Meter getLevel={getOutputLevel} ariaLabel="Master output level" />
-            </div>
-
-            <div className="preset-block">
-              <div className="preset-head">
-                <span className="panel-label">Preset</span>
-                <span className="preset-current">
-                  {master.preset === 'custom' ? 'Custom settings' : getPreset(master.preset).description}
-                </span>
-              </div>
-              <div className="preset-row" role="group" aria-label="Mastering presets">
-                {PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    className={`preset-chip${master.preset === preset.id ? ' is-active' : ''}`}
-                    onClick={() => applyPreset(preset.id)}
-                    aria-pressed={master.preset === preset.id}
-                    title={preset.description}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="knob-grid">
-              <Knob
-                label="Low"
-                hint="100 Hz"
-                value={master.low}
-                min={-6}
-                max={6}
-                step={0.5}
-                defaultValue={0}
-                formatValue={(value) => formatSigned(value, 1, ' dB')}
-                onChange={(value) => updateMaster({ low: value })}
-                ariaLabel="Low shelf gain"
-              />
-              <Knob
-                label="Mid"
-                hint="1 kHz"
-                value={master.mid}
-                min={-6}
-                max={6}
-                step={0.5}
-                defaultValue={0}
-                formatValue={(value) => formatSigned(value, 1, ' dB')}
-                onChange={(value) => updateMaster({ mid: value })}
-                ariaLabel="Mid-range gain"
-              />
-              <Knob
-                label="High"
-                hint="9 kHz"
-                value={master.high}
-                min={-6}
-                max={6}
-                step={0.5}
-                defaultValue={0}
-                formatValue={(value) => formatSigned(value, 1, ' dB')}
-                onChange={(value) => updateMaster({ high: value })}
-                ariaLabel="High shelf gain"
-              />
-              <Knob
-                label="Warmth"
-                hint="Saturation"
-                value={master.warmth}
-                min={0}
-                max={100}
-                step={1}
-                defaultValue={0}
-                formatValue={(value) => `${Math.round(value)}%`}
-                onChange={(value) => updateMaster({ warmth: value })}
-                ariaLabel="Warmth saturation"
-              />
-              <Knob
-                label="Glue"
-                hint="Compressor"
-                value={master.glue}
-                min={0}
-                max={100}
-                step={1}
-                defaultValue={0}
-                formatValue={(value) => `${Math.round(value)}%`}
-                onChange={(value) => updateMaster({ glue: value })}
-                ariaLabel="Glue compression"
-              />
-              <Knob
-                label="Output"
-                hint="Gain"
-                value={master.level}
-                min={-12}
-                max={12}
-                step={0.5}
-                defaultValue={0}
-                formatValue={(value) => formatSigned(value, 1, ' dB')}
-                onChange={(value) => updateMaster({ level: value })}
-                ariaLabel="Master output gain"
-              />
-            </div>
-
-            <div className={`readout${metrics.analyzing ? ' is-analyzing' : ''}`}>
-              <div className="readout-top">
-                <div className="loudness-block">
-                  <span className="panel-label">Integrated loudness</span>
-                  <div className="loudness-value">
-                    <strong>{!hasAudio || metrics.lufs === null ? '—' : formatLufs(metrics.lufs)}</strong>
-                    <span>LUFS</span>
+                      Audio setup
+                    </DialogTitle>
                   </div>
-                </div>
-                <div className="readout-stats">
-                  <div>
-                    <span className="stat-label">Peak</span>
-                    <span className="stat-value">
-                      {metrics.peak === null ? '—' : `${formatPeak(metrics.peak)} dB`}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="stat-label">Before master</span>
-                    <span className="stat-value">
-                      {metrics.before === null ? '—' : `${formatLufs(metrics.before)} LUFS`}
-                    </span>
-                  </div>
-                </div>
-              </div>
+                </DialogHeader>
+                <DialogDescription className="sr-only">
+                  Choose the input and output devices for recording and playback.
+                </DialogDescription>
 
-              <div className="loudness-scale" aria-hidden="true">
-                <div className="scale-rail">
-                  <div className="scale-fill" style={{ width: `${lufsPercent(metrics.lufs)}%` }} />
-                  <div className="scale-target" style={{ left: `${lufsPercent(target)}%` }}>
-                    <span />
-                  </div>
-                </div>
-                <div className="scale-legend">
-                  <span>−30</span>
-                  <span className={`scale-status${masterOnTarget ? ' is-on-target' : ''}`}>{targetStatus}</span>
-                  <span>−5</span>
-                </div>
-              </div>
-            </div>
+                <section
+                  id="audio-setup"
+                  aria-label="Audio routing"
+                  className="mt-2 grid grid-cols-1 items-stretch gap-2.5 sm:grid-cols-2 sm:gap-4"
+                >
+                  <Card className="relative min-w-0 gap-2 rounded-lg border-border bg-surface px-3 py-2.5 text-foreground shadow-none sm:gap-2">
+                    <div className="flex min-h-5 items-center justify-between gap-2.5">
+                      <span className="inline-flex items-center gap-2 font-mono text-[9.5px] leading-none font-medium tracking-[0.14em] text-muted-foreground uppercase">
+                        <span className="inline-grid h-[17px] w-[21px] place-items-center rounded-[5px] bg-muted text-[8.5px] tracking-[0.02em] text-foreground">
+                          01
+                        </span>{' '}
+                        Input
+                      </span>
+                      <span
+                        className={cn(
+                          'inline-flex items-center gap-1.5 font-mono text-[9px] font-medium tracking-[0.08em] whitespace-nowrap uppercase',
+                          TONE_TEXT[inputStatusTone],
+                        )}
+                      >
+                        <span
+                          className={cn('size-1.5 rounded-full', TONE_DOT[inputStatusTone])}
+                          aria-hidden="true"
+                        />
+                        {inputStatusLabel}
+                      </span>
+                    </div>
+                    <CardContent className="flex min-w-0 flex-col gap-2 px-0">
+                      <DeviceSelect
+                        kind="audioinput"
+                        devices={inputOptions}
+                        value={selectedInputId}
+                        onChange={(deviceId) => {
+                          void handleInputChange(deviceId);
+                        }}
+                        disabled={isRecording || inputBusy}
+                        placeholder={inputBusy ? 'Connecting microphone…' : 'Choose a microphone'}
+                        detail={inputDetail}
+                        ariaLabel="Input device"
+                      />
+                      <div className="mt-2 flex w-full max-w-none flex-col gap-1.5">
+                        <div className="flex min-w-0 items-center justify-between gap-1.5">
+                          <span className="text-[11.5px] text-muted-foreground">
+                            Input gain{' '}
+                            <b className="font-semibold text-foreground">
+                              {formatSigned(
+                                inputAutoGain ? inputGainEffectiveDb : inputGainDb,
+                                1,
+                                ' dB',
+                              )}
+                            </b>
+                          </span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <Label
+                              htmlFor="input-auto-gain"
+                              className="font-mono text-[8.5px] font-medium tracking-[0.09em] text-muted-foreground uppercase"
+                            >
+                              Auto
+                            </Label>
+                            <Switch
+                              id="input-auto-gain"
+                              checked={inputAutoGain}
+                              onCheckedChange={setInputAutoGain}
+                              aria-label={`Auto gain ${inputAutoGain ? 'on' : 'off'}`}
+                              title={
+                                inputAutoGain
+                                  ? inputGainEffectiveDb < inputGainDb - 0.05
+                                    ? 'Auto gain is lowering the input to avoid clipping. Click to turn it off.'
+                                    : 'Auto gain is on. It lowers the input when it would clip. Click to turn it off.'
+                                  : 'Auto gain is off. Click to lower the input automatically when it would clip.'
+                              }
+                            />
+                          </div>
+                        </div>
+                        <Slider
+                          min={-12}
+                          max={12}
+                          step={0.5}
+                          value={[inputGainDb]}
+                          disabled={inputAutoGain}
+                          onValueChange={([value]) => setInputGainDb(value)}
+                          aria-label="Input gain"
+                          title={
+                            inputAutoGain
+                              ? 'Auto gain is on. Turn it off to set the input gain.'
+                              : 'Input gain setting'
+                          }
+                          className="py-1"
+                        />
+                      </div>
+                    </CardContent>
+                    <div className="mt-auto flex min-h-[27px] items-center justify-between gap-3">
+                      <Meter getLevel={getInputLevel} ariaLabel="Input level" />
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className={cn(
+                            'h-7 justify-center gap-1.5 rounded-md border-border bg-surface-strong px-2.5 text-[11px] font-semibold whitespace-nowrap text-muted-foreground hover:border-border-strong hover:bg-accent hover:text-foreground disabled:opacity-45',
+                            monitorOn &&
+                              'border-orange/50 bg-orange/16 text-[#ffc7b3] hover:bg-orange/16 hover:text-[#ffc7b3]',
+                          )}
+                          onClick={() => {
+                            void handleMonitorToggle();
+                          }}
+                          disabled={!inputOpen}
+                          aria-pressed={monitorOn}
+                          aria-label={`Monitor ${monitorOn ? 'on' : 'off'}`}
+                          title={
+                            !inputOpen
+                              ? 'Enable input first, then turn on monitoring'
+                              : monitorOn
+                                ? 'Monitoring is on. Click to turn it off.'
+                                : 'Hear your input through the selected output'
+                          }
+                        >
+                          <Headphones size={14} strokeWidth={1.9} aria-hidden="true" />
+                          <span>{monitorOn ? 'Monitoring' : 'Monitor'}</span>
+                        </Button>
+                        {!inputOpen ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-7 gap-1.5 rounded-md border border-transparent bg-gradient-to-b from-[#ff7a4d] to-[#ef5a32] px-2.5 text-[11px] font-semibold text-[#1d0e08] shadow-none hover:from-[#ff8b60] hover:to-[#f26b45] disabled:opacity-40"
+                            onClick={() => {
+                              void openInput(selectedInputId);
+                            }}
+                            disabled={inputBusy || permission === 'unavailable'}
+                          >
+                            {inputBusy ? (
+                              <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Mic size={14} strokeWidth={1.9} aria-hidden="true" />
+                            )}
+                            <span>
+                              {inputBusy
+                                ? 'Connecting…'
+                                : permission === 'denied'
+                                  ? 'Try again'
+                                  : 'Enable input'}
+                            </span>
+                          </Button>
+                        ) : (
+                          <span className="shrink-0 text-[10.5px] text-muted-foreground">
+                            Ready to record
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </Card>
 
-            <div className="target-block">
-              <div className="target-head">
-                <span className="panel-label">Loudness target</span>
-                <span className="target-note">{TARGETS.find((item) => item.value === target)?.hint}</span>
-              </div>
-              <div className="target-row" role="group" aria-label="Loudness target">
-                {TARGETS.map((item) => (
-                  <button
-                    key={item.value}
-                    type="button"
-                    className={`target-option${target === item.value ? ' is-active' : ''}`}
-                    onClick={() => handleTargetChange(item.value)}
-                    aria-pressed={target === item.value}
-                    title={`${item.hint} — ${item.value} LUFS`}
-                  >
-                    <strong>−{Math.abs(item.value)}</strong>
-                    <span>{item.label}</span>
-                  </button>
-                ))}
-              </div>
+                  <Card className="relative min-w-0 gap-2 rounded-lg border-border bg-surface px-3 py-2.5 text-foreground shadow-none sm:gap-2">
+                    <div className="flex min-h-5 items-center justify-between gap-2.5">
+                      <span className="inline-flex items-center gap-2 font-mono text-[9.5px] leading-none font-medium tracking-[0.14em] text-muted-foreground uppercase">
+                        <span className="inline-grid h-[17px] w-[21px] place-items-center rounded-[5px] bg-muted text-[8.5px] tracking-[0.02em] text-foreground">
+                          02
+                        </span>{' '}
+                        Output
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={cn(
+                            'inline-flex items-center gap-1.5 font-mono text-[9px] font-medium tracking-[0.08em] whitespace-nowrap uppercase',
+                            TONE_TEXT[outputSinkSupported ? 'good' : 'idle'],
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              'size-1.5 rounded-full',
+                              TONE_DOT[outputSinkSupported ? 'good' : 'idle'],
+                            )}
+                            aria-hidden="true"
+                          />
+                          {outputSinkSupported ? 'Routable' : 'System routed'}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-[25px] rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground active:rotate-90"
+                          onClick={() => {
+                            void refreshDevices(true);
+                          }}
+                          aria-label="Refresh audio devices"
+                          title="Refresh audio devices"
+                        >
+                          <RefreshCw size={14} strokeWidth={1.9} aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </div>
+                    <CardContent className="flex min-w-0 flex-col gap-2 px-0">
+                      <DeviceSelect
+                        kind="audiooutput"
+                        devices={outputOptions}
+                        value={selectedOutputId}
+                        onChange={(deviceId) => {
+                          void handleOutputChange(deviceId);
+                        }}
+                        disabled={!outputSinkSupported || exporting}
+                        placeholder="System default output"
+                        detail={outputDetail}
+                        ariaLabel="Output device"
+                      />
+                    </CardContent>
+                    <div className="mt-auto flex min-h-[27px] items-center justify-between gap-3">
+                      <Meter getLevel={getOutputLevel} ariaLabel="Master output level" />
+                      <span className="hidden shrink-0 truncate text-[10.5px] text-muted-foreground sm:block">
+                        {outputSinkSupported
+                          ? 'Speakers · headphones · Bluetooth'
+                          : 'Pick output in your system settings'}
+                      </span>
+                    </div>
+                  </Card>
+                </section>
+              </DialogContent>
+            </Dialog>
 
-              <label className="ceiling-row">
-                <span className="panel-label">Ceiling</span>
-                <input
-                  type="range"
-                  className="dark-range ceiling-range"
-                  min={-3}
-                  max={-0.1}
-                  step={0.1}
-                  value={master.ceiling}
-                  onChange={(event) => updateMaster({ ceiling: Number(event.target.value) })}
-                  aria-label="Peak ceiling"
-                  style={{ '--fill': `${((master.ceiling + 3) / 2.9) * 100}%` } as CSSProperties}
+            <div className="mt-2 flex min-h-0 flex-1 flex-col gap-3 md:gap-3">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+                <Arrangement
+                  engine={engine}
+                  tracks={tracks}
+                  visibleDuration={visibleDuration}
+                  armedTrackId={armedTrackId}
+                  selectedClip={selectedClip}
+                  isRecording={isRecording}
+                  transportBusy={transportBusy}
+                  position={position}
+                  recordStartOffset={recordStartOffset}
+                  recordingElapsed={recordingElapsed}
+                  importing={importing}
+                  disabled={autoBusy || exporting}
+                  loopRange={effectiveLoopRange}
+                  loopEnabled={loopEnabled}
+                  hasClipboard={clipClipboard !== null}
+                  tempo={tempo}
+                  timeSignature={timeSignature}
+                  timelineMode={timelineMode}
+                  onTimelineModeChange={setTimelineMode}
+                  onLoopRangeChange={handleLoopRangeChange}
+                  onAddTrack={handleAddTrack}
+                  onAddDrumTrack={handleAddDrumTrack}
+                  onOpenDrumEditor={handleOpenDrumEditor}
+                  onImportClick={handleImportClick}
+                  onSeek={(seconds) => {
+                    void handleSeek(seconds);
+                  }}
+                  onSelectClip={setSelectedClip}
+                  onSelectTrack={handleArmTrack}
+                  onUpdateTrack={updateTrack}
+                  onDeleteTrack={handleDeleteTrack}
+                  onDuplicateTrack={handleDuplicateTrack}
+                  onReorderTrack={handleReorderTrack}
+                  onExportTrack={(trackId) => {
+                    void handleExportTrack(trackId);
+                  }}
+                  onMoveClip={handleMoveClip}
+                  onTrimClip={handleTrimClip}
+                  onUpdateClip={handleUpdateClip}
+                  onMoveClipToTrack={handleMoveClipToTrack}
+                  onDeleteClip={handleDeleteClip}
+                  onDuplicateClip={handleDuplicateClip}
+                  onSplitClip={handleSplitClip}
+                  onCopyClip={handleCopyClip}
+                  onPasteClip={handlePasteClip}
                 />
-                <span className="ceiling-value">{formatSigned(master.ceiling, 1, ' dB')}</span>
-              </label>
+              </div>
+
+              <Dialog open={masteringOpen} onOpenChange={setMasteringOpen}>
+                <DialogContent
+                  showCloseButton={false}
+                  className="max-h-[calc(100svh-44px)] w-[min(380px,100%)] max-w-[calc(100%-2rem)] gap-0 overflow-y-auto rounded-[10px] border-border bg-surface p-0 text-foreground shadow-[0_40px_90px_-30px_rgba(0,0,0,0.9)] sm:max-w-[380px]"
+                >
+                  <aside
+                    aria-label="Mastering chain"
+                    className="relative flex flex-col gap-2.5 overflow-hidden rounded-[10px] bg-surface p-3 text-foreground"
+                  >
+                    <div data-modal-drag-handle className="flex items-start justify-between gap-3">
+                      <div>
+                        <span className="inline-flex items-center gap-2 font-mono text-[9.5px] leading-none font-medium tracking-[0.14em] text-muted-foreground uppercase">
+                          <span
+                            className="size-1.5 rounded-full bg-orange-bright shadow-[0_0_0_3px_rgba(242,92,51,0.18)]"
+                            aria-hidden="true"
+                          />
+                          Master bus
+                        </span>
+                        <DialogTitle
+                          id="mastering-title"
+                          className="mt-1 font-sans text-lg font-bold tracking-[-0.02em] text-foreground"
+                        >
+                          Master
+                        </DialogTitle>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className={cn(
+                            'h-7 gap-1.5 rounded-md border-border bg-surface-strong px-2.5 font-mono text-[8.5px] font-medium tracking-[0.1em] whitespace-nowrap text-muted-foreground uppercase hover:bg-accent hover:text-foreground',
+                            master.bypass &&
+                              'border-orange/35 bg-orange/10 text-[#ffb193] hover:bg-orange/15 hover:text-[#ffb193]',
+                          )}
+                          onClick={toggleBypass}
+                          aria-pressed={!master.bypass}
+                          title="Toggle the whole master chain"
+                        >
+                          <span
+                            className={cn(
+                              'size-1.5 rounded-full',
+                              master.bypass
+                                ? 'bg-[#ff8458] shadow-[0_0_0_3px_rgba(242,92,51,0.16)]'
+                                : 'bg-green shadow-[0_0_0_3px_rgba(102,183,149,0.15)]',
+                            )}
+                            aria-hidden="true"
+                          />
+                          {master.bypass ? 'Bypassed' : 'On'}
+                        </Button>
+                        <DialogClose asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-7 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                            aria-label="Close mastering"
+                          >
+                            <X size={16} aria-hidden="true" />
+                          </Button>
+                        </DialogClose>
+                      </div>
+                    </div>
+                    <DialogDescription className="sr-only">
+                      Adjust the master EQ, warmth, glue, and output gain, then match the loudness
+                      target.
+                    </DialogDescription>
+
+                    <div className="flex items-center gap-2.5 rounded-md border border-border bg-surface-strong px-2.5 py-1.5">
+                      <span className={PANEL_LABEL_CLASS}>Output</span>
+                      <Meter getLevel={getOutputLevel} ariaLabel="Master output level" />
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex min-h-[13px] items-baseline justify-between gap-2.5">
+                        <span className={PANEL_LABEL_CLASS}>Preset</span>
+                        <span className="truncate text-right text-[10px] text-muted-foreground">
+                          {master.preset === 'custom'
+                            ? 'Custom settings'
+                            : getPreset(master.preset).description}
+                        </span>
+                      </div>
+                      <ToggleGroup
+                        type="single"
+                        value={master.preset}
+                        onValueChange={(value) => {
+                          if (value) applyPreset(value as PresetId);
+                        }}
+                        aria-label="Mastering presets"
+                        className="w-full flex-wrap justify-start gap-1.5 rounded-none"
+                      >
+                        {PRESETS.map((preset) => (
+                          <ToggleGroupItem
+                            key={preset.id}
+                            value={preset.id}
+                            title={preset.description}
+                            className="h-auto min-w-0 rounded-md border border-border bg-transparent px-2.5 py-1 text-[10.5px] font-medium whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground data-[state=on]:border-[#f0ede7] data-[state=on]:bg-[#f0ede7] data-[state=on]:font-semibold data-[state=on]:text-[#17181b]"
+                          >
+                            {preset.label}
+                          </ToggleGroupItem>
+                        ))}
+                      </ToggleGroup>
+                    </div>
+
+                    <div className="grid grid-cols-3 justify-items-center gap-x-1 gap-y-2.5 border-y border-border py-2">
+                      <Knob
+                        label="Low"
+                        hint="100 Hz"
+                        value={master.low}
+                        min={-6}
+                        max={6}
+                        step={0.5}
+                        defaultValue={0}
+                        formatValue={(value) => formatSigned(value, 1, ' dB')}
+                        onChange={(value) => updateMaster({ low: value })}
+                        ariaLabel="Low shelf gain"
+                      />
+                      <Knob
+                        label="Mid"
+                        hint="1 kHz"
+                        value={master.mid}
+                        min={-6}
+                        max={6}
+                        step={0.5}
+                        defaultValue={0}
+                        formatValue={(value) => formatSigned(value, 1, ' dB')}
+                        onChange={(value) => updateMaster({ mid: value })}
+                        ariaLabel="Mid-range gain"
+                      />
+                      <Knob
+                        label="High"
+                        hint="9 kHz"
+                        value={master.high}
+                        min={-6}
+                        max={6}
+                        step={0.5}
+                        defaultValue={0}
+                        formatValue={(value) => formatSigned(value, 1, ' dB')}
+                        onChange={(value) => updateMaster({ high: value })}
+                        ariaLabel="High shelf gain"
+                      />
+                      <Knob
+                        label="Warmth"
+                        hint="Saturation"
+                        value={master.warmth}
+                        min={0}
+                        max={100}
+                        step={1}
+                        defaultValue={0}
+                        formatValue={(value) => `${Math.round(value)}%`}
+                        onChange={(value) => updateMaster({ warmth: value })}
+                        ariaLabel="Warmth saturation"
+                      />
+                      <Knob
+                        label="Glue"
+                        hint="Compressor"
+                        value={master.glue}
+                        min={0}
+                        max={100}
+                        step={1}
+                        defaultValue={0}
+                        formatValue={(value) => `${Math.round(value)}%`}
+                        onChange={(value) => updateMaster({ glue: value })}
+                        ariaLabel="Glue compression"
+                      />
+                      <Knob
+                        label="Output"
+                        hint="Gain"
+                        value={master.level}
+                        min={-12}
+                        max={12}
+                        step={0.5}
+                        defaultValue={0}
+                        formatValue={(value) => formatSigned(value, 1, ' dB')}
+                        onChange={(value) => updateMaster({ level: value })}
+                        ariaLabel="Master output gain"
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-2.5 rounded-md border border-border bg-surface-strong p-2.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex min-w-0 flex-col gap-1">
+                          <span className={PANEL_LABEL_CLASS}>Integrated loudness</span>
+                          <div className="flex items-baseline gap-1.5">
+                            <strong
+                              className={cn(
+                                'font-mono text-3xl leading-none font-medium tracking-[-0.02em] text-foreground tabular-nums transition-opacity',
+                                metrics.analyzing && 'opacity-50',
+                              )}
+                            >
+                              {!hasAudio || metrics.lufs === null
+                                ? '—'
+                                : formatLufs(metrics.lufs)}
+                            </strong>
+                            <span className="font-mono text-[9px] tracking-[0.12em] text-muted-foreground uppercase">
+                              LUFS
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex flex-col gap-1 text-right">
+                          <div className="flex items-baseline justify-end gap-2">
+                            <span className={STAT_LABEL_CLASS}>Peak</span>
+                            <span className={STAT_VALUE_CLASS}>
+                              {metrics.peak === null ? '—' : `${formatPeak(metrics.peak)} dB`}
+                            </span>
+                          </div>
+                          <div className="flex items-baseline justify-end gap-2">
+                            <span className={STAT_LABEL_CLASS}>Before master</span>
+                            <span className={STAT_VALUE_CLASS}>
+                              {metrics.before === null
+                                ? '—'
+                                : `${formatLufs(metrics.before)} LUFS`}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-1.5" aria-hidden="true">
+                        <div className="relative h-1.5 rounded-full bg-muted">
+                          <div
+                            className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#548f7a] via-[#d7a445] to-[#f25c33] transition-[width] duration-500 ease-out"
+                            style={{ width: `${lufsPercent(metrics.lufs)}%` }}
+                          />
+                          <div
+                            className="absolute -top-1 -bottom-1 w-0.5 -translate-x-1/2 rounded-full bg-foreground shadow-[0_0_0_3px_rgba(251,242,230,0.14)] transition-[left] duration-300"
+                            style={{ left: `${lufsPercent(target)}%` }}
+                          >
+                            <span className="absolute -top-0.5 left-1/2 size-1.5 -translate-x-1/2 rounded-full bg-foreground" />
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between font-mono text-[8px] tracking-[0.04em] text-muted-foreground">
+                          <span>−30</span>
+                          <span className={cn(masterOnTarget && 'text-[#8fd0b2]')}>
+                            {targetStatus}
+                          </span>
+                          <span>−5</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex min-h-[13px] items-baseline justify-between gap-2.5">
+                        <span className={PANEL_LABEL_CLASS}>Loudness target</span>
+                        <span className="text-[10px] text-muted-foreground">
+                          {TARGETS.find((item) => item.value === target)?.hint}
+                        </span>
+                      </div>
+                      <ToggleGroup
+                        type="single"
+                        value={String(target)}
+                        onValueChange={(value) => {
+                          if (value) handleTargetChange(Number(value) as TargetLufs);
+                        }}
+                        aria-label="Loudness target"
+                        className="grid w-full grid-cols-3 gap-1.5 rounded-none"
+                      >
+                        {TARGETS.map((item) => (
+                          <ToggleGroupItem
+                            key={item.value}
+                            value={String(item.value)}
+                            title={`${item.hint} — ${item.value} LUFS`}
+                            className="group flex h-auto min-w-0 items-baseline justify-center gap-1.5 rounded-md border border-border bg-transparent px-1.5 py-1.5 text-muted-foreground hover:bg-accent hover:text-foreground data-[state=on]:border-orange/55 data-[state=on]:bg-orange/18 data-[state=on]:text-[#ffd9c8]"
+                          >
+                            <strong className="font-mono text-[11.5px] font-medium tracking-[-0.01em] group-data-[state=on]:text-[#ff9c76]">
+                              −{Math.abs(item.value)}
+                            </strong>
+                            <span className="font-mono text-[8px] tracking-[0.08em] uppercase">
+                              {item.label}
+                            </span>
+                          </ToggleGroupItem>
+                        ))}
+                      </ToggleGroup>
+
+                      <div className="mt-0.5 grid grid-cols-[auto_1fr_54px] items-center gap-2.5">
+                        <span className="font-mono text-[8px] font-medium tracking-[0.13em] whitespace-nowrap text-muted-foreground uppercase">
+                          Ceiling
+                        </span>
+                        <Slider
+                          min={-3}
+                          max={-0.1}
+                          step={0.1}
+                          value={[master.ceiling]}
+                          onValueChange={([value]) => updateMaster({ ceiling: value })}
+                          aria-label="Peak ceiling"
+                          className="py-1"
+                        />
+                        <span className="text-right font-mono text-[10px] font-medium text-foreground tabular-nums whitespace-nowrap">
+                          {formatSigned(master.ceiling, 1, ' dB')}
+                        </span>
+                      </div>
+                    </div>
+
+                    <Button
+                      type="button"
+                      className="mt-0.5 h-10 w-full rounded-md border border-white/24 bg-gradient-to-b from-[#ff7a4d] to-[#f0582f] px-3 text-[13px] font-bold tracking-[-0.005em] text-[#1e0e08] shadow-[0_12px_24px_-12px_rgba(242,92,51,0.75),inset_0_1px_0_rgba(255,255,255,0.32)] hover:brightness-105 disabled:opacity-40"
+                      onClick={() => {
+                        void handleAutoMaster();
+                      }}
+                      disabled={autoBusy || !hasAudio || exporting || isRecording}
+                      title={
+                        !hasAudio
+                          ? 'Record or import audio first'
+                          : isRecording
+                            ? 'Stop recording first'
+                            : 'Match the loudness target and keep peaks under the ceiling'
+                      }
+                    >
+                      {autoBusy ? (
+                        <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Sparkles size={18} strokeWidth={1.9} aria-hidden="true" />
+                      )}
+                      <span>{autoBusy ? 'Polishing your master…' : 'Auto master'}</span>
+                      <span className="ml-0.5 rounded-full bg-[#1e0e08]/12 px-1.5 py-0.5 font-mono text-[9px] font-medium tracking-[0.02em] whitespace-nowrap">
+                        to −{Math.abs(target)} LUFS
+                      </span>
+                    </Button>
+                  </aside>
+                </DialogContent>
+              </Dialog>
             </div>
 
-            <button
-              type="button"
-              className="auto-btn"
-              onClick={() => {
-                void handleAutoMaster();
+            <input
+              ref={importInputRef}
+              type="file"
+              className="sr-only"
+              tabIndex={-1}
+              accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac"
+              aria-hidden="true"
+              onChange={(event) => {
+                void handleImportFile(event);
               }}
-              disabled={autoBusy || !hasAudio || exporting || isRecording}
-              title={!hasAudio ? 'Record or import audio first' : isRecording ? 'Stop recording first' : 'Match the loudness target and keep peaks under the ceiling'}
-            >
-              {autoBusy ? (
-                <LoaderCircle size={18} className="spin" aria-hidden="true" />
-              ) : (
-                <Sparkles size={18} strokeWidth={1.9} aria-hidden="true" />
-              )}
-              <span>{autoBusy ? 'Polishing your master…' : 'Auto master'}</span>
-              <span className="auto-target">to −{Math.abs(target)} LUFS</span>
-            </button>
-          </aside>
-                  </div>
-                </div>,
-                document.body,
-              )
-            : null}
-        </div>
-
-        <input
-          ref={importInputRef}
-          type="file"
-          className="sr-only"
-          tabIndex={-1}
-          accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac"
-          aria-hidden="true"
-          onChange={(event) => {
-            void handleImportFile(event);
-          }}
-        />
-
-      </main>
+            />
+          </main>
         </>
       )}
 
@@ -5032,66 +5123,78 @@ export default function App() {
         />
       ) : null}
 
-      {leavePrompt ? (
-        <div
-          className="modal-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) answerLeavePrompt('cancel');
-          }}
+      <Dialog
+        open={leavePrompt}
+        onOpenChange={(open) => {
+          if (!open) answerLeavePrompt('cancel');
+        }}
+      >
+        <DialogContent
+          showCloseButton={false}
+          role="alertdialog"
+          className="max-h-[calc(100svh-44px)] w-[min(600px,100%)] max-w-[calc(100%-2rem)] gap-0 overflow-y-auto rounded-[10px] border-border bg-surface p-5 text-foreground shadow-[0_40px_90px_-30px_rgba(0,0,0,0.9)] sm:max-w-[600px]"
         >
-          <div
-            className="export-modal leave-modal"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="leave-title"
-            aria-describedby="leave-copy"
-            tabIndex={-1}
-            ref={leaveDialogRef}
-            {...leaveDragProps}
+          <DialogHeader data-modal-drag-handle className="flex-row items-center gap-3.5 pr-2 text-left">
+            <div
+              className="flex size-[54px] shrink-0 items-center justify-center rounded-lg border border-border bg-surface-strong text-foreground"
+              aria-hidden="true"
+            >
+              <TriangleAlert size={24} strokeWidth={1.8} />
+            </div>
+            <div>
+              <span className="font-mono text-[9.5px] leading-none font-medium tracking-[0.14em] text-muted-foreground uppercase">
+                Unsaved changes
+              </span>
+              <DialogTitle
+                id="leave-title"
+                className="mt-1 font-sans text-2xl font-bold tracking-[-0.025em] text-foreground"
+              >
+                Save before you leave?
+              </DialogTitle>
+            </div>
+          </DialogHeader>
+          <DialogDescription
+            id="leave-copy"
+            className="mt-3.5 max-w-[500px] text-[13px] leading-relaxed text-muted-foreground"
           >
-            <div className="export-heading" data-modal-drag-handle>
-              <div className="export-badge leave-badge" aria-hidden="true">
-                <TriangleAlert size={24} strokeWidth={1.8} />
-              </div>
-              <div>
-                <span className="eyebrow">Unsaved changes</span>
-                <h2 id="leave-title">Save before you leave?</h2>
-              </div>
+            <strong className="font-semibold text-foreground">
+              {title.trim() || 'Untitled session'}
+            </strong>{' '}
+            has changes that are not saved. If you discard them, they are lost.
+          </DialogDescription>
+          <DialogFooter className="mt-4 flex-col-reverse flex-wrap items-stretch justify-between gap-3 sm:flex-row sm:items-center">
+            <span className="text-xs text-muted-foreground">
+              Changes stay only after you press Save.
+            </span>
+            <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-9 rounded-md px-3.5 text-[13px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"
+                onClick={() => answerLeavePrompt('cancel')}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-9 rounded-md px-3.5 text-[13px] font-semibold text-destructive hover:bg-destructive/10 hover:text-destructive"
+                onClick={() => answerLeavePrompt('discard')}
+              >
+                Discard
+              </Button>
+              <Button
+                type="button"
+                className="h-9 flex-1 rounded-md border border-transparent bg-gradient-to-b from-[#ff7447] to-[#ef5229] px-4 text-[13px] font-bold text-[#200e07] shadow-[0_12px_22px_-12px_rgba(242,92,51,0.8),inset_0_1px_0_rgba(255,255,255,0.35)] hover:brightness-105 sm:flex-none"
+                onClick={() => answerLeavePrompt('save')}
+              >
+                <Save size={16} aria-hidden="true" />
+                <span>Save</span>
+              </Button>
             </div>
-            <p className="export-copy" id="leave-copy">
-              <strong>{title.trim() || 'Untitled session'}</strong> has changes that are not saved.
-              If you discard them, they are lost.
-            </p>
-            <div className="export-footer">
-              <span className="version-note">Changes stay only after you press Save.</span>
-              <div className="export-buttons">
-                <button
-                  type="button"
-                  className="ghost-btn"
-                  onClick={() => answerLeavePrompt('cancel')}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="ghost-btn leave-discard"
-                  onClick={() => answerLeavePrompt('discard')}
-                >
-                  Discard
-                </button>
-                <button
-                  type="button"
-                  className="export-submit"
-                  onClick={() => answerLeavePrompt('save')}
-                >
-                  <Save size={16} aria-hidden="true" />
-                  <span>Save</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {playlistDialog ? (
         <PlaylistDialog
@@ -5107,8 +5210,19 @@ export default function App() {
       {view !== 'studio' && player.queue.length > 0 ? <PlayerBar player={player} /> : null}
 
       {toast ? (
-        <div className={`toast toast-${toast.tone}`} role="status" aria-live="polite">
-          <span className="toast-icon" aria-hidden="true">
+        <Alert
+          role="status"
+          aria-live="polite"
+          className="fixed right-4 bottom-4 left-4 z-50 flex max-w-none grid-cols-none items-start gap-2 rounded-xl border-white/10 bg-[#1f1d19] px-3 py-2.5 text-[12.5px] leading-[1.45] text-[#f8efe3] shadow-[0_20px_40px_-20px_rgba(0,0,0,0.75)] sm:left-auto sm:max-w-[min(370px,calc(100vw-32px))]"
+        >
+          <span
+            className={cn(
+              'grid size-[22px] shrink-0 place-items-center rounded-full bg-[#f7efe4]/10 text-[#f8efe3]',
+              toast.tone === 'success' && 'bg-[#66b795]/20 text-[#9fe0c2]',
+              toast.tone === 'error' && 'bg-orange/22 text-[#ffab8c]',
+            )}
+            aria-hidden="true"
+          >
             {toast.tone === 'success' ? (
               <Check size={15} strokeWidth={2.2} />
             ) : toast.tone === 'error' ? (
@@ -5117,11 +5231,13 @@ export default function App() {
               <Info size={15} strokeWidth={2} />
             )}
           </span>
-          <span className="toast-text">{toast.message}</span>
+          <span className="flex-1 pt-px">{toast.message}</span>
           {toast.action ? (
-            <button
+            <Button
               type="button"
-              className="toast-action"
+              variant="outline"
+              size="sm"
+              className="h-auto shrink-0 self-center rounded-lg border-[#f7efe4]/22 bg-[#f7efe4]/8 px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-[#ffd1bd] hover:bg-[#f7efe4]/15 hover:text-[#ffd1bd]"
               onClick={() => {
                 const run = toast.action?.run;
                 setToast(null);
@@ -5130,17 +5246,19 @@ export default function App() {
               }}
             >
               {toast.action.label}
-            </button>
+            </Button>
           ) : null}
-          <button
+          <Button
             type="button"
-            className="toast-close"
+            variant="ghost"
+            size="icon"
+            className="size-[22px] shrink-0 rounded-full text-[#f7efe4]/55 hover:bg-[#f7efe4]/10 hover:text-white"
             onClick={() => setToast(null)}
             aria-label="Dismiss message"
           >
-            <X size={14} strokeWidth={2} />
-          </button>
-        </div>
+            <X size={14} strokeWidth={2} aria-hidden="true" />
+          </Button>
+        </Alert>
       ) : null}
     </div>
   );

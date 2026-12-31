@@ -1,9 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import type { MouseEvent } from 'react';
 import { Info, LibraryBig, Menu } from 'lucide-react';
 import { REPO_URL } from '../lib/downloads';
 import { routePath } from '../lib/router';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
-export type PageName = 'library' | 'download' | 'changelog' | 'about';
+type PageName = 'library' | 'download' | 'changelog' | 'about';
 
 type Props = {
   current: PageName;
@@ -23,112 +31,66 @@ function GitHubIcon() {
   );
 }
 
+const ITEM_CLASS =
+  'gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-soft)] no-underline focus:bg-white/10 focus:text-foreground aria-[current=page]:bg-white/10 aria-[current=page]:text-foreground [&_svg]:size-3.5';
+
 /** Drop-down menu for the pages that are not part of the Studio. */
-export function PageMenu({
-  current,
-  onOpenLibrary,
-  onOpenAbout,
-}: Props) {
-  const [open, setOpen] = useState(false);
-  const [align, setAlign] = useState<'left' | 'right'>('right');
-  const menuRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  const updateAlign = useCallback(() => {
-    const button = buttonRef.current;
-    if (!button) return;
-    const rect = button.getBoundingClientRect();
-    const width = panelRef.current?.offsetWidth ?? 218;
-    const margin = 8;
-    const spaceRight = window.innerWidth - rect.left;
-    const spaceLeft = rect.right;
-    if (spaceRight >= width + margin) setAlign('left');
-    else if (spaceLeft >= width + margin) setAlign('right');
-    else setAlign(spaceRight >= spaceLeft ? 'left' : 'right');
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    updateAlign();
-    window.addEventListener('resize', updateAlign);
-    return () => window.removeEventListener('resize', updateAlign);
-  }, [open, updateAlign]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false);
-        buttonRef.current?.focus();
-      }
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
-
-  const itemProps = (page: PageName, openPage: () => void) => ({
-    className: `studio-menu-item${current === page ? ' is-open' : ''}`,
-    href: routePath({ name: page }),
-    'aria-current': current === page ? ('page' as const) : undefined,
-    onClick: (event: MouseEvent) => {
-      if (!isPlainClick(event)) return;
-      event.preventDefault();
-      setOpen(false);
-      openPage();
-    },
-  });
-
+export function PageMenu({ current, onOpenLibrary, onOpenAbout }: Props) {
   return (
-    <div className="studio-menu page-menu" ref={menuRef}>
-      <button
-        type="button"
-        className={`studio-menu-btn${open ? ' is-open' : ''}`}
-        ref={buttonRef}
-        onClick={() => setOpen((value) => !value)}
-        aria-label="Page menu"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="Page menu"
-      >
-        <Menu size={17} strokeWidth={2} aria-hidden="true" />
-      </button>
-      {open ? (
-        <div
-          className={`studio-menu-panel${align === 'left' ? ' is-align-left' : ''}`}
-          ref={panelRef}
-          role="menu"
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="flex-none rounded-md border border-[var(--line-strong)] bg-surface text-foreground hover:bg-surface-strong hover:text-foreground data-[state=open]:bg-surface-strong"
           aria-label="Page menu"
+          title="Page menu"
         >
-          <a role="menuitem" {...itemProps('about', onOpenAbout)}>
-            <Info size={14} strokeWidth={1.9} aria-hidden="true" />
-            <span className="studio-menu-label">About</span>
-          </a>
-          <a role="menuitem" {...itemProps('library', onOpenLibrary)}>
-            <LibraryBig size={14} strokeWidth={1.9} aria-hidden="true" />
-            <span className="studio-menu-label">Library</span>
-          </a>
-          <div className="studio-menu-divider" role="separator" />
+          <Menu size={17} strokeWidth={2} aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        sideOffset={8}
+        className="min-w-[218px] rounded-lg border border-[var(--line-strong)] bg-[#1b1e23] p-1.5 text-[var(--ink-soft)] shadow-[0_18px_40px_-16px_rgba(0,0,0,0.85)]"
+      >
+        <DropdownMenuItem asChild className={ITEM_CLASS}>
           <a
-            role="menuitem"
-            className="studio-menu-item"
-            href={REPO_URL}
-            target="_blank"
-            rel="noreferrer"
-            onClick={() => setOpen(false)}
+            href={routePath({ name: 'about' })}
+            aria-current={current === 'about' ? 'page' : undefined}
+            onClick={(event) => {
+              if (!isPlainClick(event)) return;
+              event.preventDefault();
+              onOpenAbout();
+            }}
           >
-            <GitHubIcon />
-            <span className="studio-menu-label">GitHub</span>
+            <Info size={14} strokeWidth={1.9} aria-hidden="true" />
+            <span>About</span>
           </a>
-        </div>
-      ) : null}
-    </div>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild className={ITEM_CLASS}>
+          <a
+            href={routePath({ name: 'library' })}
+            aria-current={current === 'library' ? 'page' : undefined}
+            onClick={(event) => {
+              if (!isPlainClick(event)) return;
+              event.preventDefault();
+              onOpenLibrary();
+            }}
+          >
+            <LibraryBig size={14} strokeWidth={1.9} aria-hidden="true" />
+            <span>Library</span>
+          </a>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator className="mx-1.5 my-1 bg-white/10" />
+        <DropdownMenuItem asChild className={ITEM_CLASS}>
+          <a href={REPO_URL} target="_blank" rel="noreferrer">
+            <GitHubIcon />
+            <span>GitHub</span>
+          </a>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
