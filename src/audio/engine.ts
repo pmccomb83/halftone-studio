@@ -264,6 +264,15 @@ function arrangementSignature(tracks: Track[]): string {
     .join('|');
 }
 
+/** Timeline end for playback, including clip ring-out and effect tails. */
+function mixPlaybackEnd(tracks: Track[]): number {
+  let effectTail = 0;
+  for (const track of tracks) {
+    effectTail = Math.max(effectTail, effectTailSeconds(track.inserts));
+  }
+  return Math.max(mixDuration(tracks), mixAudibleDuration(tracks)) + effectTail;
+}
+
 /** Crossfade time for a live effect chain swap, in seconds. */
 const EFFECT_CHAIN_FADE = 0.02;
 /** Extra time after the fade before an old chain is torn down, in seconds. */
@@ -625,6 +634,7 @@ export class StudioEngine {
 
   private trackNodes = new Map<string, LiveTrackNode>();
   private mixDuration = 0;
+  private audibleDuration = 0;
   private playing = false;
   private currentPosition = 0;
   private startAtCtxTime = 0;
@@ -1213,6 +1223,8 @@ export class StudioEngine {
 
   syncMix(tracks: Track[]): void {
     this.mixDuration = mixDuration(tracks);
+    this.audibleDuration = mixPlaybackEnd(tracks);
+    if (this.playing) this.playingTracks = tracks;
     const signature = arrangementSignature(tracks);
 
     // Clip edits change the schedule. Restart from the same spot so
@@ -1245,6 +1257,11 @@ export class StudioEngine {
         const instance = inserts.find((item) => item.id === effect.instanceId);
         if (instance) effect.update(instance.params, true);
       }
+    }
+    // Adding, removing or tuning effects during playback changes the tail.
+    // Move the end time so delay and reverb tails ring out instead of being cut.
+    if (this.playing && this.endTimer !== null) {
+      this.armEndTimer(ctx, tracks, this.playToken, this.startAtCtxTime, this.startFrom);
     }
   }
 
@@ -1330,11 +1347,7 @@ export class StudioEngine {
 
   async play(tracks: Track[], from = 0): Promise<number> {
     const total = mixDuration(tracks);
-    let effectTail = 0;
-    for (const track of tracks) {
-      effectTail = Math.max(effectTail, effectTailSeconds(track.inserts));
-    }
-    const audibleTotal = Math.max(total, mixAudibleDuration(tracks)) + effectTail;
+    const audibleTotal = mixPlaybackEnd(tracks);
     if (tracks.length === 0 || total <= 0) {
       throw new Error('Record or import audio before you press play.');
     }
@@ -1352,6 +1365,7 @@ export class StudioEngine {
     const token = ++this.playToken;
 
     this.mixDuration = total;
+    this.audibleDuration = audibleTotal;
 
     for (const track of tracks) {
       if (track.clips.length === 0) continue;
@@ -1406,14 +1420,34 @@ export class StudioEngine {
       this.loopTimer = window.setTimeout(scheduleNextCycle, delay);
     } else {
       this.scheduleSegment(ctx, tracks, startFrom, audibleTotal, when, token, bufferCache);
-      const endDelay = Math.max(0.05, when + (audibleTotal - startFrom) - ctx.currentTime + 0.03);
-      this.endTimer = window.setTimeout(() => {
-        if (token !== this.playToken || !this.playing) return;
-        this.finishPlayback(total);
-      }, endDelay * 1000);
+      this.armEndTimer(ctx, tracks, token, when, startFrom);
     }
 
     return startFrom;
+  }
+
+  /** Set the end-of-playback timer to the current song end plus effect tails. */
+  private armEndTimer(
+    ctx: BaseAudioContext,
+    tracks: Track[],
+    token: number,
+    when: number,
+    startFrom: number,
+  ): void {
+    if (this.endTimer !== null) {
+      window.clearTimeout(this.endTimer);
+      this.endTimer = null;
+    }
+    const audibleTotal = mixPlaybackEnd(tracks);
+    this.audibleDuration = audibleTotal;
+    const endDelay = Math.max(
+      0.05,
+      when + Math.max(0, audibleTotal - startFrom) - ctx.currentTime + 0.03,
+    );
+    this.endTimer = window.setTimeout(() => {
+      if (token !== this.playToken || !this.playing) return;
+      this.finishPlayback(mixPlaybackEnd(tracks));
+    }, endDelay * 1000);
   }
 
   private finishPlayback(finalPosition?: number): void {
@@ -1440,7 +1474,7 @@ export class StudioEngine {
         return clamp(loop.start + ((elapsed - firstSpan) % loopLength), 0, this.mixDuration);
       }
     }
-    return clamp(this.startFrom + elapsed, 0, this.mixDuration);
+    return clamp(this.startFrom + elapsed, 0, Math.max(this.mixDuration, this.audibleDuration));
   }
 
   /** Place the playhead while the transport is stopped. */
@@ -1452,13 +1486,14 @@ export class StudioEngine {
   /** Returns the current transport position and live session length. */
   getTransportState(): { time: number; total: number } {
     const recEnd = this.recording ? this.recordOffset + this.getRecordingElapsed() : 0;
+    const end = Math.max(this.mixDuration, this.audibleDuration, recEnd);
     if (this.recording && !this.playing) {
-      return { time: recEnd, total: Math.max(this.mixDuration, recEnd) };
+      return { time: recEnd, total: end };
     }
     const position = this.getPosition();
     return {
       time: position,
-      total: Math.max(this.mixDuration, recEnd, this.playing ? 0 : position),
+      total: Math.max(end, this.playing ? 0 : position),
     };
   }
 
