@@ -1836,12 +1836,19 @@ export class StudioEngine {
         const clipLevel = ctx.createGain();
         const startAt = when + (playStart - startSec);
         const playLength = Math.max(0.001, playEnd - playStart);
-        const fade = Math.min(0.004, playLength / 4);
         const level = clipGain(clip);
-        clipLevel.gain.setValueAtTime(0, startAt);
-        clipLevel.gain.linearRampToValueAtTime(level, startAt + fade);
-        clipLevel.gain.setValueAtTime(level, Math.max(startAt + fade, startAt + playLength - fade));
-        clipLevel.gain.linearRampToValueAtTime(0, startAt + playLength);
+        if (clip.drum) {
+          // Beats already have a clean end and loop with their ring-out tail,
+          // the same way the beat editor loops them. Keep the level flat so
+          // adjacent beats join with no dip at the join.
+          clipLevel.gain.setValueAtTime(level, startAt);
+        } else {
+          const fade = Math.min(0.004, playLength / 4);
+          clipLevel.gain.setValueAtTime(0, startAt);
+          clipLevel.gain.linearRampToValueAtTime(level, startAt + fade);
+          clipLevel.gain.setValueAtTime(level, Math.max(startAt + fade, startAt + playLength - fade));
+          clipLevel.gain.linearRampToValueAtTime(0, startAt + playLength);
+        }
         source.connect(clipLevel).connect(node.input);
         source.start(
           startAt,
