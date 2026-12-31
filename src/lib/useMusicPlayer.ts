@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { renderMasteredMix } from '../audio/engine';
-import { sanitizeMaster } from './presets';
-import { restoreTracksFromSession } from './session';
+import { isFiniteNumber, sanitizeMaster } from './presets';
+import { restoreTracksFromSession, sanitizeInserts } from './session';
 import { loadSong } from './storage';
 
 /** One song queued in the music player. */
@@ -177,10 +177,13 @@ export function useMusicPlayer({ onError }: Options = {}): MusicPlayer {
         if (tracks.every((item) => item.clips.length === 0)) {
           throw new Error('This song has no audio to play yet.');
         }
+        const tempo = isFiniteNumber(loaded.session.tempo) ? loaded.session.tempo : 120;
         const buffer = await renderMasteredMix(
           tracks,
           sanitizeMaster(loaded.session.master),
           48000,
+          sanitizeInserts(loaded.session.masterInserts),
+          tempo,
         );
         if (token !== tokenRef.current) return;
         if (buffer.duration <= 0) throw new Error('This song has no audio to play yet.');

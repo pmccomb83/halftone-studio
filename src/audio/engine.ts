@@ -1,7 +1,9 @@
 import type {
   AudioClip,
+  AutomationLane,
   LoopRange,
   MasterSettings,
+  PluginInstance,
   RecordedTake,
   Track,
 } from '../types';
@@ -22,6 +24,7 @@ import {
   createBuiltEffect,
   effectChainSignature,
   effectTailSeconds,
+  scheduleAutomationParam,
   type BuiltEffect,
 } from '../lib/effects';
 
@@ -64,6 +67,8 @@ type EffectChain = {
   entry: GainNode;
   exit: GainNode;
   effects: BuiltEffect[];
+  /** Level taps after each effect, keyed by effect instance id. */
+  meters: Map<string, { analyser: AnalyserNode; buf: Float32Array<ArrayBuffer> }>;
   signature: string;
   /** Longest effect tail, in seconds, so an old chain can ring out. */
   tail: number;
@@ -88,8 +93,40 @@ type EngineCallbacks = {
   onInputGainAdjusted?: (gainDb: number) => void;
 };
 
-/** Peak level the auto gain holds the input under (-1 dBFS). */
-const AUTO_GAIN_TARGET_PEAK = 0.89;
+/** Lowest and highest input gain the user can set with the slider, in dB. */
+export const INPUT_GAIN_MIN_DB = -36;
+export const INPUT_GAIN_MAX_DB = 12;
+/** Peak level the auto gain holds the input under (-3 dBFS), leaving headroom for effects. */
+const AUTO_GAIN_TARGET_PEAK = 0.71;
+/** How often auto gain checks the input peak, in milliseconds. Shorter than the analyser window. */
+const AUTO_GAIN_POLL_MS = 20;
+/** Time auto gain holds a lower gain before easing back up, in milliseconds. */
+const AUTO_GAIN_HOLD_MS = 500;
+/** How fast auto gain eases back toward the input gain setting, in dB per second. */
+const AUTO_GAIN_RELEASE_DB_PER_S = 1.5;
+/** Plain gain below the knee, then rounded peaks that never pass the curve ceiling. */
+function softClipCurve(knee: number, head: number, points: number): Float32Array<ArrayBuffer> {
+  const curve = new Float32Array(points);
+  for (let i = 0; i < points; i += 1) {
+    const x = (i * 2) / (points - 1) - 1;
+    const magnitude = Math.abs(x);
+    const shaped =
+      magnitude <= knee ? magnitude : knee + head * Math.tanh((magnitude - knee) / head);
+    curve[i] = Math.sign(x) * shaped;
+  }
+  return curve;
+}
+/** Input safety curve: plain gain below 0.75, rounded peaks with a 0.92 ceiling. */
+const INPUT_SAFETY_KNEE = 0.75;
+const INPUT_SAFETY_HEAD = 0.2;
+const SAFETY_CLIP_CURVE = softClipCurve(INPUT_SAFETY_KNEE, INPUT_SAFETY_HEAD, 8193);
+/** Raw post-gain input level that reaches the input safety curve ceiling. */
+const INPUT_CEILING =
+  INPUT_SAFETY_KNEE + INPUT_SAFETY_HEAD * Math.tanh((1 - INPUT_SAFETY_KNEE) / INPUT_SAFETY_HEAD);
+/** Time the input clip warning stays on after the last peak at the ceiling, in milliseconds. */
+const INPUT_CLIP_HOLD_MS = 2500;
+/** Final output safety curve: plain gain below 0.96, rounded peaks with a 0.986 ceiling. */
+const OUTPUT_SAFETY_CURVE = softClipCurve(0.96, 0.03, 4097);
 
 const DEFAULT_MASTER: MasterSettings = {
   bypass: false,
@@ -265,12 +302,79 @@ function arrangementSignature(tracks: Track[]): string {
 }
 
 /** Timeline end for playback, including clip ring-out and effect tails. */
-function mixPlaybackEnd(tracks: Track[]): number {
+function mixPlaybackEnd(tracks: Track[], tempo = 120, extraTail = 0): number {
   let effectTail = 0;
   for (const track of tracks) {
-    effectTail = Math.max(effectTail, effectTailSeconds(track.inserts));
+    effectTail = Math.max(effectTail, effectTailSeconds(track.inserts, tempo));
   }
-  return Math.max(mixDuration(tracks), mixAudibleDuration(tracks)) + effectTail;
+  return Math.max(mixDuration(tracks), mixAudibleDuration(tracks)) + Math.max(effectTail, extraTail);
+}
+
+/** Longest active effect tail on any track or the master bus, in seconds. */
+function mixEffectTail(tracks: Track[], tempo = 120, extraTail = 0): number {
+  let effectTail = 0;
+  for (const track of tracks) {
+    effectTail = Math.max(effectTail, effectTailSeconds(track.inserts, tempo));
+  }
+  return Math.max(effectTail, extraTail);
+}
+
+/** Find a non-empty automation lane by target. */
+function automationLane(track: Track, target: string): AutomationLane | null {
+  return (
+    track.automation?.find((lane) => lane.target === target && lane.points.length > 0) ?? null
+  );
+}
+
+/** Schedule the track volume lane, including the mute and solo factor. */
+function scheduleVolumeAutomation(
+  param: AudioParam,
+  track: Track,
+  anySolo: boolean,
+  startFrom: number,
+  when: number,
+): boolean {
+  const lane = automationLane(track, 'volume');
+  if (!lane) return false;
+  const muted = track.muted || (anySolo && !track.soloed);
+  scheduleAutomationParam(param, lane.points, track.volume, startFrom, when, (value) =>
+    muted ? 0 : clamp(value, 0, 1.5),
+  );
+  return true;
+}
+
+/** Schedule the track pan lane. */
+function schedulePanAutomation(
+  param: AudioParam,
+  track: Track,
+  startFrom: number,
+  when: number,
+): boolean {
+  const lane = automationLane(track, 'pan');
+  if (!lane) return false;
+  scheduleAutomationParam(param, lane.points, track.pan, startFrom, when, (value) =>
+    clamp(value, -1, 1),
+  );
+  return true;
+}
+
+/** Schedule every effect parameter lane on a track. */
+function scheduleEffectAutomation(
+  effects: BuiltEffect[],
+  track: Track,
+  startFrom: number,
+  when: number,
+  tempo: number,
+): void {
+  for (const lane of track.automation ?? []) {
+    if (!lane.target.startsWith('fx:') || lane.points.length === 0) continue;
+    const parts = lane.target.split(':');
+    if (parts.length < 3) continue;
+    const instanceId = parts[1];
+    const key = parts.slice(2).join(':');
+    const effect = effects.find((item) => item.instanceId === instanceId);
+    effect?.automate?.(key, lane.points, startFrom, when, tempo);
+  }
 }
 
 /** Crossfade time for a live effect chain swap, in seconds. */
@@ -288,18 +392,25 @@ function buildEffectChain(
   destination: AudioNode,
   inserts: Track['inserts'],
   initialGain: number,
+  tempo = 120,
 ): EffectChain {
   const entry = ctx.createGain();
   entry.gain.value = initialGain;
   const exit = ctx.createGain();
   const effects: BuiltEffect[] = [];
+  const meters = new Map<string, { analyser: AnalyserNode; buf: Float32Array<ArrayBuffer> }>();
   let last: AudioNode = entry;
   for (const instance of inserts ?? []) {
     if (instance.bypassed) continue;
-    const effect = createBuiltEffect(ctx, instance);
+    const effect = createBuiltEffect(ctx, instance, tempo);
     if (!effect) continue;
     last.connect(effect.input);
-    last = effect.output;
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 256;
+    analyser.smoothingTimeConstant = 0.5;
+    effect.output.connect(analyser);
+    meters.set(instance.id, { analyser, buf: new Float32Array(analyser.fftSize) });
+    last = analyser;
     effects.push(effect);
   }
   last.connect(exit);
@@ -310,8 +421,9 @@ function buildEffectChain(
     entry,
     exit,
     effects,
+    meters,
     signature: effectChainSignature(inserts),
-    tail: effectTailSeconds(inserts),
+    tail: effectTailSeconds(inserts, tempo),
     disposeTimer: null,
   };
 }
@@ -330,6 +442,14 @@ function disposeEffectChain(chain: EffectChain): void {
   }
   for (const effect of chain.effects) effect.dispose();
   chain.effects = [];
+  for (const meter of chain.meters.values()) {
+    try {
+      meter.analyser.disconnect();
+    } catch {
+      // Already disconnected.
+    }
+  }
+  chain.meters.clear();
   try {
     chain.source.disconnect(chain.entry);
   } catch {
@@ -383,6 +503,10 @@ export type RenderOptions = {
   applyCeiling?: boolean;
   /** Render only this track, ignoring mute and solo, for individual track export. */
   stemTrackId?: string;
+  /** Built-in effects on the master bus. */
+  masterInserts?: PluginInstance[];
+  /** Song tempo for tempo-synced effects and automation. */
+  tempo?: number;
 };
 
 /**
@@ -404,11 +528,16 @@ export async function renderMix(
   const flat = Boolean(options.flat);
   const tailSeconds = flat ? 0.02 : 0.22;
   const stemTrackId = options.stemTrackId;
+  const tempo = options.tempo ?? 120;
+  const masterInserts = options.masterInserts ?? [];
   const anySolo = tracks.some((track) => track.soloed);
   let effectTail = 0;
   for (const track of tracks) {
     if (stemTrackId !== undefined && track.id !== stemTrackId) continue;
-    effectTail = Math.max(effectTail, effectTailSeconds(track.inserts));
+    effectTail = Math.max(effectTail, effectTailSeconds(track.inserts, tempo));
+  }
+  if (!flat) {
+    effectTail = Math.max(effectTail, effectTailSeconds(masterInserts, tempo));
   }
   const renderLength = Math.max(
     1,
@@ -419,27 +548,50 @@ export async function renderMix(
   let destination: AudioNode = ctx.destination;
   if (!flat) {
     const chain = buildMasterChain(ctx, ctx.destination, master, false);
-    destination = chain.input;
+    const masterInput = ctx.createGain();
+    let last: AudioNode = masterInput;
+    for (const instance of masterInserts) {
+      if (instance.bypassed) continue;
+      const effect = createBuiltEffect(ctx, instance, tempo);
+      if (!effect) continue;
+      last.connect(effect.input);
+      last = effect.output;
+    }
+    last.connect(chain.input);
+    destination = masterInput;
   }
 
   const bufferCache = new Map<string, AudioBuffer>();
   for (const track of tracks) {
     if (stemTrackId !== undefined && track.id !== stemTrackId) continue;
-    const gainValue = stemTrackId !== undefined ? clamp(track.volume, 0, 2) : effectiveGain(track, anySolo);
-    if (gainValue <= 0 || track.clips.length === 0) continue;
+    const stem = stemTrackId !== undefined;
+    const gainValue = stem ? clamp(track.volume, 0, 2) : effectiveGain(track, anySolo);
+    if ((gainValue <= 0 && !automationLane(track, 'volume')) || track.clips.length === 0) continue;
     const trackInput = ctx.createGain();
     let last: AudioNode = trackInput;
+    const effects: BuiltEffect[] = [];
     for (const instance of track.inserts ?? []) {
       if (instance.bypassed) continue;
-      const effect = createBuiltEffect(ctx, instance);
+      const effect = createBuiltEffect(ctx, instance, tempo);
       if (!effect) continue;
       last.connect(effect.input);
       last = effect.output;
+      effects.push(effect);
     }
     const trackGain = ctx.createGain();
     trackGain.gain.value = gainValue;
+    if (stem) {
+      const volumeLane = automationLane(track, 'volume');
+      if (volumeLane) {
+        scheduleAutomationParam(trackGain.gain, volumeLane.points, track.volume, 0, 0, (value) => clamp(value, 0, 2));
+      }
+    } else {
+      scheduleVolumeAutomation(trackGain.gain, track, anySolo, 0, 0);
+    }
     const panner = ctx.createStereoPanner();
     panner.pan.value = clamp(track.pan, -1, 1);
+    schedulePanAutomation(panner.pan, track, 0, 0);
+    scheduleEffectAutomation(effects, track, 0, 0, tempo);
     last.connect(trackGain);
     trackGain.connect(panner).connect(destination);
 
@@ -493,10 +645,12 @@ export async function analyzeMix(
   tracks: Track[],
   master: MasterSettings,
   sampleRate = 48000,
+  masterInserts: PluginInstance[] = [],
+  tempo = 120,
 ): Promise<{ lufs: number; peak: number; before: number }> {
   const [flatBuffer, masteredBuffer] = await Promise.all([
-    renderMix(tracks, master, sampleRate, { flat: true }),
-    renderMix(tracks, master, sampleRate, { applyCeiling: true }),
+    renderMix(tracks, master, sampleRate, { flat: true, tempo }),
+    renderMix(tracks, master, sampleRate, { applyCeiling: true, masterInserts, tempo }),
   ]);
   return {
     lufs: integratedLoudnessOfBuffer(masteredBuffer),
@@ -523,13 +677,15 @@ export async function autoMaster(
   settings: MasterSettings,
   target: number,
   sampleRate = 48000,
+  masterInserts: PluginInstance[] = [],
+  tempo = 120,
 ): Promise<AutoMasterResult> {
   const duration = mixDuration(tracks);
   if (tracks.length === 0 || duration <= 0) {
     throw new Error('Record or import audio first, then let the master do its work.');
   }
 
-  const flatBuffer = await renderMix(tracks, settings, sampleRate, { flat: true });
+  const flatBuffer = await renderMix(tracks, settings, sampleRate, { flat: true, tempo });
   const before = integratedLoudnessOfBuffer(flatBuffer);
   const flatPeak = peakDbOfBuffer(flatBuffer);
   if (!Number.isFinite(before) || flatPeak < -70) {
@@ -538,7 +694,11 @@ export async function autoMaster(
 
   const base: MasterSettings = { ...settings, bypass: false };
   let level = roundTo(clamp(settings.level, -12, 12), 1);
-  let buffer = await renderMix(tracks, { ...base, level }, sampleRate, { applyCeiling: true });
+  let buffer = await renderMix(tracks, { ...base, level }, sampleRate, {
+    applyCeiling: true,
+    masterInserts,
+    tempo,
+  });
   let lufs = integratedLoudnessOfBuffer(buffer);
   let peak = peakDbOfBuffer(buffer);
 
@@ -549,7 +709,11 @@ export async function autoMaster(
     const next = roundTo(clamp(level + delta, -12, 12), 1);
     if (Math.abs(next - level) < 0.05) break;
     level = next;
-    buffer = await renderMix(tracks, { ...base, level }, sampleRate, { applyCeiling: true });
+    buffer = await renderMix(tracks, { ...base, level }, sampleRate, {
+      applyCeiling: true,
+      masterInserts,
+      tempo,
+    });
     lufs = integratedLoudnessOfBuffer(buffer);
     peak = peakDbOfBuffer(buffer);
   }
@@ -568,8 +732,10 @@ export async function renderMasteredMix(
   tracks: Track[],
   master: MasterSettings,
   sampleRate: number,
+  masterInserts: PluginInstance[] = [],
+  tempo = 120,
 ): Promise<AudioBuffer> {
-  return renderMix(tracks, master, sampleRate, { applyCeiling: true });
+  return renderMix(tracks, master, sampleRate, { applyCeiling: true, masterInserts, tempo });
 }
 
 /**
@@ -582,8 +748,63 @@ export async function renderTrackStem(
   trackId: string,
   master: MasterSettings,
   sampleRate: number,
+  tempo = 120,
 ): Promise<AudioBuffer> {
-  return renderMix(tracks, master, sampleRate, { flat: true, stemTrackId: trackId });
+  return renderMix(tracks, master, sampleRate, { flat: true, stemTrackId: trackId, tempo });
+}
+
+/** Render one track through its effect chain into a mono audio clip for bounce. */
+export async function bounceTrackEffects(
+  track: Track,
+  tempo = 120,
+  sampleRate = 48000,
+): Promise<{ data: Float32Array; sampleRate: number } | null> {
+  const musical = Math.max(mixDuration([track]), mixAudibleDuration([track]));
+  if (musical <= 0 || track.clips.length === 0) return null;
+  const tail = 0.06 + effectTailSeconds(track.inserts, tempo);
+  const length = Math.max(1, Math.ceil((musical + tail) * sampleRate));
+  const ctx = new OfflineAudioContext(2, length, sampleRate);
+  const trackInput = ctx.createGain();
+  let last: AudioNode = trackInput;
+  const effects: BuiltEffect[] = [];
+  for (const instance of track.inserts ?? []) {
+    if (instance.bypassed) continue;
+    const effect = createBuiltEffect(ctx, instance, tempo);
+    if (!effect) continue;
+    last.connect(effect.input);
+    last = effect.output;
+    effects.push(effect);
+  }
+  last.connect(ctx.destination);
+  scheduleEffectAutomation(effects, track, 0, 0, tempo);
+  const bufferCache = new Map<string, AudioBuffer>();
+  for (const clip of track.clips) {
+    if (clip.duration <= 0) continue;
+    const buffer = clipBuffer(ctx, clip, bufferCache);
+    if (!buffer) continue;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const gain = ctx.createGain();
+    gain.gain.value = clipGain(clip);
+    source.connect(gain).connect(trackInput);
+    source.start(
+      Math.max(0, clip.start),
+      Math.max(0, clip.offset),
+      Math.max(0.001, clipAudibleDuration(clip)),
+    );
+  }
+  const rendered = await ctx.startRendering();
+  const data = new Float32Array(rendered.length);
+  const left = rendered.getChannelData(0);
+  const right = rendered.getChannelData(1);
+  for (let index = 0; index < data.length; index += 1) {
+    data[index] = (left[index] + right[index]) / 2;
+  }
+  const fade = Math.min(Math.floor(sampleRate * 0.01), Math.floor(data.length / 4));
+  for (let index = 0; index < fade; index += 1) {
+    data[data.length - 1 - index] *= index / fade;
+  }
+  return { data, sampleRate };
 }
 
 export function exportBufferChannels(buffer: AudioBuffer): Float32Array[] {
@@ -595,12 +816,19 @@ export class StudioEngine {
   private masterChain: MasterChain | null = null;
   private masterSettings: MasterSettings = { ...DEFAULT_MASTER };
   private masterBus: GainNode | null = null;
+  private masterInserts: PluginInstance[] = [];
+  private masterInsertsChain: EffectChain | null = null;
+  private masterInsertsSignature = 'uninitialized';
+  private masterStaleChains: EffectChain[] = [];
 
   private inputStream: MediaStream | null = null;
   private inputSource: MediaStreamAudioSourceNode | null = null;
+  private inputMono: GainNode | null = null;
   private inputGain: GainNode | null = null;
+  private inputShaper: WaveShaperNode | null = null;
   private inputAnalyser: AnalyserNode | null = null;
   private monitorGain: GainNode | null = null;
+  private monitorShaper: WaveShaperNode | null = null;
   private inputSilencer: GainNode | null = null;
   private inputFxIn: GainNode | null = null;
   private inputFxOut: GainNode | null = null;
@@ -610,6 +838,7 @@ export class StudioEngine {
   private liveInputTrack: Track | null = null;
 
   private outputAnalyser: AnalyserNode | null = null;
+  private outputShaper: WaveShaperNode | null = null;
   private outputSilencer: GainNode | null = null;
 
   private captureNode: AudioWorkletNode | null = null;
@@ -625,9 +854,13 @@ export class StudioEngine {
   private inputGainDb = 0;
   private inputAutoGain = true;
   private inputAutoTrimDb = 0;
+  private inputAutoHoldUntil = 0;
+  private inputAutoReleaseDb = 0;
+  private inputAutoLastTick = 0;
+  private inputClipUntil = 0;
   private inputPreAnalyser: AnalyserNode | null = null;
   private inputPreMeterBuf: Float32Array<ArrayBuffer> | null = null;
-  private autoGainTimer: number | null = null;
+  private inputMonitorTimer: number | null = null;
   private monitoring = false;
   private currentInputDeviceId = '';
   private inputSampleRate = 0;
@@ -702,9 +935,62 @@ export class StudioEngine {
     }
   }
 
+  /** Replace the built-in effects on the master bus with a live crossfade. */
+  setMasterInserts(inserts: PluginInstance[]): void {
+    const next = inserts ?? [];
+    const signature = effectChainSignature(next);
+    this.masterInserts = next;
+    if (!this.ctx || !this.masterBus || !this.masterChain) return;
+    if (signature !== this.masterInsertsSignature || !this.masterInsertsChain) {
+      this.rebuildMasterInserts();
+    } else {
+      for (const effect of this.masterInsertsChain.effects) {
+        const instance = next.find((item) => item.id === effect.instanceId);
+        if (instance) {
+          effect.update(instance.params, true, this.metronomeTempo);
+          effect.params = instance.params;
+        }
+      }
+    }
+    this.refreshEndForMasterTail();
+  }
+
+  /** Keep the end-of-playback timer in step with the master effect tail. */
+  private refreshEndForMasterTail(): void {
+    if (!this.playing) return;
+    const tempo = this.metronomeTempo;
+    const extraTail = effectTailSeconds(this.masterInserts, tempo);
+    this.audibleDuration = mixPlaybackEnd(this.playingTracks, tempo, extraTail);
+    if (this.ctx && this.endTimer !== null) {
+      this.armEndTimer(this.ctx, this.playingTracks, this.playToken, this.startAtCtxTime, this.startFrom);
+    }
+  }
+
+  private rebuildMasterInserts(): void {
+    const ctx = this.ctx;
+    const bus = this.masterBus;
+    const destination = this.masterChain?.input;
+    if (!ctx || !bus || !destination) return;
+    const previous = this.masterInsertsChain;
+    const next = buildEffectChain(
+      ctx,
+      bus,
+      destination,
+      this.masterInserts,
+      previous ? 0 : 1,
+      this.metronomeTempo,
+    );
+    if (previous) {
+      fadeEffectChain(ctx, next, 1);
+      retireEffectChain(ctx, previous, this.masterStaleChains);
+    }
+    this.masterInsertsChain = next;
+    this.masterInsertsSignature = next.signature;
+  }
+
   /** The gain the user set with the slider. Auto gain may lower it to avoid clipping. */
   setInputGain(db: number): void {
-    this.inputGainDb = clamp(Number.isFinite(db) ? db : 0, -12, 12);
+    this.inputGainDb = clamp(Number.isFinite(db) ? db : 0, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB);
     this.applyInputGain();
   }
 
@@ -719,11 +1005,9 @@ export class StudioEngine {
 
   setInputAutoGain(on: boolean): void {
     this.inputAutoGain = on;
-    if (on) {
-      this.startAutoGainMonitor();
-      return;
-    }
-    this.stopAutoGainMonitor();
+    this.inputAutoLastTick = performance.now();
+    this.inputAutoReleaseDb = 0;
+    if (on) return;
     if (this.inputAutoTrimDb !== 0) {
       this.inputAutoTrimDb = 0;
       this.applyInputGain();
@@ -736,8 +1020,13 @@ export class StudioEngine {
     return this.inputAutoGain;
   }
 
+  /** True for a short time after the input hit its ceiling. */
+  isInputClipping(): boolean {
+    return this.inputClipUntil > performance.now();
+  }
+
   private effectiveInputGainDb(): number {
-    return clamp(this.inputGainDb + this.inputAutoTrimDb, -36, 12);
+    return clamp(this.inputGainDb + this.inputAutoTrimDb, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB);
   }
 
   private applyInputGain(smooth = 0.015): void {
@@ -748,47 +1037,70 @@ export class StudioEngine {
     this.callbacks.onInputGainAdjusted?.(effective);
   }
 
-  private startAutoGainMonitor(): void {
-    if (this.autoGainTimer !== null || !this.inputAutoGain) return;
+  private startInputMonitor(): void {
+    if (this.inputMonitorTimer !== null) return;
     if (!this.inputPreAnalyser || !this.inputPreMeterBuf) return;
-    this.autoGainTimer = window.setInterval(() => this.tickAutoGain(), 60);
+    this.inputAutoLastTick = performance.now();
+    this.inputMonitorTimer = window.setInterval(() => this.tickInputMonitor(), AUTO_GAIN_POLL_MS);
   }
 
-  private stopAutoGainMonitor(): void {
-    if (this.autoGainTimer !== null) {
-      window.clearInterval(this.autoGainTimer);
-      this.autoGainTimer = null;
+  private stopInputMonitor(): void {
+    if (this.inputMonitorTimer !== null) {
+      window.clearInterval(this.inputMonitorTimer);
+      this.inputMonitorTimer = null;
     }
   }
 
   /**
-   * Read the pre-gain peak. Lower the gain at once if the input would clip,
-   * and ease it back toward the user setting when there is headroom again.
+   * Read the pre-gain peak and the level after the input gain. The analyser
+   * window is longer than the poll interval, so no peak slips between checks.
+   * A peak at the input ceiling lights the clip warning. When auto gain is on,
+   * lower the gain fast if the input would clip, hold it while playing, and
+   * ease it back slowly after a pause so the gain does not pump between notes.
    */
-  private tickAutoGain(): void {
+  private tickInputMonitor(): void {
     const analyser = this.inputPreAnalyser;
     const buf = this.inputPreMeterBuf;
-    if (!this.inputAutoGain || !analyser || !buf || !this.ctx) return;
+    if (!analyser || !buf || !this.ctx) return;
+    const nowMs = performance.now();
     analyser.getFloatTimeDomainData(buf);
     let peak = 0;
     for (let i = 0; i < buf.length; i += 1) {
       const magnitude = Math.abs(buf[i]);
       if (magnitude > peak) peak = magnitude;
     }
-    if (peak < 0.0005) return;
     const outputPeak = peak * dbToGain(this.effectiveInputGainDb());
+    if (outputPeak >= INPUT_CEILING) {
+      this.inputClipUntil = nowMs + INPUT_CLIP_HOLD_MS;
+    }
+    if (!this.inputAutoGain) {
+      this.inputAutoLastTick = nowMs;
+      return;
+    }
+    const elapsed = Math.max(0, Math.min(0.2, (nowMs - this.inputAutoLastTick) / 1000));
+    this.inputAutoLastTick = nowMs;
     let nextTrim = this.inputAutoTrimDb;
-    if (outputPeak > AUTO_GAIN_TARGET_PEAK) {
+    if (peak >= 0.0005 && outputPeak > AUTO_GAIN_TARGET_PEAK) {
       const neededDb = 20 * Math.log10(AUTO_GAIN_TARGET_PEAK / peak);
       const trimmed = clamp(neededDb - this.inputGainDb, -60, 0);
       nextTrim = Math.min(this.inputAutoTrimDb, trimmed);
-    } else if (this.inputAutoTrimDb < 0 && outputPeak < AUTO_GAIN_TARGET_PEAK * 0.5) {
-      nextTrim = Math.min(0, this.inputAutoTrimDb + 0.5);
+      this.inputAutoHoldUntil = nowMs + AUTO_GAIN_HOLD_MS;
+      this.inputAutoReleaseDb = 0;
+    } else if (
+      this.inputAutoTrimDb < 0 &&
+      outputPeak < AUTO_GAIN_TARGET_PEAK * 0.6 &&
+      nowMs >= this.inputAutoHoldUntil
+    ) {
+      this.inputAutoReleaseDb += AUTO_GAIN_RELEASE_DB_PER_S * elapsed;
+      if (this.inputAutoReleaseDb >= 0.05) {
+        nextTrim = Math.min(0, this.inputAutoTrimDb + this.inputAutoReleaseDb);
+        this.inputAutoReleaseDb = 0;
+      }
     }
     if (Math.abs(nextTrim - this.inputAutoTrimDb) < 0.05) return;
     const attack = nextTrim < this.inputAutoTrimDb;
     this.inputAutoTrimDb = nextTrim;
-    this.applyInputGain(attack ? 0.02 : 0.08);
+    this.applyInputGain(attack ? 0.004 : 0.08);
   }
 
   private async ensureContext(): Promise<SinkAudioContext> {
@@ -799,13 +1111,20 @@ export class StudioEngine {
       if (!Ctor) throw new Error('Web Audio is not supported in this browser.');
       const ctx = new Ctor({ latencyHint: 'interactive' }) as SinkAudioContext;
       this.ctx = ctx;
-      this.masterChain = buildMasterChain(ctx, ctx.destination, this.masterSettings, false);
+      // A final safety curve keeps the live output under full scale even when
+      // the master limiter shortens a peak, the master is bypassed, or a loud
+      // monitored input and backing track play at the same time.
+      this.outputShaper = ctx.createWaveShaper();
+      this.outputShaper.curve = OUTPUT_SAFETY_CURVE;
+      this.outputShaper.oversample = '2x';
+      this.outputShaper.connect(ctx.destination);
+      this.masterChain = buildMasterChain(ctx, this.outputShaper, this.masterSettings, false);
       this.masterBus = ctx.createGain();
-      this.masterBus.connect(this.masterChain.input);
+      this.rebuildMasterInserts();
       this.outputAnalyser = ctx.createAnalyser();
       this.outputAnalyser.fftSize = 2048;
       this.outputAnalyser.smoothingTimeConstant = 0.4;
-      this.masterChain.limiter.connect(this.outputAnalyser);
+      this.outputShaper.connect(this.outputAnalyser);
       this.outputSilencer = ctx.createGain();
       this.outputSilencer.gain.value = 0;
       this.outputAnalyser.connect(this.outputSilencer).connect(ctx.destination);
@@ -889,11 +1208,27 @@ export class StudioEngine {
     this.inputSampleRate = ctx.sampleRate;
 
     this.inputSource = ctx.createMediaStreamSource(stream);
+    // A stereo input is mixed to mono once here (Web Audio averages left and
+    // right with the speakers rule). Auto gain, clip detection, the meter,
+    // monitoring and takes then all use the same signal, and the monitor
+    // stays in the center of the stereo field.
+    this.inputMono = ctx.createGain();
+    this.inputMono.channelCount = 1;
+    this.inputMono.channelCountMode = 'explicit';
+    this.inputMono.channelInterpretation = 'speakers';
+    this.inputSource.connect(this.inputMono);
+
     this.inputGain = ctx.createGain();
     this.inputGain.gain.value = dbToGain(this.effectiveInputGainDb());
+    // Round off peaks above about -2.5 dBFS so transients cannot clip the
+    // monitor or a recorded take, even when auto gain has not reacted yet.
+    this.inputShaper = ctx.createWaveShaper();
+    this.inputShaper.curve = SAFETY_CLIP_CURVE;
+    this.inputShaper.oversample = '4x';
 
+    // 2048 samples cover about 43 ms, longer than the auto gain poll interval.
     this.inputPreAnalyser = ctx.createAnalyser();
-    this.inputPreAnalyser.fftSize = 1024;
+    this.inputPreAnalyser.fftSize = 2048;
     this.inputPreMeterBuf = new Float32Array(this.inputPreAnalyser.fftSize);
 
     this.inputAnalyser = ctx.createAnalyser();
@@ -907,20 +1242,29 @@ export class StudioEngine {
 
     this.monitorGain = ctx.createGain();
     this.monitorGain.gain.value = this.monitoring ? 1 : 0;
+    // Track effects can boost the monitored input, so round peaks once more
+    // after the effect chain.
+    this.monitorShaper = ctx.createWaveShaper();
+    this.monitorShaper.curve = SAFETY_CLIP_CURVE;
+    this.monitorShaper.oversample = '4x';
     this.inputFxIn = ctx.createGain();
     this.inputFxOut = ctx.createGain();
 
-    this.inputSource.connect(this.inputGain);
-    this.inputSource.connect(this.inputPreAnalyser);
+    this.inputMono.connect(this.inputGain);
+    this.inputGain.connect(this.inputShaper);
+    this.inputMono.connect(this.inputPreAnalyser);
     this.inputPreAnalyser.connect(this.inputSilencer);
-    this.inputGain.connect(this.inputAnalyser);
-    this.inputGain.connect(this.inputFxIn);
+    this.inputShaper.connect(this.inputAnalyser);
+    this.inputShaper.connect(this.inputFxIn);
     this.inputFxOut.connect(this.monitorGain);
-    this.monitorGain.connect(ctx.destination);
+    // The monitor joins playback before the master limiter, so the sum of
+    // monitored input and backing audio stays under the output ceiling.
+    this.monitorGain.connect(this.monitorShaper);
+    this.monitorShaper.connect(this.masterChain?.limiter ?? ctx.destination);
     // Monitoring chains the live input through the armed track's effects.
     this.rebuildInputEffects();
 
-    this.startAutoGainMonitor();
+    this.startInputMonitor();
     this.callbacks.onInputGainAdjusted?.(this.effectiveInputGainDb());
 
     const openedStream = stream;
@@ -963,7 +1307,7 @@ export class StudioEngine {
     const inserts = track?.inserts ?? [];
     for (const effect of this.inputChain?.effects ?? []) {
       const instance = inserts.find((item) => item.id === effect.instanceId);
-      if (instance) effect.update(instance.params, true);
+      if (instance) effect.update(instance.params, true, this.metronomeTempo);
     }
   }
 
@@ -975,7 +1319,7 @@ export class StudioEngine {
     if (!ctx || !fxIn || !fxOut) return;
     const inserts = this.liveInputTrack?.inserts ?? [];
     const previous = this.inputChain;
-    const next = buildEffectChain(ctx, fxIn, fxOut, inserts, previous ? 0 : 1);
+    const next = buildEffectChain(ctx, fxIn, fxOut, inserts, previous ? 0 : 1, this.metronomeTempo);
     if (previous) {
       fadeEffectChain(ctx, next, 1);
       retireEffectChain(ctx, previous, this.inputStaleChains);
@@ -1001,12 +1345,15 @@ export class StudioEngine {
         // Already disconnected.
       }
     }
-    this.stopAutoGainMonitor();
+    this.stopInputMonitor();
+    this.inputMono?.disconnect();
     this.inputGain?.disconnect();
+    this.inputShaper?.disconnect();
     this.inputAnalyser?.disconnect();
     this.inputPreAnalyser?.disconnect();
     this.inputSilencer?.disconnect();
     this.monitorGain?.disconnect();
+    this.monitorShaper?.disconnect();
     if (this.inputStream) {
       for (const track of this.inputStream.getTracks()) {
         track.onended = null;
@@ -1015,14 +1362,21 @@ export class StudioEngine {
     }
     this.inputStream = null;
     this.inputSource = null;
+    this.inputMono = null;
     this.inputGain = null;
+    this.inputShaper = null;
     this.inputAnalyser = null;
     this.inputPreAnalyser = null;
     this.inputSilencer = null;
     this.monitorGain = null;
+    this.monitorShaper = null;
     this.inputMeterBuf = null;
     this.inputPreMeterBuf = null;
     this.inputAutoTrimDb = 0;
+    this.inputAutoHoldUntil = 0;
+    this.inputAutoReleaseDb = 0;
+    this.inputAutoLastTick = 0;
+    this.inputClipUntil = 0;
     this.inputSampleRate = 0;
     this.monitoring = false;
   }
@@ -1058,7 +1412,7 @@ export class StudioEngine {
 
   async startRecording(offsetOverride?: number): Promise<{ offset: number; sampleRate: number }> {
     if (this.recording) throw new Error('A take is already recording.');
-    if (!this.inputStream || !this.inputSource || !this.inputGain) {
+    if (!this.inputStream || !this.inputSource || !this.inputGain || !this.inputShaper) {
       throw new Error('Enable an input before you record.');
     }
     const ctx = await this.ensureContext();
@@ -1100,7 +1454,7 @@ export class StudioEngine {
     const silencer = ctx.createGain();
     silencer.gain.value = 0;
     this.captureSilencer = silencer;
-    this.inputGain.connect(node);
+    this.inputShaper.connect(node);
     node.connect(silencer).connect(ctx.destination);
 
     this.recordOffset =
@@ -1142,7 +1496,7 @@ export class StudioEngine {
     this.recording = false;
     if (!this.playing) this.stopMetronome();
     try {
-      this.inputGain?.disconnect(node);
+      this.inputShaper?.disconnect(node);
       node.disconnect();
       this.captureSilencer?.disconnect();
     } catch {
@@ -1222,15 +1576,20 @@ export class StudioEngine {
   }
 
   syncMix(tracks: Track[]): void {
+    const tempo = this.metronomeTempo;
     this.mixDuration = mixDuration(tracks);
-    this.audibleDuration = mixPlaybackEnd(tracks);
+    this.audibleDuration = mixPlaybackEnd(
+      tracks,
+      tempo,
+      effectTailSeconds(this.masterInserts, tempo),
+    );
     if (this.playing) this.playingTracks = tracks;
     const signature = arrangementSignature(tracks);
 
-    // Clip edits change the schedule. Restart from the same spot so
-    // playback always matches what the timeline shows.
+    // Clip edits change the schedule. Reschedule the audio while the transport
+    // keeps running, so playback does not stop or jump back.
     if (this.playing && signature !== this.playingSignature) {
-      this.restartFromPosition(tracks);
+      this.rescheduleLive(tracks);
       return;
     }
 
@@ -1238,25 +1597,34 @@ export class StudioEngine {
     const ctx = this.ctx;
     const anySolo = tracks.some((track) => track.soloed);
     const now = ctx.currentTime;
+    const position = this.getPosition();
     for (const [id, node] of this.trackNodes) {
       const track = tracks.find((item) => item.id === id);
       if (!track) continue;
-      node.gain.gain.setTargetAtTime(effectiveGain(track, anySolo), now, 0.015);
-      node.panner.pan.setTargetAtTime(clamp(track.pan, -1, 1), now, 0.015);
+      if (!scheduleVolumeAutomation(node.gain.gain, track, anySolo, position, now)) {
+        node.gain.gain.setTargetAtTime(effectiveGain(track, anySolo), now, 0.015);
+      }
+      if (!schedulePanAutomation(node.panner.pan, track, position, now)) {
+        node.panner.pan.setTargetAtTime(clamp(track.pan, -1, 1), now, 0.015);
+      }
       const inserts = track.inserts ?? [];
       if (effectChainSignature(inserts) !== node.chain.signature) {
         // Effect structure changed. Crossfade to a new chain so the backing
         // track keeps playing without a stop or a gap.
-        const next = buildEffectChain(ctx, node.input, node.gain, inserts, 0);
+        const next = buildEffectChain(ctx, node.input, node.gain, inserts, 0, tempo);
         fadeEffectChain(ctx, next, 1);
         retireEffectChain(ctx, node.chain, node.staleChains);
         node.chain = next;
-        continue;
+      } else {
+        for (const effect of node.chain.effects) {
+          const instance = inserts.find((item) => item.id === effect.instanceId);
+          if (instance) {
+            effect.update(instance.params, true, tempo);
+            effect.params = instance.params;
+          }
+        }
       }
-      for (const effect of node.chain.effects) {
-        const instance = inserts.find((item) => item.id === effect.instanceId);
-        if (instance) effect.update(instance.params, true);
-      }
+      scheduleEffectAutomation(node.chain.effects, track, position, now, tempo);
     }
     // Adding, removing or tuning effects during playback changes the tail.
     // Move the end time so delay and reverb tails ring out instead of being cut.
@@ -1265,28 +1633,168 @@ export class StudioEngine {
     }
   }
 
-  /** Restart playback from the current transport position after a schedule change. */
-  private restartFromPosition(tracks: Track[]): void {
-    if (this.mixDuration <= 0) {
+  /** Build live track nodes with effect chains for the current track list. */
+  private createTrackNodes(
+    ctx: BaseAudioContext,
+    tracks: Track[],
+    anySolo: boolean,
+  ): Map<string, LiveTrackNode> {
+    const nodes = new Map<string, LiveTrackNode>();
+    const tempo = this.metronomeTempo;
+    for (const track of tracks) {
+      if (track.clips.length === 0) continue;
+      const input = ctx.createGain();
+      const gain = ctx.createGain();
+      gain.gain.value = effectiveGain(track, anySolo);
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = clamp(track.pan, -1, 1);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.4;
+      const chain = buildEffectChain(ctx, input, gain, track.inserts, 1, tempo);
+      gain.connect(panner).connect(analyser).connect(this.masterBus ?? this.masterChain!.input);
+      nodes.set(track.id, {
+        sources: [],
+        input,
+        chain,
+        staleChains: [],
+        gain,
+        panner,
+        analyser,
+        meterBuf: new Float32Array(analyser.fftSize),
+      });
+    }
+    return nodes;
+  }
+
+  /** Start every track's automation at the given timeline and audio times. */
+  private applyNodeAutomation(
+    tracks: Track[],
+    anySolo: boolean,
+    startFrom: number,
+    when: number,
+  ): void {
+    for (const track of tracks) {
+      const node = this.trackNodes.get(track.id);
+      if (!node) continue;
+      scheduleVolumeAutomation(node.gain.gain, track, anySolo, startFrom, when);
+      schedulePanAutomation(node.panner.pan, track, startFrom, when);
+      scheduleEffectAutomation(node.chain.effects, track, startFrom, when, this.metronomeTempo);
+    }
+  }
+
+  /** Rebuild the schedule at the current spot without stopping the transport. */
+  private rescheduleLive(tracks: Track[]): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.playing) return;
+    const tempo = this.metronomeTempo;
+    const total = mixDuration(tracks);
+    if (tracks.length === 0 || total <= 0) {
       this.stopPlayback();
       this.callbacks.onPlaybackEnd?.();
       return;
     }
-    const position = this.getPosition();
-    const loop = this.effectiveLoop(this.mixDuration);
-    let restartAt = position;
+    const masterTail = effectTailSeconds(this.masterInserts, tempo);
+    const audibleTotal = mixPlaybackEnd(tracks, tempo, masterTail);
+    const oldNodes = this.trackNodes;
+    const now = ctx.currentTime;
+    const when = now + 0.05;
+    const loop = this.effectiveLoop(total);
+    const currentPosition = this.getPosition();
+    let posAtWhen = currentPosition + Math.max(0, when - now);
     if (loop) {
-      restartAt =
-        position >= loop.start - 0.01 && position < loop.end - 0.01
-          ? position
-          : loop.start;
-    } else if (position >= this.mixDuration - 0.02) {
-      restartAt = Math.max(0, this.mixDuration - 0.05);
+      if (posAtWhen >= loop.end) {
+        const loopLength = loop.end - loop.start;
+        if (loopLength > 0) posAtWhen = loop.start + ((posAtWhen - loop.end) % loopLength);
+      }
+    } else {
+      posAtWhen = clamp(posAtWhen, 0, Math.max(0, total - 0.001));
     }
-    void this.play(tracks, restartAt).catch(() => {
-      this.playing = false;
-      this.callbacks.onPlaybackEnd?.();
-    });
+
+    if (this.endTimer !== null) {
+      window.clearTimeout(this.endTimer);
+      this.endTimer = null;
+    }
+    if (this.loopTimer !== null) {
+      window.clearTimeout(this.loopTimer);
+      this.loopTimer = null;
+    }
+    const token = ++this.playToken;
+    const anySolo = tracks.some((track) => track.soloed);
+    const nodes = this.createTrackNodes(ctx, tracks, anySolo);
+    this.trackNodes = nodes;
+    this.mixDuration = total;
+    this.audibleDuration = audibleTotal;
+    this.startAtCtxTime = when;
+    this.startFrom = posAtWhen;
+    this.currentPosition = posAtWhen;
+    this.playingSignature = arrangementSignature(tracks);
+    this.playingTracks = tracks;
+    const bufferCache = new Map<string, AudioBuffer>();
+    this.applyNodeAutomation(tracks, anySolo, posAtWhen, when);
+
+    if (loop) {
+      this.scheduleSegment(ctx, tracks, posAtWhen, loop.end, when, token, bufferCache);
+      const loopLength = loop.end - loop.start;
+      const lead = Math.min(0.25, loopLength / 2);
+      this.loopNextBoundaryCtx = when + Math.max(0.001, loop.end - posAtWhen);
+      const scheduleNextCycle = () => {
+        if (token !== this.playToken || !this.playing) return;
+        const boundary = Math.max(this.loopNextBoundaryCtx, ctx.currentTime + 0.01);
+        this.scheduleSegment(ctx, tracks, loop.start, loop.end, boundary, token, bufferCache);
+        this.applyNodeAutomation(tracks, anySolo, loop.start, boundary);
+        this.loopNextBoundaryCtx = boundary + loopLength;
+        const delay = Math.max(0, (this.loopNextBoundaryCtx - lead - ctx.currentTime) * 1000);
+        this.loopTimer = window.setTimeout(scheduleNextCycle, delay);
+      };
+      const delay = Math.max(0, (this.loopNextBoundaryCtx - lead - ctx.currentTime) * 1000);
+      this.loopTimer = window.setTimeout(scheduleNextCycle, delay);
+    } else {
+      this.scheduleSegment(ctx, tracks, posAtWhen, audibleTotal, when, token, bufferCache);
+      this.armEndTimer(ctx, tracks, token, when, posAtWhen);
+    }
+    this.restartMetronome();
+
+    // Fade out the previous nodes across the handoff, then tear them down.
+    for (const node of oldNodes.values()) {
+      const level = Number.isFinite(node.gain.gain.value) ? node.gain.gain.value : 1;
+      node.gain.gain.cancelScheduledValues(now);
+      node.gain.gain.setValueAtTime(level, now);
+      node.gain.gain.linearRampToValueAtTime(0, when);
+      for (const source of node.sources) {
+        try {
+          source.onended = null;
+          source.stop(when);
+        } catch {
+          // Source already stopped.
+        }
+      }
+    }
+    window.setTimeout(
+      () => {
+        for (const node of oldNodes.values()) {
+          for (const source of node.sources) {
+            try {
+              source.disconnect();
+            } catch {
+              // Already disconnected.
+            }
+          }
+          disposeEffectChain(node.chain);
+          for (const chain of node.staleChains) disposeEffectChain(chain);
+          node.staleChains = [];
+          try {
+            node.input.disconnect();
+            node.gain.disconnect();
+            node.panner.disconnect();
+            node.analyser.disconnect();
+          } catch {
+            // Already disconnected.
+          }
+        }
+      },
+      Math.max(0, (when - ctx.currentTime + 0.05) * 1000),
+    );
   }
 
   /** Schedule every clip that overlaps a timeline segment. */
@@ -1322,12 +1830,19 @@ export class StudioEngine {
         const source = ctx.createBufferSource();
         source.buffer = buffer;
         const clipLevel = ctx.createGain();
-        clipLevel.gain.value = clipGain(clip);
+        const startAt = when + (playStart - startSec);
+        const playLength = Math.max(0.001, playEnd - playStart);
+        const fade = Math.min(0.004, playLength / 4);
+        const level = clipGain(clip);
+        clipLevel.gain.setValueAtTime(0, startAt);
+        clipLevel.gain.linearRampToValueAtTime(level, startAt + fade);
+        clipLevel.gain.setValueAtTime(level, Math.max(startAt + fade, startAt + playLength - fade));
+        clipLevel.gain.linearRampToValueAtTime(0, startAt + playLength);
         source.connect(clipLevel).connect(node.input);
         source.start(
-          when + (playStart - startSec),
+          startAt,
           Math.max(0, clip.offset + (playStart - clipStart)),
-          Math.max(0.001, playEnd - playStart),
+          playLength,
         );
         source.onended = () => {
           if (token !== this.playToken) return;
@@ -1347,7 +1862,11 @@ export class StudioEngine {
 
   async play(tracks: Track[], from = 0): Promise<number> {
     const total = mixDuration(tracks);
-    const audibleTotal = mixPlaybackEnd(tracks);
+    const audibleTotal = mixPlaybackEnd(
+      tracks,
+      this.metronomeTempo,
+      effectTailSeconds(this.masterInserts, this.metronomeTempo),
+    );
     if (tracks.length === 0 || total <= 0) {
       throw new Error('Record or import audio before you press play.');
     }
@@ -1367,31 +1886,9 @@ export class StudioEngine {
     this.mixDuration = total;
     this.audibleDuration = audibleTotal;
 
-    for (const track of tracks) {
-      if (track.clips.length === 0) continue;
-      // Keep a live node even for silent tracks, so mute and solo changes
-      // during playback take effect without a restart.
-      const input = ctx.createGain();
-      const gain = ctx.createGain();
-      gain.gain.value = effectiveGain(track, anySolo);
-      const panner = ctx.createStereoPanner();
-      panner.pan.value = clamp(track.pan, -1, 1);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 512;
-      analyser.smoothingTimeConstant = 0.4;
-      const chain = buildEffectChain(ctx, input, gain, track.inserts, 1);
-      gain.connect(panner).connect(analyser).connect(this.masterBus ?? this.masterChain!.input);
-      this.trackNodes.set(track.id, {
-        sources: [],
-        input,
-        chain,
-        staleChains: [],
-        gain,
-        panner,
-        analyser,
-        meterBuf: new Float32Array(analyser.fftSize),
-      });
-    }
+    // Keep a live node even for silent tracks, so mute and solo changes
+    // during playback take effect without a restart.
+    this.trackNodes = this.createTrackNodes(ctx, tracks, anySolo);
 
     // Start after the worklet modules have loaded, so every track shares one clock.
     const when = ctx.currentTime + 0.045;
@@ -1400,6 +1897,7 @@ export class StudioEngine {
     this.startAtCtxTime = when;
     this.startFrom = startFrom;
     this.currentPosition = startFrom;
+    this.applyNodeAutomation(tracks, anySolo, startFrom, when);
     this.restartMetronome();
 
     if (loop) {
@@ -1412,6 +1910,7 @@ export class StudioEngine {
         if (token !== this.playToken || !this.playing) return;
         const boundary = Math.max(this.loopNextBoundaryCtx, ctx.currentTime + 0.01);
         this.scheduleSegment(ctx, tracks, loop.start, loop.end, boundary, token, bufferCache);
+        this.applyNodeAutomation(tracks, anySolo, loop.start, boundary);
         this.loopNextBoundaryCtx = boundary + loopLength;
         const delay = Math.max(0, (this.loopNextBoundaryCtx - lead - ctx.currentTime) * 1000);
         this.loopTimer = window.setTimeout(scheduleNextCycle, delay);
@@ -1438,15 +1937,20 @@ export class StudioEngine {
       window.clearTimeout(this.endTimer);
       this.endTimer = null;
     }
-    const audibleTotal = mixPlaybackEnd(tracks);
+    const tempo = this.metronomeTempo;
+    const masterTail = effectTailSeconds(this.masterInserts, tempo);
+    const audibleTotal = mixPlaybackEnd(tracks, tempo, masterTail);
     this.audibleDuration = audibleTotal;
-    const endDelay = Math.max(
-      0.05,
-      when + Math.max(0, audibleTotal - startFrom) - ctx.currentTime + 0.03,
-    );
+    const tail = mixEffectTail(tracks, tempo, masterTail);
+    const contentEnd = Math.max(mixDuration(tracks), mixAudibleDuration(tracks));
+    const songEndCtx = when + Math.max(0, contentEnd - startFrom);
+    const endCtx = Math.max(songEndCtx + tail, ctx.currentTime + tail);
+    const endDelay = Math.max(0.05, endCtx - ctx.currentTime + 0.03);
     this.endTimer = window.setTimeout(() => {
       if (token !== this.playToken || !this.playing) return;
-      this.finishPlayback(mixPlaybackEnd(tracks));
+      this.finishPlayback(
+        mixPlaybackEnd(tracks, this.metronomeTempo, effectTailSeconds(this.masterInserts, this.metronomeTempo)),
+      );
     }, endDelay * 1000);
   }
 
@@ -1570,6 +2074,14 @@ export class StudioEngine {
     return this.readLevel(node.analyser, node.meterBuf);
   }
 
+  /** Output level of one effect on a track, or on the master bus when trackId is null. */
+  getEffectLevel(trackId: string | null, instanceId: string): number {
+    const chain = trackId ? this.trackNodes.get(trackId)?.chain : this.masterInsertsChain;
+    const meter = chain?.meters.get(instanceId);
+    if (!meter) return 0;
+    return this.readLevel(meter.analyser, meter.buf);
+  }
+
   /** Turn the metronome on or off and set the tempo it follows. */
   setMetronome(enabled: boolean, tempo: number): void {
     const nextTempo = clamp(Math.round(Number.isFinite(tempo) ? tempo : 100), 30, 300);
@@ -1577,6 +2089,18 @@ export class StudioEngine {
     this.metronomeEnabled = enabled;
     this.metronomeTempo = nextTempo;
     if (!changed) return;
+    if (this.ctx) {
+      const applyTempo = (chain: EffectChain | null) => {
+        if (!chain) return;
+        for (const effect of chain.effects) {
+          effect.update(effect.params, true, this.metronomeTempo);
+        }
+      };
+      for (const node of this.trackNodes.values()) applyTempo(node.chain);
+      applyTempo(this.masterInsertsChain);
+      applyTempo(this.inputChain);
+      if (this.playing) this.syncMix(this.playingTracks);
+    }
     if (!enabled) {
       this.stopMetronome();
     } else if (this.playing || this.recording) {
@@ -1740,7 +2264,7 @@ export class StudioEngine {
     if (!this.metronomeGain || this.metronomeGain.context !== ctx) {
       this.metronomeGain = ctx.createGain();
       this.metronomeGain.gain.value = this.metronomeVolume;
-      this.metronomeGain.connect(ctx.destination);
+      this.metronomeGain.connect(this.masterChain?.limiter ?? ctx.destination);
     }
     return this.metronomeGain;
   }
@@ -2030,6 +2554,13 @@ export class StudioEngine {
     this.stopPreviewLoop();
     this.stopPlayback();
     this.releaseInput();
+    if (this.masterInsertsChain) {
+      disposeEffectChain(this.masterInsertsChain);
+      this.masterInsertsChain = null;
+    }
+    for (const chain of this.masterStaleChains) disposeEffectChain(chain);
+    this.masterStaleChains = [];
+    this.masterInsertsSignature = 'uninitialized';
     if (this.masterBus) {
       try {
         this.masterBus.disconnect();
@@ -2047,6 +2578,7 @@ export class StudioEngine {
       void this.ctx.close().catch(() => undefined);
       this.ctx = null;
       this.masterChain = null;
+      this.outputShaper = null;
     }
   }
 }

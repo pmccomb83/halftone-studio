@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import {
+  Activity,
   ClipboardPaste,
   Copy,
   Download,
@@ -86,6 +87,7 @@ type ArrangementProps = {
   onReorderTrack: (trackId: string, toIndex: number) => void;
   onExportTrack: (trackId: string) => void;
   onOpenEffects: (trackId: string) => void;
+  onOpenAutomation: (trackId: string) => void;
   onMoveClip: (trackId: string, clipId: string, start: number) => void;
   onTrimClip: (
     trackId: string,
@@ -381,6 +383,7 @@ type TrackHeaderProps = {
   onDuplicate: (trackId: string) => void;
   onExport: (trackId: string) => void;
   onOpenEffects: (trackId: string) => void;
+  onOpenAutomation: (trackId: string) => void;
   onNewBeat: (trackId: string) => void;
   onReorderStart: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   onReorderKey: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
@@ -402,6 +405,7 @@ function TrackHeader({
   onDuplicate,
   onExport,
   onOpenEffects,
+  onOpenAutomation,
   onNewBeat,
   onReorderStart,
   onReorderKey,
@@ -557,6 +561,16 @@ function TrackHeader({
               <SlidersHorizontal size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
               <span>
                 Effects{(track.inserts?.length ?? 0) > 0 ? ` (${track.inserts.length})` : ''}
+              </span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className={MENU_ITEM}
+              onSelect={() => onOpenAutomation(track.id)}
+              disabled={disabled}
+            >
+              <Activity size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
+              <span>
+                Automation{(track.automation?.length ?? 0) > 0 ? ` (${track.automation?.length})` : ''}
               </span>
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -1246,6 +1260,7 @@ export function Arrangement({
   onReorderTrack,
   onExportTrack,
   onOpenEffects,
+  onOpenAutomation,
   onMoveClip,
   onTrimClip,
   onUpdateClip,
@@ -1719,6 +1734,7 @@ export function Arrangement({
                 onDuplicate={onDuplicateTrack}
                 onExport={onExportTrack}
                 onOpenEffects={onOpenEffects}
+                onOpenAutomation={onOpenAutomation}
                 onNewBeat={(trackId) => onOpenDrumEditor(trackId, null)}
                 onReorderStart={(event) => handleTrackReorderStart(event, track.id)}
                 onReorderKey={(event) => handleTrackReorderKey(event, track.id)}

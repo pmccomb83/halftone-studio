@@ -1,5 +1,10 @@
-import type { PluginInstance } from '../types';
+import type { AutomationPoint, PluginInstance } from '../types';
 import { clamp, dbToGain, formatSigned, makeId } from './presets';
+
+export type EffectParamOption = {
+  value: number;
+  label: string;
+};
 
 export type EffectParamSpec = {
   key: string;
@@ -10,6 +15,10 @@ export type EffectParamSpec = {
   step: number;
   defaultValue: number;
   format: (value: number) => string;
+  /** Discrete choices rendered as a select instead of a knob. */
+  options?: EffectParamOption[];
+  /** False when the parameter cannot be drawn over time. */
+  automatable?: boolean;
 };
 
 export type EffectDefinition = {
@@ -20,7 +29,7 @@ export type EffectDefinition = {
   description: string;
   params: EffectParamSpec[];
   /** Time the effect can keep sounding after the input stops, in seconds. */
-  tail: (params: Record<string, number>) => number;
+  tail: (params: Record<string, number>, tempo?: number) => number;
 };
 
 const dbFormat = (value: number) => formatSigned(value, Math.abs(value) < 10 ? 1 : 0, ' dB');
@@ -30,6 +39,28 @@ const secondsFormat = (value: number) =>
 const ratioFormat = (value: number) => `${value.toFixed(1)}:1`;
 const hzFormat = (value: number) =>
   value >= 1000 ? `${(value / 1000).toFixed(1)} kHz` : `${Math.round(value)} Hz`;
+
+const DELAY_SYNC_OPTIONS: EffectParamOption[] = [
+  { value: 0, label: 'Free' },
+  { value: 0.25, label: '1/16' },
+  { value: 0.5, label: '1/8' },
+  { value: 0.75, label: '1/8 dot' },
+  { value: 1, label: '1/4' },
+  { value: 1.5, label: '1/4 dot' },
+  { value: 2, label: '1/2' },
+  { value: 4, label: '1 bar' },
+];
+
+const delaySyncFormat = (value: number) =>
+  DELAY_SYNC_OPTIONS.find((option) => Math.abs(option.value - value) < 0.001)?.label ?? 'Free';
+
+function delaySeconds(params: Record<string, number>, tempo: number): number {
+  const sync = clamp(readParamValue(params, 'sync', 0), 0, 4);
+  if (sync > 0) {
+    return clamp((60 / clamp(tempo || 120, 20, 400)) * sync, 0.02, 4);
+  }
+  return clamp(readParamValue(params, 'time', 0.3), 0.02, 4);
+}
 
 export const BUILTIN_EFFECTS: EffectDefinition[] = [
   {
@@ -41,6 +72,7 @@ export const BUILTIN_EFFECTS: EffectDefinition[] = [
       { key: 'low', label: 'Low', hint: '120 Hz', min: -12, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
       { key: 'mid', label: 'Mid', hint: '1 kHz', min: -12, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
       { key: 'high', label: 'High', hint: '8 kHz', min: -12, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
+      { key: 'mix', label: 'Mix', min: 0, max: 100, step: 1, defaultValue: 100, format: percentFormat },
     ],
     tail: () => 0.02,
   },
@@ -55,6 +87,7 @@ export const BUILTIN_EFFECTS: EffectDefinition[] = [
       { key: 'attack', label: 'Attack', min: 0.001, max: 0.1, step: 0.001, defaultValue: 0.01, format: secondsFormat },
       { key: 'release', label: 'Release', min: 0.02, max: 1, step: 0.01, defaultValue: 0.2, format: secondsFormat },
       { key: 'makeup', label: 'Makeup', hint: 'dB', min: -12, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
+      { key: 'mix', label: 'Mix', min: 0, max: 100, step: 1, defaultValue: 100, format: percentFormat },
     ],
     tail: () => 0.02,
   },
@@ -64,7 +97,7 @@ export const BUILTIN_EFFECTS: EffectDefinition[] = [
     name: 'Distortion',
     description: 'Add grit and harmonics with a soft-clipping drive.',
     params: [
-      { key: 'drive', label: 'Drive', min: 0, max: 100, step: 1, defaultValue: 35, format: percentFormat },
+      { key: 'drive', label: 'Drive', min: 0, max: 100, step: 1, defaultValue: 35, format: percentFormat, automatable: false },
       { key: 'mix', label: 'Mix', min: 0, max: 100, step: 1, defaultValue: 100, format: percentFormat },
       { key: 'level', label: 'Level', hint: 'dB', min: -12, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
     ],
@@ -74,16 +107,16 @@ export const BUILTIN_EFFECTS: EffectDefinition[] = [
     id: 'builtin.delay',
     processor: 'delay',
     name: 'Delay',
-    description: 'An echo with feedback and a dry/wet mix.',
+    description: 'An echo with feedback and a dry/wet mix. Sync follows the song tempo.',
     params: [
+      { key: 'sync', label: 'Sync', hint: 'Tempo', min: 0, max: 4, step: 1, defaultValue: 0, format: delaySyncFormat, options: DELAY_SYNC_OPTIONS, automatable: false },
       { key: 'time', label: 'Time', min: 0.02, max: 1.2, step: 0.01, defaultValue: 0.3, format: secondsFormat },
       { key: 'feedback', label: 'Feedback', min: 0, max: 85, step: 1, defaultValue: 35, format: percentFormat },
       { key: 'mix', label: 'Mix', min: 0, max: 100, step: 1, defaultValue: 30, format: percentFormat },
     ],
-    tail: (params) => {
-      const time = clamp(readParamValue(params, 'time', 0.3), 0.02, 1.2);
+    tail: (params, tempo = 120) => {
       const feedback = clamp(readParamValue(params, 'feedback', 35), 0, 85) / 100;
-      return time * (1 + feedback * 8);
+      return delaySeconds(params, tempo) * (1 + feedback * 12);
     },
   },
   {
@@ -92,7 +125,7 @@ export const BUILTIN_EFFECTS: EffectDefinition[] = [
     name: 'Reverb',
     description: 'Room and hall ambience from a generated stereo impulse.',
     params: [
-      { key: 'decay', label: 'Decay', min: 0.2, max: 6, step: 0.1, defaultValue: 1.8, format: secondsFormat },
+      { key: 'decay', label: 'Decay', min: 0.2, max: 6, step: 0.1, defaultValue: 1.8, format: secondsFormat, automatable: false },
       { key: 'tone', label: 'Tone', hint: 'Low-pass', min: 500, max: 12000, step: 100, defaultValue: 6000, format: hzFormat },
       { key: 'mix', label: 'Mix', min: 0, max: 100, step: 1, defaultValue: 25, format: percentFormat },
     ],
@@ -107,6 +140,7 @@ export const BUILTIN_EFFECTS: EffectDefinition[] = [
       { key: 'drive', label: 'Drive', min: 0, max: 100, step: 1, defaultValue: 45, format: percentFormat },
       { key: 'tone', label: 'Tone', hint: 'Low-pass', min: 0, max: 100, step: 1, defaultValue: 55, format: percentFormat },
       { key: 'level', label: 'Level', hint: 'dB', min: -12, max: 12, step: 0.5, defaultValue: 0, format: dbFormat },
+      { key: 'mix', label: 'Mix', min: 0, max: 100, step: 1, defaultValue: 100, format: percentFormat },
     ],
     tail: () => 0.02,
   },
@@ -149,25 +183,77 @@ export function effectChainSignature(inserts: PluginInstance[] | undefined): str
     .join(',');
 }
 
-/** Longest tail of the active effects, capped so renders stay short. */
-export function effectTailSeconds(inserts: PluginInstance[] | undefined): number {
+/** Longest tail of the active effects, in seconds. */
+export function effectTailSeconds(
+  inserts: PluginInstance[] | undefined,
+  tempo = 120,
+): number {
   let tail = 0;
   for (const item of inserts ?? []) {
     if (item.bypassed) continue;
     const def = getEffectDefinition(item.pluginId, item.processor);
     if (!def) continue;
-    tail = Math.max(tail, def.tail(item.params ?? {}));
+    tail = Math.max(tail, def.tail(item.params ?? {}, tempo));
   }
-  return Math.min(6, tail);
+  return Math.min(30, tail);
 }
 
 export type BuiltEffect = {
   instanceId: string;
   input: AudioNode;
   output: AudioNode;
-  update: (params: Record<string, number>, smooth: boolean) => void;
+  /** Last params passed to update, so the engine can reapply them. */
+  params: Record<string, number>;
+  update: (params: Record<string, number>, smooth: boolean, tempo?: number) => void;
+  /** Schedule a parameter lane. Returns false when the key cannot be automated. */
+  automate?: (
+    key: string,
+    points: AutomationPoint[],
+    startFrom: number,
+    when: number,
+    tempo: number,
+  ) => boolean;
   dispose: () => void;
 };
+
+/** Value of a lane at a time, with linear movement between points. */
+export function automationValueAt(
+  points: AutomationPoint[],
+  time: number,
+  fallback: number,
+): number {
+  if (points.length === 0) return fallback;
+  if (time <= points[0].time) return points[0].value;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const a = points[index];
+    const b = points[index + 1];
+    if (time <= b.time) {
+      if (b.time <= a.time) return b.value;
+      const ratio = (time - a.time) / (b.time - a.time);
+      return a.value + (b.value - a.value) * ratio;
+    }
+  }
+  return points[points.length - 1].value;
+}
+
+/** Set a parameter at the start and move it linearly through the lane points. */
+export function scheduleAutomationParam(
+  param: AudioParam,
+  points: AutomationPoint[],
+  fallback: number,
+  startFrom: number,
+  when: number,
+  map: (value: number) => number,
+  cancelAt = when,
+): void {
+  const sorted = [...points].sort((a, b) => a.time - b.time);
+  param.cancelScheduledValues(cancelAt);
+  param.setValueAtTime(map(automationValueAt(sorted, startFrom, fallback)), when);
+  for (const point of sorted) {
+    if (point.time <= startFrom + 0.001) continue;
+    param.linearRampToValueAtTime(map(point.value), when + (point.time - startFrom));
+  }
+}
 
 function setNodeParam(
   param: AudioParam,
@@ -238,9 +324,12 @@ function impulseResponse(ctx: BaseAudioContext, seconds: number): AudioBuffer {
 export function createBuiltEffect(
   ctx: BaseAudioContext,
   instance: PluginInstance,
+  tempo = 120,
 ): BuiltEffect | null {
   const def = getEffectDefinition(instance.pluginId, instance.processor);
   if (!def) return null;
+  let latest = instance.params ?? {};
+  let currentTempo = tempo;
 
   if (def.processor === 'eq') {
     const input = ctx.createGain();
@@ -254,20 +343,47 @@ export function createBuiltEffect(
     const high = ctx.createBiquadFilter();
     high.type = 'highshelf';
     high.frequency.value = 8000;
+    const dry = ctx.createGain();
+    const wet = ctx.createGain();
     const output = ctx.createGain();
-    input.connect(low).connect(mid).connect(high).connect(output);
-    const update = (params: Record<string, number>, smooth: boolean) => {
+    input.connect(low).connect(mid).connect(high).connect(wet).connect(output);
+    input.connect(dry).connect(output);
+    const update = (params: Record<string, number>, smooth: boolean, nextTempo?: number) => {
+      latest = params;
+      if (nextTempo !== undefined) currentTempo = nextTempo;
       setNodeParam(low.gain, readParam(def, params, 'low'), ctx, smooth);
       setNodeParam(mid.gain, readParam(def, params, 'mid'), ctx, smooth);
       setNodeParam(high.gain, readParam(def, params, 'high'), ctx, smooth);
+      const mix = readParam(def, params, 'mix') / 100;
+      setNodeParam(wet.gain, mix, ctx, smooth);
+      setNodeParam(dry.gain, 1 - mix, ctx, smooth);
     };
     update(instance.params, false);
+    const automate: BuiltEffect['automate'] = (key, points, startFrom, when) => {
+      const fallback = readParam(def, latest, key);
+      const map: Record<string, { param: AudioParam; map: (value: number) => number }> = {
+        low: { param: low.gain, map: (value) => value },
+        mid: { param: mid.gain, map: (value) => value },
+        high: { param: high.gain, map: (value) => value },
+      };
+      if (key === 'mix') {
+        scheduleAutomationParam(wet.gain, points, fallback, startFrom, when, (v) => clamp(v, 0, 100) / 100);
+        scheduleAutomationParam(dry.gain, points, fallback, startFrom, when, (v) => 1 - clamp(v, 0, 100) / 100);
+        return true;
+      }
+      const target = map[key];
+      if (!target) return false;
+      scheduleAutomationParam(target.param, points, fallback, startFrom, when, target.map);
+      return true;
+    };
     return {
       instanceId: instance.id,
       input,
       output,
+      params: latest,
       update,
-      dispose: () => disconnectNodes([input, low, mid, high, output]),
+      automate,
+      dispose: () => disconnectNodes([input, low, mid, high, dry, wet, output]),
     };
   }
 
@@ -276,22 +392,51 @@ export function createBuiltEffect(
     const comp = ctx.createDynamicsCompressor();
     comp.knee.value = 6;
     const makeup = ctx.createGain();
+    const dry = ctx.createGain();
+    const wet = ctx.createGain();
     const output = ctx.createGain();
-    input.connect(comp).connect(makeup).connect(output);
-    const update = (params: Record<string, number>, smooth: boolean) => {
+    input.connect(comp).connect(makeup).connect(wet).connect(output);
+    input.connect(dry).connect(output);
+    const update = (params: Record<string, number>, smooth: boolean, nextTempo?: number) => {
+      latest = params;
+      if (nextTempo !== undefined) currentTempo = nextTempo;
       setNodeParam(comp.threshold, readParam(def, params, 'threshold'), ctx, smooth);
       setNodeParam(comp.ratio, readParam(def, params, 'ratio'), ctx, smooth);
       setNodeParam(comp.attack, readParam(def, params, 'attack'), ctx, smooth);
       setNodeParam(comp.release, readParam(def, params, 'release'), ctx, smooth);
       setNodeParam(makeup.gain, dbToGain(readParam(def, params, 'makeup')), ctx, smooth);
+      const mix = readParam(def, params, 'mix') / 100;
+      setNodeParam(wet.gain, mix, ctx, smooth);
+      setNodeParam(dry.gain, 1 - mix, ctx, smooth);
     };
     update(instance.params, false);
+    const automate: BuiltEffect['automate'] = (key, points, startFrom, when) => {
+      const fallback = readParam(def, latest, key);
+      if (key === 'mix') {
+        scheduleAutomationParam(wet.gain, points, fallback, startFrom, when, (v) => clamp(v, 0, 100) / 100);
+        scheduleAutomationParam(dry.gain, points, fallback, startFrom, when, (v) => 1 - clamp(v, 0, 100) / 100);
+        return true;
+      }
+      const map: Record<string, { param: AudioParam; map: (value: number) => number }> = {
+        threshold: { param: comp.threshold, map: (value) => value },
+        ratio: { param: comp.ratio, map: (value) => value },
+        attack: { param: comp.attack, map: (value) => value },
+        release: { param: comp.release, map: (value) => value },
+        makeup: { param: makeup.gain, map: (value) => dbToGain(value) },
+      };
+      const target = map[key];
+      if (!target) return false;
+      scheduleAutomationParam(target.param, points, fallback, startFrom, when, target.map);
+      return true;
+    };
     return {
       instanceId: instance.id,
       input,
       output,
+      params: latest,
       update,
-      dispose: () => disconnectNodes([input, comp, makeup, output]),
+      automate,
+      dispose: () => disconnectNodes([input, comp, makeup, dry, wet, output]),
     };
   }
 
@@ -305,7 +450,9 @@ export function createBuiltEffect(
     input.connect(dry).connect(level);
     input.connect(shaper).connect(wet).connect(level);
     let lastDrive = -Infinity;
-    const update = (params: Record<string, number>, smooth: boolean) => {
+    const update = (params: Record<string, number>, smooth: boolean, nextTempo?: number) => {
+      latest = params;
+      if (nextTempo !== undefined) currentTempo = nextTempo;
       const drive = readParam(def, params, 'drive');
       if (Math.abs(drive - lastDrive) > 0.001) {
         shaper.curve = distortionCurve(drive);
@@ -317,11 +464,26 @@ export function createBuiltEffect(
       setNodeParam(level.gain, dbToGain(readParam(def, params, 'level')), ctx, smooth);
     };
     update(instance.params, false);
+    const automate: BuiltEffect['automate'] = (key, points, startFrom, when) => {
+      const fallback = readParam(def, latest, key);
+      if (key === 'mix') {
+        scheduleAutomationParam(wet.gain, points, fallback, startFrom, when, (v) => clamp(v, 0, 100) / 100);
+        scheduleAutomationParam(dry.gain, points, fallback, startFrom, when, (v) => 1 - clamp(v, 0, 100) / 100);
+        return true;
+      }
+      if (key === 'level') {
+        scheduleAutomationParam(level.gain, points, fallback, startFrom, when, (v) => dbToGain(v));
+        return true;
+      }
+      return false;
+    };
     return {
       instanceId: instance.id,
       input,
       output: level,
+      params: latest,
       update,
+      automate,
       dispose: () => disconnectNodes([input, dry, wet, shaper, level]),
     };
   }
@@ -330,25 +492,46 @@ export function createBuiltEffect(
     const input = ctx.createGain();
     const dry = ctx.createGain();
     const wet = ctx.createGain();
-    const delay = ctx.createDelay(1.5);
+    const delay = ctx.createDelay(4);
     const feedback = ctx.createGain();
     const output = ctx.createGain();
     input.connect(dry).connect(output);
     input.connect(delay).connect(wet).connect(output);
     delay.connect(feedback).connect(delay);
-    const update = (params: Record<string, number>, smooth: boolean) => {
-      setNodeParam(delay.delayTime, readParam(def, params, 'time'), ctx, smooth);
+    const update = (params: Record<string, number>, smooth: boolean, nextTempo?: number) => {
+      latest = params;
+      if (nextTempo !== undefined) currentTempo = nextTempo;
+      setNodeParam(delay.delayTime, delaySeconds(params, currentTempo), ctx, smooth);
       setNodeParam(feedback.gain, readParam(def, params, 'feedback') / 100, ctx, smooth);
       const mix = readParam(def, params, 'mix') / 100;
       setNodeParam(wet.gain, mix, ctx, smooth);
       setNodeParam(dry.gain, 1 - mix, ctx, smooth);
     };
-    update(instance.params, false);
+    update(instance.params, false, tempo);
+    const automate: BuiltEffect['automate'] = (key, points, startFrom, when) => {
+      const fallback = readParam(def, latest, key);
+      if (key === 'mix') {
+        scheduleAutomationParam(wet.gain, points, fallback, startFrom, when, (v) => clamp(v, 0, 100) / 100);
+        scheduleAutomationParam(dry.gain, points, fallback, startFrom, when, (v) => 1 - clamp(v, 0, 100) / 100);
+        return true;
+      }
+      if (key === 'time') {
+        scheduleAutomationParam(delay.delayTime, points, fallback, startFrom, when, (v) => clamp(v, 0.02, 4));
+        return true;
+      }
+      if (key === 'feedback') {
+        scheduleAutomationParam(feedback.gain, points, fallback, startFrom, when, (v) => clamp(v, 0, 85) / 100);
+        return true;
+      }
+      return false;
+    };
     return {
       instanceId: instance.id,
       input,
       output,
+      params: latest,
       update,
+      automate,
       dispose: () => disconnectNodes([input, dry, wet, delay, feedback, output]),
     };
   }
@@ -364,7 +547,9 @@ export function createBuiltEffect(
     input.connect(dry).connect(output);
     input.connect(convolver).connect(tone).connect(wet).connect(output);
     let lastDecay = -Infinity;
-    const update = (params: Record<string, number>, smooth: boolean) => {
+    const update = (params: Record<string, number>, smooth: boolean, nextTempo?: number) => {
+      latest = params;
+      if (nextTempo !== undefined) currentTempo = nextTempo;
       const decay = readParam(def, params, 'decay');
       if (Math.abs(decay - lastDecay) > 0.05) {
         convolver.buffer = impulseResponse(ctx, decay);
@@ -376,11 +561,26 @@ export function createBuiltEffect(
       setNodeParam(dry.gain, 1 - mix, ctx, smooth);
     };
     update(instance.params, false);
+    const automate: BuiltEffect['automate'] = (key, points, startFrom, when) => {
+      const fallback = readParam(def, latest, key);
+      if (key === 'mix') {
+        scheduleAutomationParam(wet.gain, points, fallback, startFrom, when, (v) => clamp(v, 0, 100) / 100);
+        scheduleAutomationParam(dry.gain, points, fallback, startFrom, when, (v) => 1 - clamp(v, 0, 100) / 100);
+        return true;
+      }
+      if (key === 'tone') {
+        scheduleAutomationParam(tone.frequency, points, fallback, startFrom, when, (v) => clamp(v, 500, 12000));
+        return true;
+      }
+      return false;
+    };
     return {
       instanceId: instance.id,
       input,
       output,
+      params: latest,
       update,
+      automate,
       dispose: () => disconnectNodes([input, dry, wet, convolver, tone, output]),
     };
   }
@@ -398,20 +598,52 @@ export function createBuiltEffect(
   highpass.type = 'highpass';
   highpass.frequency.value = 80;
   const level = ctx.createGain();
-  input.connect(pre).connect(shaper).connect(tone).connect(highpass).connect(level);
-  const update = (params: Record<string, number>, smooth: boolean) => {
+  const dry = ctx.createGain();
+  const wet = ctx.createGain();
+  const output = ctx.createGain();
+  input.connect(pre).connect(shaper).connect(tone).connect(highpass).connect(level).connect(wet).connect(output);
+  input.connect(dry).connect(output);
+  const update = (params: Record<string, number>, smooth: boolean, nextTempo?: number) => {
+    latest = params;
+    if (nextTempo !== undefined) currentTempo = nextTempo;
     const drive = readParam(def, params, 'drive') / 100;
     setNodeParam(pre.gain, dbToGain(drive * 24), ctx, smooth);
     const toneAmount = readParam(def, params, 'tone') / 100;
     setNodeParam(tone.frequency, 700 * Math.pow(18, toneAmount), ctx, smooth);
     setNodeParam(level.gain, dbToGain(readParam(def, params, 'level')), ctx, smooth);
+    const mix = readParam(def, params, 'mix') / 100;
+    setNodeParam(wet.gain, mix, ctx, smooth);
+    setNodeParam(dry.gain, 1 - mix, ctx, smooth);
   };
   update(instance.params, false);
+  const automate: BuiltEffect['automate'] = (key, points, startFrom, when) => {
+    const fallback = readParam(def, latest, key);
+    if (key === 'mix') {
+      scheduleAutomationParam(wet.gain, points, fallback, startFrom, when, (v) => clamp(v, 0, 100) / 100);
+      scheduleAutomationParam(dry.gain, points, fallback, startFrom, when, (v) => 1 - clamp(v, 0, 100) / 100);
+      return true;
+    }
+    if (key === 'drive') {
+      scheduleAutomationParam(pre.gain, points, fallback, startFrom, when, (v) => dbToGain((clamp(v, 0, 100) / 100) * 24));
+      return true;
+    }
+    if (key === 'tone') {
+      scheduleAutomationParam(tone.frequency, points, fallback, startFrom, when, (v) => 700 * Math.pow(18, clamp(v, 0, 100) / 100));
+      return true;
+    }
+    if (key === 'level') {
+      scheduleAutomationParam(level.gain, points, fallback, startFrom, when, (v) => dbToGain(v));
+      return true;
+    }
+    return false;
+  };
   return {
     instanceId: instance.id,
     input,
-    output: level,
+    output,
+    params: latest,
     update,
-    dispose: () => disconnectNodes([input, pre, shaper, tone, highpass, level]),
+    automate,
+    dispose: () => disconnectNodes([input, pre, shaper, tone, highpass, dry, wet, level, output]),
   };
 }

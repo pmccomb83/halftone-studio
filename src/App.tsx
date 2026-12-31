@@ -26,7 +26,10 @@ import {
 import {
   analyzeMix,
   autoMaster,
+  bounceTrackEffects,
   exportBufferChannels,
+  INPUT_GAIN_MAX_DB,
+  INPUT_GAIN_MIN_DB,
   renderMasteredMix,
   renderTrackStem,
   StudioEngine,
@@ -49,6 +52,7 @@ import { transposeAudio } from './audio/transpose';
 import { downloadBlob, encodeWav } from './audio/wav';
 import { createZip, readZip, type ZipEntry } from './audio/zip';
 import { Arrangement, type SelectedClip, type TimelineDisplayMode } from './components/Arrangement';
+import { AutomationDialog } from './components/AutomationDialog';
 import { AboutPage } from './components/AboutPage';
 import { ChangelogPage } from './components/ChangelogPage';
 import { DeviceSelect } from './components/DeviceSelect';
@@ -61,7 +65,7 @@ import { NotesPanel } from './components/NotesPanel';
 import { PlayerBar } from './components/PlayerBar';
 import { PlaylistDialog } from './components/PlaylistDialog';
 import { SaveCommentDialog } from './components/SaveCommentDialog';
-import { TrackEffectsDialog } from './components/TrackEffectsDialog';
+import { MasterEffectsDialog, TrackEffectsDialog } from './components/TrackEffectsDialog';
 import { TransportBar } from './components/TransportBar';
 import { VersionHistory } from './components/VersionHistory';
 import { Meter } from './components/Meter';
@@ -92,6 +96,7 @@ import { Slider } from './components/ui/slider';
 import { Switch } from './components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from './components/ui/toggle-group';
 import { canShowInstallButton, isNativeDesktopApp } from './lib/device';
+import { getEffectDefinition } from './lib/effects';
 import {
   desktopBridge,
   type UpdateCheckResult,
@@ -201,6 +206,38 @@ const TONE_DOT: Record<'good' | 'warn' | 'bad' | 'idle', string> = {
   idle: 'bg-muted-foreground/60 shadow-[0_0_0_3px_rgba(148,154,164,0.1)]',
 };
 
+// The input gain slider uses a curved scale with 0 dB at the middle.
+// Below 0 dB, small cuts get more travel and the deepest cuts compress.
+const INPUT_GAIN_SLIDER_MAX = 240;
+const INPUT_GAIN_SLIDER_ZERO = INPUT_GAIN_SLIDER_MAX / 2;
+
+/** Convert an input gain slider position to dB. */
+function sliderToInputGain(position: number): number {
+  const pos = clamp(position, 0, INPUT_GAIN_SLIDER_MAX);
+  if (pos >= INPUT_GAIN_SLIDER_ZERO) {
+    return (
+      ((pos - INPUT_GAIN_SLIDER_ZERO) / (INPUT_GAIN_SLIDER_MAX - INPUT_GAIN_SLIDER_ZERO)) *
+      INPUT_GAIN_MAX_DB
+    );
+  }
+  const u = (INPUT_GAIN_SLIDER_ZERO - pos) / INPUT_GAIN_SLIDER_ZERO;
+  return INPUT_GAIN_MIN_DB * (0.5 * u + 0.5 * u * u);
+}
+
+/** Convert an input gain in dB to a slider position. */
+function inputGainToSlider(db: number): number {
+  const value = clamp(Number.isFinite(db) ? db : 0, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB);
+  if (value >= 0) {
+    return (
+      INPUT_GAIN_SLIDER_ZERO +
+      (value / INPUT_GAIN_MAX_DB) * (INPUT_GAIN_SLIDER_MAX - INPUT_GAIN_SLIDER_ZERO)
+    );
+  }
+  const cut = value / INPUT_GAIN_MIN_DB;
+  const u = (-1 + Math.sqrt(1 + 8 * cut)) / 2;
+  return INPUT_GAIN_SLIDER_ZERO * (1 - u);
+}
+
 /** True when a modal dialog is open. */
 function hasOpenDialog(): boolean {
   return (
@@ -246,6 +283,7 @@ function createEmptyTrack(
     soloed: false,
     clips: [],
     inserts: [],
+    automation: [],
   };
 }
 
@@ -273,6 +311,7 @@ function stripTrack(track: Track): TrackMeta {
     muted: track.muted,
     soloed: track.soloed,
     inserts: track.inserts ?? [],
+    automation: track.automation ?? [],
     clips: track.clips.map((clip) => ({
       id: clip.id,
       audioId: clip.audioId,
@@ -1009,6 +1048,9 @@ export default function App() {
   const [master, setMaster] = useState<MasterSettings>(defaultMaster);
   const [masterInserts, setMasterInserts] = useState<PluginInstance[]>([]);
   const [effectsTrackId, setEffectsTrackId] = useState<string | null>(null);
+  const [masterEffectsOpen, setMasterEffectsOpen] = useState(false);
+  const [automationTrackId, setAutomationTrackId] = useState<string | null>(null);
+  const [bouncingTrackId, setBouncingTrackId] = useState<string | null>(null);
   const [target, setTarget] = useState<TargetLufs>(-14);
 
   const [selectedInputId, setSelectedInputId] = useState('');
@@ -1352,6 +1394,7 @@ export default function App() {
   }, [updateInfo]);
 
   const getInputLevel = useCallback(() => engine.getInputLevel(), [engine]);
+  const isInputClipping = useCallback(() => engine.isInputClipping(), [engine]);
   const getOutputLevel = useCallback(() => engine.getOutputLevel(), [engine]);
 
   const refreshDevices = useCallback(
@@ -1771,7 +1814,7 @@ export default function App() {
                 ? legacyDoc.outputId
                 : 'default',
             inputGainDb: isFiniteNumber(legacyDoc.inputGainDb)
-              ? clamp(legacyDoc.inputGainDb, -12, 12)
+              ? clamp(legacyDoc.inputGainDb, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB)
               : 0,
             inputAutoGain:
               typeof legacyDoc.inputAutoGain === 'boolean' ? legacyDoc.inputAutoGain : true,
@@ -1827,7 +1870,7 @@ export default function App() {
       const savedOutputId =
         typeof settings?.outputId === 'string' && settings.outputId ? settings.outputId : 'default';
       const savedGain = isFiniteNumber(settings?.inputGainDb)
-        ? clamp(settings.inputGainDb, -12, 12)
+        ? clamp(settings.inputGainDb, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB)
         : 0;
       const savedAutoGain =
         typeof settings?.inputAutoGain === 'boolean' ? settings.inputAutoGain : true;
@@ -1945,6 +1988,10 @@ export default function App() {
   }, [engine, master]);
 
   useEffect(() => {
+    engine.setMasterInserts(masterInserts);
+  }, [engine, masterInserts]);
+
+  useEffect(() => {
     engine.setInputGain(inputGainDb);
   }, [engine, inputGainDb]);
 
@@ -1966,6 +2013,10 @@ export default function App() {
   const effectsTrack = useMemo(
     () => (effectsTrackId ? tracks.find((item) => item.id === effectsTrackId) ?? null : null),
     [effectsTrackId, tracks],
+  );
+  const automationTrack = useMemo(
+    () => (automationTrackId ? tracks.find((item) => item.id === automationTrackId) ?? null : null),
+    [automationTrackId, tracks],
   );
   const effectiveLoopRange = loopRange;
 
@@ -2165,7 +2216,7 @@ export default function App() {
     setMetrics((previous) => (previous.analyzing ? previous : { ...previous, analyzing: true }));
 
     const timer = window.setTimeout(() => {
-      analyzeMix(tracks, master, 48000)
+      analyzeMix(tracks, master, 48000, masterInserts, tempo)
         .then((result) => {
           if (cancelled || seq !== analysisSeqRef.current) return;
           setMetrics({
@@ -2186,7 +2237,7 @@ export default function App() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [hydrated, tracks, master]);
+  }, [hydrated, tracks, master, masterInserts, tempo]);
 
   const finishRecording = useCallback(async (): Promise<FinishedTake | null> => {
     try {
@@ -2975,6 +3026,45 @@ export default function App() {
     setPosition(target);
   };
 
+  const handleBounceTrack = async (trackId: string) => {
+    if (bouncingTrackId || autoBusy || exporting) return;
+    const track = tracksRef.current.find((item) => item.id === trackId);
+    if (!track || track.clips.length === 0) return;
+    setBouncingTrackId(trackId);
+    try {
+      const bounced = await bounceTrackEffects(track, tempoRef.current, 48000);
+      if (!bounced) throw new Error('Add audio to this track first.');
+      const latest = tracksRef.current.find((item) => item.id === trackId);
+      if (!latest) return;
+      const clip: AudioClip = {
+        id: makeId(),
+        audioId: makeId(),
+        name: `${latest.name.trim() || 'Track'} (effects)`.slice(0, 40),
+        start: 0,
+        offset: 0,
+        duration: bounced.data.length / bounced.sampleRate,
+        gainDb: 0,
+        sampleRate: bounced.sampleRate,
+        data: bounced.data,
+        peaks: computePeaks(bounced.data),
+      };
+      const nextTracks = tracksRef.current.map((item) =>
+        item.id === trackId ? { ...item, clips: [clip], inserts: [] } : item,
+      );
+      tracksRef.current = nextTracks;
+      setTracks(nextTracks);
+      setEffectsTrackId(null);
+      notify(
+        `Wrote the effects into “${clip.name}” on ${latest.name.trim() || 'the track'}.`,
+        'success',
+      );
+    } catch (error) {
+      notify(errorText(error, 'Could not bounce the track effects.'), 'error');
+    } finally {
+      setBouncingTrackId(null);
+    }
+  };
+
   const updateTrack = (id: string, patch: Partial<Track>) => {
     const safePatch = { ...patch };
     if (safePatch.volume !== undefined) safePatch.volume = clamp(safePatch.volume, 0, 1.5);
@@ -3251,6 +3341,7 @@ export default function App() {
     if (isRecording || autoBusy || exporting) return;
     if (drumEditor?.trackId === trackId) setDrumEditor(null);
     if (effectsTrackId === trackId) setEffectsTrackId(null);
+    if (automationTrackId === trackId) setAutomationTrackId(null);
     const previousTracks = tracksRef.current;
     const index = previousTracks.findIndex((track) => track.id === trackId);
     if (index < 0) return;
@@ -3572,7 +3663,7 @@ export default function App() {
     }
     setAutoBusy(true);
     try {
-      const result = await autoMaster(tracks, master, target, 48000);
+      const result = await autoMaster(tracks, master, target, 48000, masterInserts, tempo);
       setMaster(result.settings);
       setMetrics({
         lufs: result.lufs,
@@ -3622,11 +3713,11 @@ export default function App() {
       let buffer: AudioBuffer;
       let matchedSettings: MasterSettings | null = null;
       if (options.matchTarget && !master.bypass) {
-        const result = await autoMaster(tracks, master, target, options.sampleRate);
+        const result = await autoMaster(tracks, master, target, options.sampleRate, masterInserts, tempo);
         buffer = result.buffer;
         matchedSettings = result.settings;
       } else {
-        buffer = await renderMasteredMix(tracks, master, options.sampleRate);
+        buffer = await renderMasteredMix(tracks, master, options.sampleRate, masterInserts, tempo);
       }
       const wav = encodeWav(exportBufferChannels(buffer), options.sampleRate, options.bitDepth);
       downloadBlob(wav, filename);
@@ -3660,7 +3751,7 @@ export default function App() {
 
       for (const [index, track] of tracks.entries()) {
         if (track.clips.length === 0) continue;
-        const buffer = await renderTrackStem(tracks, track.id, master, 48000);
+        const buffer = await renderTrackStem(tracks, track.id, master, 48000, tempo);
         const wav = encodeWav(exportBufferChannels(buffer), 48000, 24);
         const trackName = slugify(track.name) || `track-${index + 1}`;
         const file = `${folder}/${base}-${trackName}.wav`;
@@ -3751,7 +3842,7 @@ export default function App() {
     }
     setExporting(true);
     try {
-      const buffer = await renderTrackStem(tracks, trackId, master, 48000);
+      const buffer = await renderTrackStem(tracks, trackId, master, 48000, tempo);
       const base = slugify(title) || 'halftone-session';
       const trackName = slugify(track.name) || `track-${index + 1}`;
       const name = `${base}-${trackName}.wav`;
@@ -4533,13 +4624,16 @@ export default function App() {
                           </div>
                         </div>
                         <Slider
-                          min={-12}
-                          max={12}
-                          step={0.5}
-                          value={[inputGainDb]}
+                          min={0}
+                          max={INPUT_GAIN_SLIDER_MAX}
+                          step={1}
+                          value={[Math.round(inputGainToSlider(inputGainDb))]}
                           disabled={inputAutoGain}
-                          onValueChange={([value]) => setInputGainDb(value)}
+                          onValueChange={([position]) =>
+                            setInputGainDb(sliderToInputGain(position))
+                          }
                           aria-label="Input gain"
+                          aria-valuetext={formatSigned(inputGainDb, 1, ' dB')}
                           title={
                             inputAutoGain
                               ? 'Auto gain is on. Turn it off to set the input gain.'
@@ -4550,7 +4644,17 @@ export default function App() {
                       </div>
                     </CardContent>
                     <div className="mt-auto flex min-h-[27px] items-center justify-between gap-3">
-                      <Meter getLevel={getInputLevel} ariaLabel="Input level" />
+                      <Meter
+                        getLevel={getInputLevel}
+                        getClip={isInputClipping}
+                        ariaLabel="Input level"
+                        clipLabel="Clip"
+                        clipHint={
+                          inputAutoGain
+                            ? 'The input hit its ceiling. Auto gain is lowering it. Turn auto gain off to set a lower input gain.'
+                            : 'The input hit its ceiling. Lower the input gain.'
+                        }
+                      />
                       <div className="flex shrink-0 items-center gap-2">
                         <Button
                           type="button"
@@ -4716,6 +4820,7 @@ export default function App() {
                     void handleExportTrack(trackId);
                   }}
                   onOpenEffects={(trackId) => setEffectsTrackId(trackId)}
+                  onOpenAutomation={(trackId) => setAutomationTrackId(trackId)}
                   onMoveClip={handleMoveClip}
                   onTrimClip={handleTrimClip}
                   onUpdateClip={handleUpdateClip}
@@ -4795,6 +4900,33 @@ export default function App() {
                       Adjust the master EQ, warmth, glue, and output gain, then match the loudness
                       target.
                     </DialogDescription>
+
+                    <div className="flex items-center justify-between gap-2.5 rounded-md border border-border bg-surface-strong px-2.5 py-1.5">
+                      <div className="min-w-0">
+                        <span className={PANEL_LABEL_CLASS}>Master effects</span>
+                        <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
+                          {masterInserts.length === 0
+                            ? 'No effects on the master bus'
+                            : masterInserts
+                                .map(
+                                  (item) =>
+                                    getEffectDefinition(item.pluginId, item.processor)?.name ?? 'Effect',
+                                )
+                                .join(' → ')}
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-auto shrink-0 rounded-md border-border bg-surface-strong px-2 py-1.5 text-[10px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+                        onClick={() => setMasterEffectsOpen(true)}
+                        disabled={autoBusy || exporting}
+                      >
+                        <SlidersHorizontal size={12} strokeWidth={1.9} aria-hidden="true" />
+                        Effects{masterInserts.length > 0 ? ` (${masterInserts.length})` : ''}
+                      </Button>
+                    </div>
 
                     <div className="flex items-center gap-2.5 rounded-md border border-border bg-surface-strong px-2.5 py-1.5">
                       <span className={PANEL_LABEL_CLASS}>Output</span>
@@ -5091,6 +5223,31 @@ export default function App() {
           disabled={autoBusy || exporting}
           onClose={() => setEffectsTrackId(null)}
           onUpdateInserts={(trackId, inserts) => updateTrack(trackId, { inserts })}
+          engine={engine}
+          onBounce={(trackId) => {
+            void handleBounceTrack(trackId);
+          }}
+          bouncing={bouncingTrackId === effectsTrack.id}
+        />
+      ) : null}
+
+      <MasterEffectsDialog
+        open={masterEffectsOpen}
+        inserts={masterInserts}
+        engine={engine}
+        disabled={autoBusy || exporting}
+        onClose={() => setMasterEffectsOpen(false)}
+        onUpdateInserts={(inserts) => setMasterInserts(inserts)}
+      />
+
+      {automationTrack ? (
+        <AutomationDialog
+          track={automationTrack}
+          duration={duration}
+          engine={engine}
+          disabled={autoBusy || exporting}
+          onClose={() => setAutomationTrackId(null)}
+          onUpdateAutomation={(trackId, automation) => updateTrack(trackId, { automation })}
         />
       ) : null}
 
