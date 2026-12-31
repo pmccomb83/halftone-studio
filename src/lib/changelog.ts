@@ -14,6 +14,43 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.10.0',
+    date: '2026-12-31',
+    title: 'Phone Studio layout and desktop update fix',
+    summary:
+      'The Studio now fits phone screens better, with one-line transport controls, a smaller record button, and a drum grid that scrolls sideways. The desktop app update button works again after the repository rename.',
+    groups: [
+      {
+        title: 'Studio on phones',
+        items: [
+          'Keep the Studio transport on one line on phones, centered with space between its groups.',
+          'Make the record button smaller, make the key dropdown only as wide as three characters, and match the tempo field height to the key select.',
+          'Make the drum grid scroll sideways with a sticky voice column, and let fingers scroll it instead of painting hits.',
+          'Keep the drum beat cells the desktop size on phones, and make the add and remove buttons easier to hit.',
+          'Fix the Studio layout on phone screens from 320 to 390 pixels wide.',
+          'Hide the Offline ready badge on phones, and use the sans font for the song title.',
+          'Allow clearing the track volume and pan fields, and typing 0 in them.',
+          'Make the Add track button only as wide as its content.',
+        ],
+      },
+      {
+        title: 'Interface',
+        items: [
+          'Use shadcn/ui components for the interface.',
+          'Make the site header span the full width on wide screens.',
+          'Style the track volume and pan inputs like the track name.',
+        ],
+      },
+      {
+        title: 'Desktop app',
+        items: [
+          'Fix the desktop update button after the repository rename to pmccomb83/halftone-studio.',
+          'Use the new repository name for release, update, and issue links, and read the repository URL from package.json.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.9.0',
     date: '2026-12-30',
     title: 'Music player and playlists',
