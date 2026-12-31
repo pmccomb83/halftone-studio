@@ -102,8 +102,8 @@ const AUTO_GAIN_TARGET_PEAK = 0.71;
 const AUTO_GAIN_POLL_MS = 20;
 /** Time auto gain holds a lower gain before easing back up, in milliseconds. */
 const AUTO_GAIN_HOLD_MS = 500;
-/** How fast auto gain eases back toward the input gain setting, in dB per second. */
-const AUTO_GAIN_RELEASE_DB_PER_S = 1.5;
+/** How fast auto gain eases up toward the target peak, in dB per second. */
+const AUTO_GAIN_RISE_DB_PER_S = 4;
 /** Plain gain below the knee, then rounded peaks that never pass the curve ceiling. */
 function softClipCurve(knee: number, head: number, points: number): Float32Array<ArrayBuffer> {
   const curve = new Float32Array(points);
@@ -853,7 +853,8 @@ export class StudioEngine {
 
   private inputGainDb = 0;
   private inputAutoGain = true;
-  private inputAutoTrimDb = 0;
+  /** Gain set by auto gain, in dB. It replaces the manual slider value while auto gain is on. */
+  private inputAutoGainDb = 0;
   private inputAutoHoldUntil = 0;
   private inputAutoReleaseDb = 0;
   private inputAutoLastTick = 0;
@@ -988,7 +989,7 @@ export class StudioEngine {
     this.masterInsertsSignature = next.signature;
   }
 
-  /** The gain the user set with the slider. Auto gain may lower it to avoid clipping. */
+  /** The gain the user set with the slider. It applies when auto gain is off. */
   setInputGain(db: number): void {
     this.inputGainDb = clamp(Number.isFinite(db) ? db : 0, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB);
     this.applyInputGain();
@@ -998,22 +999,21 @@ export class StudioEngine {
     return this.inputGainDb;
   }
 
-  /** Gain applied to the input now, including the auto gain adjustment. */
+  /** Gain applied to the input now: the auto gain value when auto gain is on, else the slider value. */
   getEffectiveInputGainDb(): number {
     return this.effectiveInputGainDb();
   }
 
   setInputAutoGain(on: boolean): void {
+    if (this.inputAutoGain === on) return;
     this.inputAutoGain = on;
     this.inputAutoLastTick = performance.now();
     this.inputAutoReleaseDb = 0;
-    if (on) return;
-    if (this.inputAutoTrimDb !== 0) {
-      this.inputAutoTrimDb = 0;
-      this.applyInputGain();
-    } else {
-      this.callbacks.onInputGainAdjusted?.(this.effectiveInputGainDb());
-    }
+    this.inputAutoHoldUntil = 0;
+    // Auto gain starts from unity gain and adapts to the input level. The
+    // manual slider value is kept for when auto gain is turned off again.
+    if (on) this.inputAutoGainDb = 0;
+    this.applyInputGain(0.04);
   }
 
   getInputAutoGain(): boolean {
@@ -1026,7 +1026,8 @@ export class StudioEngine {
   }
 
   private effectiveInputGainDb(): number {
-    return clamp(this.inputGainDb + this.inputAutoTrimDb, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB);
+    const db = this.inputAutoGain ? this.inputAutoGainDb : this.inputGainDb;
+    return clamp(db, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB);
   }
 
   private applyInputGain(smooth = 0.015): void {
@@ -1055,8 +1056,9 @@ export class StudioEngine {
    * Read the pre-gain peak and the level after the input gain. The analyser
    * window is longer than the poll interval, so no peak slips between checks.
    * A peak at the input ceiling lights the clip warning. When auto gain is on,
-   * lower the gain fast if the input would clip, hold it while playing, and
-   * ease it back slowly after a pause so the gain does not pump between notes.
+   * it sets the gain on its own, ignoring the manual slider value: lower the
+   * gain fast if the input is too loud, hold it while playing, and raise it
+   * slowly when the input is quiet so the gain does not pump between notes.
    */
   private tickInputMonitor(): void {
     const analyser = this.inputPreAnalyser;
@@ -1079,27 +1081,28 @@ export class StudioEngine {
     }
     const elapsed = Math.max(0, Math.min(0.2, (nowMs - this.inputAutoLastTick) / 1000));
     this.inputAutoLastTick = nowMs;
-    let nextTrim = this.inputAutoTrimDb;
+    let nextGain = this.inputAutoGainDb;
     if (peak >= 0.0005 && outputPeak > AUTO_GAIN_TARGET_PEAK) {
       const neededDb = 20 * Math.log10(AUTO_GAIN_TARGET_PEAK / peak);
-      const trimmed = clamp(neededDb - this.inputGainDb, -60, 0);
-      nextTrim = Math.min(this.inputAutoTrimDb, trimmed);
+      nextGain = Math.min(this.inputAutoGainDb, neededDb);
       this.inputAutoHoldUntil = nowMs + AUTO_GAIN_HOLD_MS;
       this.inputAutoReleaseDb = 0;
     } else if (
-      this.inputAutoTrimDb < 0 &&
+      peak >= 0.002 &&
       outputPeak < AUTO_GAIN_TARGET_PEAK * 0.6 &&
-      nowMs >= this.inputAutoHoldUntil
+      nowMs >= this.inputAutoHoldUntil &&
+      this.inputAutoGainDb < INPUT_GAIN_MAX_DB
     ) {
-      this.inputAutoReleaseDb += AUTO_GAIN_RELEASE_DB_PER_S * elapsed;
+      this.inputAutoReleaseDb += AUTO_GAIN_RISE_DB_PER_S * elapsed;
       if (this.inputAutoReleaseDb >= 0.05) {
-        nextTrim = Math.min(0, this.inputAutoTrimDb + this.inputAutoReleaseDb);
+        nextGain = Math.min(INPUT_GAIN_MAX_DB, this.inputAutoGainDb + this.inputAutoReleaseDb);
         this.inputAutoReleaseDb = 0;
       }
     }
-    if (Math.abs(nextTrim - this.inputAutoTrimDb) < 0.05) return;
-    const attack = nextTrim < this.inputAutoTrimDb;
-    this.inputAutoTrimDb = nextTrim;
+    nextGain = clamp(nextGain, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB);
+    if (Math.abs(nextGain - this.inputAutoGainDb) < 0.05) return;
+    const attack = nextGain < this.inputAutoGainDb;
+    this.inputAutoGainDb = nextGain;
     this.applyInputGain(attack ? 0.004 : 0.08);
   }
 
@@ -1372,7 +1375,7 @@ export class StudioEngine {
     this.monitorShaper = null;
     this.inputMeterBuf = null;
     this.inputPreMeterBuf = null;
-    this.inputAutoTrimDb = 0;
+    this.inputAutoGainDb = 0;
     this.inputAutoHoldUntil = 0;
     this.inputAutoReleaseDb = 0;
     this.inputAutoLastTick = 0;

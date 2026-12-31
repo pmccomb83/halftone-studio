@@ -1881,7 +1881,7 @@ export default function App() {
       setSelectedInputId(savedInputId);
       setSelectedOutputId(savedOutputId);
       setInputGainDb(savedGain);
-      setInputGainEffectiveDb(savedGain);
+      setInputGainEffectiveDb(savedAutoGain ? 0 : savedGain);
       setInputAutoGain(savedAutoGain);
       initialInputIdRef.current = savedInputId;
       initialOutputIdRef.current = savedOutputId;
@@ -4615,10 +4615,8 @@ export default function App() {
                               aria-label={`Auto gain ${inputAutoGain ? 'on' : 'off'}`}
                               title={
                                 inputAutoGain
-                                  ? inputGainEffectiveDb < inputGainDb - 0.05
-                                    ? 'Auto gain is lowering the input to avoid clipping. Click to turn it off.'
-                                    : 'Auto gain is on. It lowers the input when it would clip. Click to turn it off.'
-                                  : 'Auto gain is off. Click to lower the input automatically when it would clip.'
+                                  ? 'Auto gain is on. It sets the input gain for you, and the slider is ignored. Click to turn it off.'
+                                  : 'Auto gain is off. Click to let the app set the input gain for you.'
                               }
                             />
                           </div>
