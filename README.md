@@ -13,7 +13,7 @@ The app is an installable Progressive Web App (PWA). After the first visit, it w
 - **Notes and lyrics** — Open Notes to write lyrics, chord ideas, or session notes. Notes save with the song and in its versions.
 - **Song key and tempo** — Set a song key to transpose audio clips. Set a tempo that keeps drum clips on the beat.
 - **Drum machine** — Build beats with a step grid. Choose from 12 drum kits, set bars, time signature, and patterns (A, B, C, ...). Add fills and humanize the timing.
-- **Insert effects (FX rack)** — Add insert effects to any track or the master bus. Import your own Web Audio plug-ins (`.js` AudioWorklet files). Native VST/VST3 plug-ins cannot run in a browser.
+- **Track effects** — Add built-in effects to any track: EQ, compressor, distortion, delay, reverb, and amp. Bypass or remove each effect, and set its controls. Effects play live, render into exports, and save with the song.
 - **Mastering chain** — Shape the mix with low, mid, and high tone, warmth (saturation), glue (compression), output gain, and a peak ceiling. Use presets (Streaming, Warm tape, Club, Vinyl cut, Clean) or set the controls by hand.
 - **Loudness metering and auto master** — See integrated loudness (LUFS), peak level, and loudness before the master. Choose a target (−14, −11, or −9 LUFS) and let Auto master match it.
 - **Export** — Export the mastered mix as a 16-bit or 24-bit WAV at 44.1 or 48 kHz. Export one track as a WAV, or export the whole song as a ZIP: 24-bit WAV stems, a project file with track and clip settings, notes and lyrics, and the saved version history.
@@ -137,7 +137,7 @@ The installers are attached to [GitHub Releases](https://github.com/pmccomb83/ha
 4. **Import audio.** Select the import button on a track to add an audio file.
 5. **Arrange.** Drag clips on the timeline to move them, or drag them onto another track. Drag clip edges to trim. Use the clip inspector to split, duplicate, set gain, or delete a clip. Drag the grip on a track header to reorder tracks. Focus the grip and use the Up or Down arrow keys to move a track by keyboard.
 6. **Add drums.** Select **Add drum track**, then open the drum editor. Place hits on the step grid, choose a kit, and set the tempo. Select Apply to render the beat into a clip.
-7. **Add effects.** Use the FX rack to add insert effects to a track or the master bus. Select **Import plug-in (.js)** to load your own AudioWorklet plug-in.
+7. **Add effects.** Open the track menu and select **Effects**. Add an effect (EQ, Compressor, Distortion, Delay, Reverb, or Amp), then set its knobs. Use the power button to bypass an effect or **X** to remove it.
 8. **Master.** Use the Master panel to pick a preset, turn the knobs, and set a loudness target and ceiling. Select **Auto master** to match the target loudness.
 9. **Save.** Select **Save**, or press `Ctrl+S` (`Cmd+S` on macOS). Each save asks for an optional comment, then creates a new version. The comment shows with the version in History. The app does not save automatically. It warns you if you close the tab with unsaved changes.
 10. **Export.** Select **Export master** for the final WAV. Select **Export song** for a ZIP of all track stems, the project file, notes and lyrics, and the saved version history.
@@ -159,7 +159,7 @@ Knobs support keyboard input. Focus a knob and use the arrow keys to change its 
 
 ## Audio and data
 
-- Songs, audio clips, plug-in definitions, versions, and settings are stored in the IndexedDB database named `halftone-studio`. In the desktop app, the data stays in the app's user data folder (for example `~/.config/Halftone Studio` on Linux). Songs in the desktop app are separate from songs saved in a web browser.
+- Songs, audio clips, versions, and settings are stored in the IndexedDB database named `halftone-studio`. In the desktop app, the data stays in the app's user data folder (for example `~/.config/Halftone Studio` on Linux). Songs in the desktop app are separate from songs saved in a web browser.
 - Saved audio is stored as mono floats.
 - Only the settings (active song, audio devices, input gain, auto gain) and the last open song are restored on the next visit. Even so, save your work before you close the tab.
 - To delete the stored data, delete songs in the Library or clear the site data in your browser.
