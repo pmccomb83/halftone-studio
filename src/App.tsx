@@ -61,6 +61,7 @@ import { NotesPanel } from './components/NotesPanel';
 import { PlayerBar } from './components/PlayerBar';
 import { PlaylistDialog } from './components/PlaylistDialog';
 import { SaveCommentDialog } from './components/SaveCommentDialog';
+import { TrackEffectsDialog } from './components/TrackEffectsDialog';
 import { TransportBar } from './components/TransportBar';
 import { VersionHistory } from './components/VersionHistory';
 import { Meter } from './components/Meter';
@@ -1007,6 +1008,7 @@ export default function App() {
   const [timelineMode, setTimelineMode] = useState<TimelineDisplayMode>('time');
   const [master, setMaster] = useState<MasterSettings>(defaultMaster);
   const [masterInserts, setMasterInserts] = useState<PluginInstance[]>([]);
+  const [effectsTrackId, setEffectsTrackId] = useState<string | null>(null);
   const [target, setTarget] = useState<TargetLufs>(-14);
 
   const [selectedInputId, setSelectedInputId] = useState('');
@@ -1954,7 +1956,17 @@ export default function App() {
     engine.syncMix(tracks);
   }, [engine, tracks]);
 
+  // The armed track's effects also process the live input while monitoring.
+  useEffect(() => {
+    const armed = armedTrackId ? tracks.find((track) => track.id === armedTrackId) ?? null : null;
+    engine.setInputEffects(armed);
+  }, [engine, tracks, armedTrackId]);
+
   const duration = useMemo(() => mixDuration(tracks), [tracks]);
+  const effectsTrack = useMemo(
+    () => (effectsTrackId ? tracks.find((item) => item.id === effectsTrackId) ?? null : null),
+    [effectsTrackId, tracks],
+  );
   const effectiveLoopRange = loopRange;
 
   useEffect(() => {
@@ -3238,6 +3250,7 @@ export default function App() {
   const handleDeleteTrack = (trackId: string) => {
     if (isRecording || autoBusy || exporting) return;
     if (drumEditor?.trackId === trackId) setDrumEditor(null);
+    if (effectsTrackId === trackId) setEffectsTrackId(null);
     const previousTracks = tracksRef.current;
     const index = previousTracks.findIndex((track) => track.id === trackId);
     if (index < 0) return;
@@ -4559,7 +4572,7 @@ export default function App() {
                               ? 'Enable input first, then turn on monitoring'
                               : monitorOn
                                 ? 'Monitoring is on. Click to turn it off.'
-                                : 'Hear your input through the selected output'
+                                : 'Hear your input through the selected output, with the armed track\'s effects'
                           }
                         >
                           <Headphones size={14} strokeWidth={1.9} aria-hidden="true" />
@@ -4702,6 +4715,7 @@ export default function App() {
                   onExportTrack={(trackId) => {
                     void handleExportTrack(trackId);
                   }}
+                  onOpenEffects={(trackId) => setEffectsTrackId(trackId)}
                   onMoveClip={handleMoveClip}
                   onTrimClip={handleTrimClip}
                   onUpdateClip={handleUpdateClip}
@@ -5068,6 +5082,15 @@ export default function App() {
           mode={drumEditorClip ? 'edit' : 'create'}
           onClose={closeDrumEditor}
           onApply={handleApplyDrum}
+        />
+      ) : null}
+
+      {effectsTrack ? (
+        <TrackEffectsDialog
+          track={effectsTrack}
+          disabled={isRecording || autoBusy || exporting}
+          onClose={() => setEffectsTrackId(null)}
+          onUpdateInserts={(trackId, inserts) => updateTrack(trackId, { inserts })}
         />
       ) : null}
 
