@@ -104,7 +104,8 @@ export function TrackEffectsDialog({
           </div>
           <DialogDescription className="sr-only">
             Add, bypass, remove, and adjust built-in effects on this track. Effects run in chain
-            order from top to bottom.
+            order from top to bottom. On the armed track, the chain also processes live input
+            while monitoring.
           </DialogDescription>
 
           <div className="flex flex-col gap-1.5" aria-label={`Effect chain for ${name}`}>
@@ -237,7 +238,9 @@ export function TrackEffectsDialog({
           </div>
 
           <span className="text-[10px] leading-snug text-muted-foreground">
-            Effects run in chain order. Changes play live and save with the song.
+            Effects run in chain order. Changes play live and save with the song. On the armed
+            track, the chain also processes live input while monitoring. Recorded takes stay dry
+            and play back through the chain.
           </span>
         </div>
       </DialogContent>

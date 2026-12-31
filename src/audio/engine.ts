@@ -494,6 +494,11 @@ export class StudioEngine {
   private inputAnalyser: AnalyserNode | null = null;
   private monitorGain: GainNode | null = null;
   private inputSilencer: GainNode | null = null;
+  private inputFxIn: GainNode | null = null;
+  private inputFxOut: GainNode | null = null;
+  private inputEffects: BuiltEffect[] = [];
+  private inputEffectSignature = 'uninitialized';
+  private liveInputTrack: Track | null = null;
 
   private outputAnalyser: AnalyserNode | null = null;
   private outputSilencer: GainNode | null = null;
@@ -792,13 +797,18 @@ export class StudioEngine {
 
     this.monitorGain = ctx.createGain();
     this.monitorGain.gain.value = this.monitoring ? 1 : 0;
+    this.inputFxIn = ctx.createGain();
+    this.inputFxOut = ctx.createGain();
 
     this.inputSource.connect(this.inputGain);
     this.inputSource.connect(this.inputPreAnalyser);
     this.inputPreAnalyser.connect(this.inputSilencer);
     this.inputGain.connect(this.inputAnalyser);
-    this.inputGain.connect(this.monitorGain);
+    this.inputGain.connect(this.inputFxIn);
+    this.inputFxOut.connect(this.monitorGain);
     this.monitorGain.connect(ctx.destination);
+    // Monitoring chains the live input through the armed track's effects.
+    this.rebuildInputEffects();
 
     this.startAutoGainMonitor();
     this.callbacks.onInputGainAdjusted?.(this.effectiveInputGainDb());
@@ -828,7 +838,60 @@ export class StudioEngine {
     return 'Could not open the microphone. Check your device and try again.';
   }
 
+  /**
+   * Choose the track whose effect chain processes the live input while
+   * monitoring. Effects work before the track has any clips.
+   */
+  setInputEffects(track: Track | null): void {
+    this.liveInputTrack = track;
+    const signature = effectChainSignature(track?.inserts);
+    if (!this.ctx || !this.inputFxIn || !this.inputFxOut) return;
+    if (signature !== this.inputEffectSignature) {
+      this.rebuildInputEffects();
+      return;
+    }
+    const inserts = track?.inserts ?? [];
+    for (const effect of this.inputEffects) {
+      const instance = inserts.find((item) => item.id === effect.instanceId);
+      if (instance) effect.update(instance.params, true);
+    }
+  }
+
+  /** Reconnect the live input monitor chain from the current effect chain. */
+  private rebuildInputEffects(): void {
+    const ctx = this.ctx;
+    const fxIn = this.inputFxIn;
+    const fxOut = this.inputFxOut;
+    if (!ctx || !fxIn || !fxOut) return;
+    try {
+      fxIn.disconnect();
+    } catch {
+      // Already disconnected.
+    }
+    for (const effect of this.inputEffects) effect.dispose();
+    this.inputEffects = [];
+    const track = this.liveInputTrack;
+    this.inputEffectSignature = effectChainSignature(track?.inserts);
+    let last: AudioNode = fxIn;
+    for (const instance of track?.inserts ?? []) {
+      if (instance.bypassed) continue;
+      const effect = createBuiltEffect(ctx, instance);
+      if (!effect) continue;
+      last.connect(effect.input);
+      last = effect.output;
+      this.inputEffects.push(effect);
+    }
+    last.connect(fxOut);
+  }
+
   private releaseInput(): void {
+    for (const effect of this.inputEffects) effect.dispose();
+    this.inputEffects = [];
+    this.inputEffectSignature = 'uninitialized';
+    this.inputFxIn?.disconnect();
+    this.inputFxOut?.disconnect();
+    this.inputFxIn = null;
+    this.inputFxOut = null;
     if (this.inputSource) {
       try {
         this.inputSource.disconnect();

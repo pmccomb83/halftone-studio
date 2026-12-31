@@ -1956,6 +1956,12 @@ export default function App() {
     engine.syncMix(tracks);
   }, [engine, tracks]);
 
+  // The armed track's effects also process the live input while monitoring.
+  useEffect(() => {
+    const armed = armedTrackId ? tracks.find((track) => track.id === armedTrackId) ?? null : null;
+    engine.setInputEffects(armed);
+  }, [engine, tracks, armedTrackId]);
+
   const duration = useMemo(() => mixDuration(tracks), [tracks]);
   const effectsTrack = useMemo(
     () => (effectsTrackId ? tracks.find((item) => item.id === effectsTrackId) ?? null : null),
@@ -4566,7 +4572,7 @@ export default function App() {
                               ? 'Enable input first, then turn on monitoring'
                               : monitorOn
                                 ? 'Monitoring is on. Click to turn it off.'
-                                : 'Hear your input through the selected output'
+                                : 'Hear your input through the selected output, with the armed track\'s effects'
                           }
                         >
                           <Headphones size={14} strokeWidth={1.9} aria-hidden="true" />
