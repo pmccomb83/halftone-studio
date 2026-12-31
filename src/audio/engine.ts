@@ -93,8 +93,30 @@ type EngineCallbacks = {
   onInputGainAdjusted?: (gainDb: number) => void;
 };
 
-/** Peak level the auto gain holds the input under (-1 dBFS). */
-const AUTO_GAIN_TARGET_PEAK = 0.89;
+/** Peak level the auto gain holds the input under (-3 dBFS), leaving headroom for effects. */
+const AUTO_GAIN_TARGET_PEAK = 0.71;
+/** How often auto gain checks the input peak, in milliseconds. Shorter than the analyser window. */
+const AUTO_GAIN_POLL_MS = 20;
+/** Time auto gain holds a lower gain before easing back up, in milliseconds. */
+const AUTO_GAIN_HOLD_MS = 500;
+/** How fast auto gain eases back toward the input gain setting, in dB per second. */
+const AUTO_GAIN_RELEASE_DB_PER_S = 1.5;
+/** Plain gain below the knee, then rounded peaks that never pass the curve ceiling. */
+function softClipCurve(knee: number, head: number, points: number): Float32Array<ArrayBuffer> {
+  const curve = new Float32Array(points);
+  for (let i = 0; i < points; i += 1) {
+    const x = (i * 2) / (points - 1) - 1;
+    const magnitude = Math.abs(x);
+    const shaped =
+      magnitude <= knee ? magnitude : knee + head * Math.tanh((magnitude - knee) / head);
+    curve[i] = Math.sign(x) * shaped;
+  }
+  return curve;
+}
+/** Input safety curve: plain gain below 0.75, rounded peaks with a 0.92 ceiling. */
+const SAFETY_CLIP_CURVE = softClipCurve(0.75, 0.2, 8193);
+/** Final output safety curve: plain gain below 0.96, rounded peaks with a 0.986 ceiling. */
+const OUTPUT_SAFETY_CURVE = softClipCurve(0.96, 0.03, 4097);
 
 const DEFAULT_MASTER: MasterSettings = {
   bypass: false,
@@ -792,8 +814,10 @@ export class StudioEngine {
   private inputStream: MediaStream | null = null;
   private inputSource: MediaStreamAudioSourceNode | null = null;
   private inputGain: GainNode | null = null;
+  private inputShaper: WaveShaperNode | null = null;
   private inputAnalyser: AnalyserNode | null = null;
   private monitorGain: GainNode | null = null;
+  private monitorShaper: WaveShaperNode | null = null;
   private inputSilencer: GainNode | null = null;
   private inputFxIn: GainNode | null = null;
   private inputFxOut: GainNode | null = null;
@@ -803,6 +827,7 @@ export class StudioEngine {
   private liveInputTrack: Track | null = null;
 
   private outputAnalyser: AnalyserNode | null = null;
+  private outputShaper: WaveShaperNode | null = null;
   private outputSilencer: GainNode | null = null;
 
   private captureNode: AudioWorkletNode | null = null;
@@ -818,6 +843,9 @@ export class StudioEngine {
   private inputGainDb = 0;
   private inputAutoGain = true;
   private inputAutoTrimDb = 0;
+  private inputAutoHoldUntil = 0;
+  private inputAutoReleaseDb = 0;
+  private inputAutoLastTick = 0;
   private inputPreAnalyser: AnalyserNode | null = null;
   private inputPreMeterBuf: Float32Array<ArrayBuffer> | null = null;
   private autoGainTimer: number | null = null;
@@ -997,7 +1025,8 @@ export class StudioEngine {
   private startAutoGainMonitor(): void {
     if (this.autoGainTimer !== null || !this.inputAutoGain) return;
     if (!this.inputPreAnalyser || !this.inputPreMeterBuf) return;
-    this.autoGainTimer = window.setInterval(() => this.tickAutoGain(), 60);
+    this.inputAutoLastTick = performance.now();
+    this.autoGainTimer = window.setInterval(() => this.tickAutoGain(), AUTO_GAIN_POLL_MS);
   }
 
   private stopAutoGainMonitor(): void {
@@ -1008,33 +1037,47 @@ export class StudioEngine {
   }
 
   /**
-   * Read the pre-gain peak. Lower the gain at once if the input would clip,
-   * and ease it back toward the user setting when there is headroom again.
+   * Read the pre-gain peak. Lower the gain fast if the input would clip, hold
+   * it while playing, and ease it back slowly after a pause so the gain does
+   * not pump up between notes. The analyser window is longer than the poll
+   * interval, so no peak slips between checks.
    */
   private tickAutoGain(): void {
     const analyser = this.inputPreAnalyser;
     const buf = this.inputPreMeterBuf;
     if (!this.inputAutoGain || !analyser || !buf || !this.ctx) return;
+    const nowMs = performance.now();
+    const elapsed = Math.max(0, Math.min(0.2, (nowMs - this.inputAutoLastTick) / 1000));
+    this.inputAutoLastTick = nowMs;
     analyser.getFloatTimeDomainData(buf);
     let peak = 0;
     for (let i = 0; i < buf.length; i += 1) {
       const magnitude = Math.abs(buf[i]);
       if (magnitude > peak) peak = magnitude;
     }
-    if (peak < 0.0005) return;
-    const outputPeak = peak * dbToGain(this.effectiveInputGainDb());
     let nextTrim = this.inputAutoTrimDb;
-    if (outputPeak > AUTO_GAIN_TARGET_PEAK) {
+    const outputPeak = peak * dbToGain(this.effectiveInputGainDb());
+    if (peak >= 0.0005 && outputPeak > AUTO_GAIN_TARGET_PEAK) {
       const neededDb = 20 * Math.log10(AUTO_GAIN_TARGET_PEAK / peak);
       const trimmed = clamp(neededDb - this.inputGainDb, -60, 0);
       nextTrim = Math.min(this.inputAutoTrimDb, trimmed);
-    } else if (this.inputAutoTrimDb < 0 && outputPeak < AUTO_GAIN_TARGET_PEAK * 0.5) {
-      nextTrim = Math.min(0, this.inputAutoTrimDb + 0.5);
+      this.inputAutoHoldUntil = nowMs + AUTO_GAIN_HOLD_MS;
+      this.inputAutoReleaseDb = 0;
+    } else if (
+      this.inputAutoTrimDb < 0 &&
+      outputPeak < AUTO_GAIN_TARGET_PEAK * 0.6 &&
+      nowMs >= this.inputAutoHoldUntil
+    ) {
+      this.inputAutoReleaseDb += AUTO_GAIN_RELEASE_DB_PER_S * elapsed;
+      if (this.inputAutoReleaseDb >= 0.05) {
+        nextTrim = Math.min(0, this.inputAutoTrimDb + this.inputAutoReleaseDb);
+        this.inputAutoReleaseDb = 0;
+      }
     }
     if (Math.abs(nextTrim - this.inputAutoTrimDb) < 0.05) return;
     const attack = nextTrim < this.inputAutoTrimDb;
     this.inputAutoTrimDb = nextTrim;
-    this.applyInputGain(attack ? 0.02 : 0.08);
+    this.applyInputGain(attack ? 0.004 : 0.08);
   }
 
   private async ensureContext(): Promise<SinkAudioContext> {
@@ -1045,13 +1088,20 @@ export class StudioEngine {
       if (!Ctor) throw new Error('Web Audio is not supported in this browser.');
       const ctx = new Ctor({ latencyHint: 'interactive' }) as SinkAudioContext;
       this.ctx = ctx;
-      this.masterChain = buildMasterChain(ctx, ctx.destination, this.masterSettings, false);
+      // A final safety curve keeps the live output under full scale even when
+      // the master limiter shortens a peak, the master is bypassed, or a loud
+      // monitored input and backing track play at the same time.
+      this.outputShaper = ctx.createWaveShaper();
+      this.outputShaper.curve = OUTPUT_SAFETY_CURVE;
+      this.outputShaper.oversample = '2x';
+      this.outputShaper.connect(ctx.destination);
+      this.masterChain = buildMasterChain(ctx, this.outputShaper, this.masterSettings, false);
       this.masterBus = ctx.createGain();
       this.rebuildMasterInserts();
       this.outputAnalyser = ctx.createAnalyser();
       this.outputAnalyser.fftSize = 2048;
       this.outputAnalyser.smoothingTimeConstant = 0.4;
-      this.masterChain.limiter.connect(this.outputAnalyser);
+      this.outputShaper.connect(this.outputAnalyser);
       this.outputSilencer = ctx.createGain();
       this.outputSilencer.gain.value = 0;
       this.outputAnalyser.connect(this.outputSilencer).connect(ctx.destination);
@@ -1137,9 +1187,15 @@ export class StudioEngine {
     this.inputSource = ctx.createMediaStreamSource(stream);
     this.inputGain = ctx.createGain();
     this.inputGain.gain.value = dbToGain(this.effectiveInputGainDb());
+    // Round off peaks above about -2.5 dBFS so transients cannot clip the
+    // monitor or a recorded take, even when auto gain has not reacted yet.
+    this.inputShaper = ctx.createWaveShaper();
+    this.inputShaper.curve = SAFETY_CLIP_CURVE;
+    this.inputShaper.oversample = '4x';
 
+    // 2048 samples cover about 43 ms, longer than the auto gain poll interval.
     this.inputPreAnalyser = ctx.createAnalyser();
-    this.inputPreAnalyser.fftSize = 1024;
+    this.inputPreAnalyser.fftSize = 2048;
     this.inputPreMeterBuf = new Float32Array(this.inputPreAnalyser.fftSize);
 
     this.inputAnalyser = ctx.createAnalyser();
@@ -1153,16 +1209,25 @@ export class StudioEngine {
 
     this.monitorGain = ctx.createGain();
     this.monitorGain.gain.value = this.monitoring ? 1 : 0;
+    // Track effects can boost the monitored input, so round peaks once more
+    // after the effect chain.
+    this.monitorShaper = ctx.createWaveShaper();
+    this.monitorShaper.curve = SAFETY_CLIP_CURVE;
+    this.monitorShaper.oversample = '4x';
     this.inputFxIn = ctx.createGain();
     this.inputFxOut = ctx.createGain();
 
     this.inputSource.connect(this.inputGain);
+    this.inputGain.connect(this.inputShaper);
     this.inputSource.connect(this.inputPreAnalyser);
     this.inputPreAnalyser.connect(this.inputSilencer);
-    this.inputGain.connect(this.inputAnalyser);
-    this.inputGain.connect(this.inputFxIn);
+    this.inputShaper.connect(this.inputAnalyser);
+    this.inputShaper.connect(this.inputFxIn);
     this.inputFxOut.connect(this.monitorGain);
-    this.monitorGain.connect(ctx.destination);
+    // The monitor joins playback before the master limiter, so the sum of
+    // monitored input and backing audio stays under the output ceiling.
+    this.monitorGain.connect(this.monitorShaper);
+    this.monitorShaper.connect(this.masterChain?.limiter ?? ctx.destination);
     // Monitoring chains the live input through the armed track's effects.
     this.rebuildInputEffects();
 
@@ -1249,10 +1314,12 @@ export class StudioEngine {
     }
     this.stopAutoGainMonitor();
     this.inputGain?.disconnect();
+    this.inputShaper?.disconnect();
     this.inputAnalyser?.disconnect();
     this.inputPreAnalyser?.disconnect();
     this.inputSilencer?.disconnect();
     this.monitorGain?.disconnect();
+    this.monitorShaper?.disconnect();
     if (this.inputStream) {
       for (const track of this.inputStream.getTracks()) {
         track.onended = null;
@@ -1262,13 +1329,18 @@ export class StudioEngine {
     this.inputStream = null;
     this.inputSource = null;
     this.inputGain = null;
+    this.inputShaper = null;
     this.inputAnalyser = null;
     this.inputPreAnalyser = null;
     this.inputSilencer = null;
     this.monitorGain = null;
+    this.monitorShaper = null;
     this.inputMeterBuf = null;
     this.inputPreMeterBuf = null;
     this.inputAutoTrimDb = 0;
+    this.inputAutoHoldUntil = 0;
+    this.inputAutoReleaseDb = 0;
+    this.inputAutoLastTick = 0;
     this.inputSampleRate = 0;
     this.monitoring = false;
   }
@@ -1304,7 +1376,7 @@ export class StudioEngine {
 
   async startRecording(offsetOverride?: number): Promise<{ offset: number; sampleRate: number }> {
     if (this.recording) throw new Error('A take is already recording.');
-    if (!this.inputStream || !this.inputSource || !this.inputGain) {
+    if (!this.inputStream || !this.inputSource || !this.inputGain || !this.inputShaper) {
       throw new Error('Enable an input before you record.');
     }
     const ctx = await this.ensureContext();
@@ -1346,7 +1418,7 @@ export class StudioEngine {
     const silencer = ctx.createGain();
     silencer.gain.value = 0;
     this.captureSilencer = silencer;
-    this.inputGain.connect(node);
+    this.inputShaper.connect(node);
     node.connect(silencer).connect(ctx.destination);
 
     this.recordOffset =
@@ -1388,7 +1460,7 @@ export class StudioEngine {
     this.recording = false;
     if (!this.playing) this.stopMetronome();
     try {
-      this.inputGain?.disconnect(node);
+      this.inputShaper?.disconnect(node);
       node.disconnect();
       this.captureSilencer?.disconnect();
     } catch {
@@ -2156,7 +2228,7 @@ export class StudioEngine {
     if (!this.metronomeGain || this.metronomeGain.context !== ctx) {
       this.metronomeGain = ctx.createGain();
       this.metronomeGain.gain.value = this.metronomeVolume;
-      this.metronomeGain.connect(ctx.destination);
+      this.metronomeGain.connect(this.masterChain?.limiter ?? ctx.destination);
     }
     return this.metronomeGain;
   }
@@ -2470,6 +2542,7 @@ export class StudioEngine {
       void this.ctx.close().catch(() => undefined);
       this.ctx = null;
       this.masterChain = null;
+      this.outputShaper = null;
     }
   }
 }
