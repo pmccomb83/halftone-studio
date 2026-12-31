@@ -96,8 +96,9 @@ type EngineCallbacks = {
 /** Lowest and highest input gain the user can set with the slider, in dB. */
 export const INPUT_GAIN_MIN_DB = -36;
 export const INPUT_GAIN_MAX_DB = 12;
-/** Peak level the auto gain holds the input under (-3 dBFS), leaving headroom for effects. */
-const AUTO_GAIN_TARGET_PEAK = 0.71;
+/** Peak level the auto gain aims for (-12 dBFS). The headroom covers fast transients,
+ * gain smoothing and effects that add gain, so the input does not clip. */
+const AUTO_GAIN_TARGET_PEAK = 0.25;
 /** How often auto gain checks the input peak, in milliseconds. Shorter than the analyser window. */
 const AUTO_GAIN_POLL_MS = 20;
 /** Time auto gain holds a lower gain before easing back up, in milliseconds. */
@@ -1103,7 +1104,7 @@ export class StudioEngine {
     if (Math.abs(nextGain - this.inputAutoGainDb) < 0.05) return;
     const attack = nextGain < this.inputAutoGainDb;
     this.inputAutoGainDb = nextGain;
-    this.applyInputGain(attack ? 0.004 : 0.08);
+    this.applyInputGain(attack ? 0.002 : 0.08);
   }
 
   private async ensureContext(): Promise<SinkAudioContext> {
