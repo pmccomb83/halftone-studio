@@ -4,20 +4,35 @@ import { clamp } from '../lib/presets';
 type MeterProps = {
   getLevel: () => number;
   ariaLabel: string;
+  /** Optional latch check that shows a clip warning while true. */
+  getClip?: () => boolean;
+  /** Text shown in the clip warning badge. */
+  clipLabel?: string;
+  /** Tooltip shown on the clip warning badge. */
+  clipHint?: string;
 };
 
 /**
  * Segmented level meter. It reads an analyser each frame and writes straight
  * to the DOM, so metering never triggers a React re-render.
  */
-export function Meter({ getLevel, ariaLabel }: MeterProps) {
+export function Meter({
+  getLevel,
+  ariaLabel,
+  getClip,
+  clipLabel = 'Clip',
+  clipHint,
+}: MeterProps) {
   const fillRef = useRef<HTMLDivElement>(null);
   const valueRef = useRef<HTMLSpanElement>(null);
+  const clipRef = useRef<HTMLSpanElement>(null);
+  const liveRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     let frame = 0;
     let smoothed = 0;
     let lastText = '';
+    let lastClip: boolean | null = null;
 
     const tick = () => {
       const linear = Math.max(0, getLevel());
@@ -35,12 +50,31 @@ export function Meter({ getLevel, ariaLabel }: MeterProps) {
           lastText = text;
         }
       }
+      if (getClip) {
+        const clipping = getClip();
+        if (clipping !== lastClip) {
+          lastClip = clipping;
+          const badge = clipRef.current;
+          if (badge) {
+            badge.classList.toggle('opacity-100', clipping);
+            badge.classList.toggle('opacity-0', !clipping);
+            badge.classList.toggle('visible', clipping);
+            badge.classList.toggle('invisible', !clipping);
+            badge.classList.toggle('pointer-events-none', !clipping);
+          }
+          if (liveRef.current) {
+            liveRef.current.textContent = clipping
+              ? `${ariaLabel} is clipping.${clipHint ? ` ${clipHint}` : ''}`
+              : '';
+          }
+        }
+      }
       frame = window.requestAnimationFrame(tick);
     };
 
     tick();
     return () => window.cancelAnimationFrame(frame);
-  }, [getLevel]);
+  }, [ariaLabel, clipHint, getClip, getLevel]);
 
   return (
     <div
@@ -70,6 +104,19 @@ export function Meter({ getLevel, ariaLabel }: MeterProps) {
       >
         −∞ dB
       </span>
+      {getClip ? (
+        <>
+          <span
+            className="invisible pointer-events-none inline-flex h-[15px] shrink-0 items-center rounded-[4px] border border-[#f25c33]/70 bg-[#f25c33]/20 px-1.5 font-mono text-[8px] leading-none font-semibold tracking-[0.08em] text-[#ffc7b3] uppercase opacity-0 transition-opacity duration-150"
+            title={clipHint}
+            aria-hidden="true"
+            ref={clipRef}
+          >
+            {clipLabel}
+          </span>
+          <span className="sr-only" role="status" aria-live="polite" ref={liveRef} />
+        </>
+      ) : null}
     </div>
   );
 }

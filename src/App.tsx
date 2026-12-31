@@ -1360,6 +1360,7 @@ export default function App() {
   }, [updateInfo]);
 
   const getInputLevel = useCallback(() => engine.getInputLevel(), [engine]);
+  const isInputClipping = useCallback(() => engine.isInputClipping(), [engine]);
   const getOutputLevel = useCallback(() => engine.getOutputLevel(), [engine]);
 
   const refreshDevices = useCallback(
@@ -4606,7 +4607,17 @@ export default function App() {
                       </div>
                     </CardContent>
                     <div className="mt-auto flex min-h-[27px] items-center justify-between gap-3">
-                      <Meter getLevel={getInputLevel} ariaLabel="Input level" />
+                      <Meter
+                        getLevel={getInputLevel}
+                        getClip={isInputClipping}
+                        ariaLabel="Input level"
+                        clipLabel="Clip"
+                        clipHint={
+                          inputAutoGain
+                            ? 'The input hit its ceiling. Auto gain is lowering it. Turn auto gain off to set a lower input gain.'
+                            : 'The input hit its ceiling. Lower the input gain.'
+                        }
+                      />
                       <div className="flex shrink-0 items-center gap-2">
                         <Button
                           type="button"

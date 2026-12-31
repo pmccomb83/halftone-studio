@@ -114,7 +114,14 @@ function softClipCurve(knee: number, head: number, points: number): Float32Array
   return curve;
 }
 /** Input safety curve: plain gain below 0.75, rounded peaks with a 0.92 ceiling. */
-const SAFETY_CLIP_CURVE = softClipCurve(0.75, 0.2, 8193);
+const INPUT_SAFETY_KNEE = 0.75;
+const INPUT_SAFETY_HEAD = 0.2;
+const SAFETY_CLIP_CURVE = softClipCurve(INPUT_SAFETY_KNEE, INPUT_SAFETY_HEAD, 8193);
+/** Raw post-gain input level that reaches the input safety curve ceiling. */
+const INPUT_CEILING =
+  INPUT_SAFETY_KNEE + INPUT_SAFETY_HEAD * Math.tanh((1 - INPUT_SAFETY_KNEE) / INPUT_SAFETY_HEAD);
+/** Time the input clip warning stays on after the last peak at the ceiling, in milliseconds. */
+const INPUT_CLIP_HOLD_MS = 2500;
 /** Final output safety curve: plain gain below 0.96, rounded peaks with a 0.986 ceiling. */
 const OUTPUT_SAFETY_CURVE = softClipCurve(0.96, 0.03, 4097);
 
@@ -846,9 +853,10 @@ export class StudioEngine {
   private inputAutoHoldUntil = 0;
   private inputAutoReleaseDb = 0;
   private inputAutoLastTick = 0;
+  private inputClipUntil = 0;
   private inputPreAnalyser: AnalyserNode | null = null;
   private inputPreMeterBuf: Float32Array<ArrayBuffer> | null = null;
-  private autoGainTimer: number | null = null;
+  private inputMonitorTimer: number | null = null;
   private monitoring = false;
   private currentInputDeviceId = '';
   private inputSampleRate = 0;
@@ -993,11 +1001,9 @@ export class StudioEngine {
 
   setInputAutoGain(on: boolean): void {
     this.inputAutoGain = on;
-    if (on) {
-      this.startAutoGainMonitor();
-      return;
-    }
-    this.stopAutoGainMonitor();
+    this.inputAutoLastTick = performance.now();
+    this.inputAutoReleaseDb = 0;
+    if (on) return;
     if (this.inputAutoTrimDb !== 0) {
       this.inputAutoTrimDb = 0;
       this.applyInputGain();
@@ -1008,6 +1014,11 @@ export class StudioEngine {
 
   getInputAutoGain(): boolean {
     return this.inputAutoGain;
+  }
+
+  /** True for a short time after the input hit its ceiling. */
+  isInputClipping(): boolean {
+    return this.inputClipUntil > performance.now();
   }
 
   private effectiveInputGainDb(): number {
@@ -1022,41 +1033,49 @@ export class StudioEngine {
     this.callbacks.onInputGainAdjusted?.(effective);
   }
 
-  private startAutoGainMonitor(): void {
-    if (this.autoGainTimer !== null || !this.inputAutoGain) return;
+  private startInputMonitor(): void {
+    if (this.inputMonitorTimer !== null) return;
     if (!this.inputPreAnalyser || !this.inputPreMeterBuf) return;
     this.inputAutoLastTick = performance.now();
-    this.autoGainTimer = window.setInterval(() => this.tickAutoGain(), AUTO_GAIN_POLL_MS);
+    this.inputMonitorTimer = window.setInterval(() => this.tickInputMonitor(), AUTO_GAIN_POLL_MS);
   }
 
-  private stopAutoGainMonitor(): void {
-    if (this.autoGainTimer !== null) {
-      window.clearInterval(this.autoGainTimer);
-      this.autoGainTimer = null;
+  private stopInputMonitor(): void {
+    if (this.inputMonitorTimer !== null) {
+      window.clearInterval(this.inputMonitorTimer);
+      this.inputMonitorTimer = null;
     }
   }
 
   /**
-   * Read the pre-gain peak. Lower the gain fast if the input would clip, hold
-   * it while playing, and ease it back slowly after a pause so the gain does
-   * not pump up between notes. The analyser window is longer than the poll
-   * interval, so no peak slips between checks.
+   * Read the pre-gain peak and the level after the input gain. The analyser
+   * window is longer than the poll interval, so no peak slips between checks.
+   * A peak at the input ceiling lights the clip warning. When auto gain is on,
+   * lower the gain fast if the input would clip, hold it while playing, and
+   * ease it back slowly after a pause so the gain does not pump between notes.
    */
-  private tickAutoGain(): void {
+  private tickInputMonitor(): void {
     const analyser = this.inputPreAnalyser;
     const buf = this.inputPreMeterBuf;
-    if (!this.inputAutoGain || !analyser || !buf || !this.ctx) return;
+    if (!analyser || !buf || !this.ctx) return;
     const nowMs = performance.now();
-    const elapsed = Math.max(0, Math.min(0.2, (nowMs - this.inputAutoLastTick) / 1000));
-    this.inputAutoLastTick = nowMs;
     analyser.getFloatTimeDomainData(buf);
     let peak = 0;
     for (let i = 0; i < buf.length; i += 1) {
       const magnitude = Math.abs(buf[i]);
       if (magnitude > peak) peak = magnitude;
     }
-    let nextTrim = this.inputAutoTrimDb;
     const outputPeak = peak * dbToGain(this.effectiveInputGainDb());
+    if (outputPeak >= INPUT_CEILING) {
+      this.inputClipUntil = nowMs + INPUT_CLIP_HOLD_MS;
+    }
+    if (!this.inputAutoGain) {
+      this.inputAutoLastTick = nowMs;
+      return;
+    }
+    const elapsed = Math.max(0, Math.min(0.2, (nowMs - this.inputAutoLastTick) / 1000));
+    this.inputAutoLastTick = nowMs;
+    let nextTrim = this.inputAutoTrimDb;
     if (peak >= 0.0005 && outputPeak > AUTO_GAIN_TARGET_PEAK) {
       const neededDb = 20 * Math.log10(AUTO_GAIN_TARGET_PEAK / peak);
       const trimmed = clamp(neededDb - this.inputGainDb, -60, 0);
@@ -1231,7 +1250,7 @@ export class StudioEngine {
     // Monitoring chains the live input through the armed track's effects.
     this.rebuildInputEffects();
 
-    this.startAutoGainMonitor();
+    this.startInputMonitor();
     this.callbacks.onInputGainAdjusted?.(this.effectiveInputGainDb());
 
     const openedStream = stream;
@@ -1312,7 +1331,7 @@ export class StudioEngine {
         // Already disconnected.
       }
     }
-    this.stopAutoGainMonitor();
+    this.stopInputMonitor();
     this.inputGain?.disconnect();
     this.inputShaper?.disconnect();
     this.inputAnalyser?.disconnect();
@@ -1341,6 +1360,7 @@ export class StudioEngine {
     this.inputAutoHoldUntil = 0;
     this.inputAutoReleaseDb = 0;
     this.inputAutoLastTick = 0;
+    this.inputClipUntil = 0;
     this.inputSampleRate = 0;
     this.monitoring = false;
   }
