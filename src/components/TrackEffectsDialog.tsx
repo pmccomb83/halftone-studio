@@ -238,8 +238,7 @@ export function TrackEffectsDialog({
           </div>
 
           <span className="text-[10px] leading-snug text-muted-foreground">
-            Effects run in chain order. Changes play live, even while recording, and save with the
-            song. On the armed track, the chain also processes live input while monitoring.
+            Effects run in chain order. Adding, bypassing, or removing an effect while the song plays or records switches the chain without stopping playback. Changes save with the song. On the armed track, the chain also processes live input while monitoring.
             Recorded takes stay dry and play back through the chain.
           </span>
         </div>

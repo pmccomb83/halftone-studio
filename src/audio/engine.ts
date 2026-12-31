@@ -59,10 +59,22 @@ type MasterChain = {
   warmth: number;
 };
 
+type EffectChain = {
+  source: AudioNode;
+  entry: GainNode;
+  exit: GainNode;
+  effects: BuiltEffect[];
+  signature: string;
+  /** Longest effect tail, in seconds, so an old chain can ring out. */
+  tail: number;
+  disposeTimer: number | null;
+};
+
 type LiveTrackNode = {
   sources: AudioBufferSourceNode[];
   input: GainNode;
-  effects: BuiltEffect[];
+  chain: EffectChain;
+  staleChains: EffectChain[];
   gain: GainNode;
   panner: StereoPannerNode;
   analyser: AnalyserNode;
@@ -237,12 +249,12 @@ function clipGain(clip: AudioClip): number {
   return dbToGain(clamp(clip.gainDb, -24, 24));
 }
 
-/** Changes that need playback to be rescheduled. Volume, pan, mute and solo stay live. */
+/** Changes that need the clip schedule to be rescheduled. Volume, pan, mute, solo and effect chains stay live. */
 function arrangementSignature(tracks: Track[]): string {
   return tracks
     .map(
       (track) =>
-        `${track.id}(${effectChainSignature(track.inserts)}):${track.clips
+        `${track.id}:${track.clips
           .map(
             (clip) =>
               `${clip.id}@${clip.audioId}:${clip.start}:${clip.offset}:${clip.duration}:${clip.gainDb}`,
@@ -250,6 +262,93 @@ function arrangementSignature(tracks: Track[]): string {
           .join(',')}`,
     )
     .join('|');
+}
+
+/** Crossfade time for a live effect chain swap, in seconds. */
+const EFFECT_CHAIN_FADE = 0.02;
+/** Extra time after the fade before an old chain is torn down, in seconds. */
+const EFFECT_CHAIN_CLEANUP_MARGIN = 0.08;
+
+/**
+ * Build an effect chain from source to destination. Each chain has its own
+ * entry and exit gain, so an old chain can fade out while a new one fades in.
+ */
+function buildEffectChain(
+  ctx: BaseAudioContext,
+  source: AudioNode,
+  destination: AudioNode,
+  inserts: Track['inserts'],
+  initialGain: number,
+): EffectChain {
+  const entry = ctx.createGain();
+  entry.gain.value = initialGain;
+  const exit = ctx.createGain();
+  const effects: BuiltEffect[] = [];
+  let last: AudioNode = entry;
+  for (const instance of inserts ?? []) {
+    if (instance.bypassed) continue;
+    const effect = createBuiltEffect(ctx, instance);
+    if (!effect) continue;
+    last.connect(effect.input);
+    last = effect.output;
+    effects.push(effect);
+  }
+  last.connect(exit);
+  source.connect(entry);
+  exit.connect(destination);
+  return {
+    source,
+    entry,
+    exit,
+    effects,
+    signature: effectChainSignature(inserts),
+    tail: effectTailSeconds(inserts),
+    disposeTimer: null,
+  };
+}
+
+/** Fade a chain in or out from its current level, so a swap does not click. */
+function fadeEffectChain(ctx: BaseAudioContext, chain: EffectChain, target: number): void {
+  const now = ctx.currentTime;
+  chain.entry.gain.cancelScheduledValues(now);
+  chain.entry.gain.setTargetAtTime(target, now, EFFECT_CHAIN_FADE / 3);
+}
+
+function disposeEffectChain(chain: EffectChain): void {
+  if (chain.disposeTimer !== null) {
+    window.clearTimeout(chain.disposeTimer);
+    chain.disposeTimer = null;
+  }
+  for (const effect of chain.effects) effect.dispose();
+  chain.effects = [];
+  try {
+    chain.source.disconnect(chain.entry);
+  } catch {
+    // Already disconnected.
+  }
+  try {
+    chain.entry.disconnect();
+  } catch {
+    // Already disconnected.
+  }
+  try {
+    chain.exit.disconnect();
+  } catch {
+    // Already disconnected.
+  }
+}
+
+/** Fade an old chain out, let its effect tails ring, then tear it down. */
+function retireEffectChain(ctx: BaseAudioContext, chain: EffectChain, stale: EffectChain[]): void {
+  fadeEffectChain(ctx, chain, 0);
+  const delay = Math.max(0.05, EFFECT_CHAIN_FADE + chain.tail + EFFECT_CHAIN_CLEANUP_MARGIN) * 1000;
+  chain.disposeTimer = window.setTimeout(() => {
+    chain.disposeTimer = null;
+    const index = stale.indexOf(chain);
+    if (index >= 0) stale.splice(index, 1);
+    disposeEffectChain(chain);
+  }, delay);
+  stale.push(chain);
 }
 
 function edgeFades(data: Float32Array, sampleRate: number): void {
@@ -496,7 +595,8 @@ export class StudioEngine {
   private inputSilencer: GainNode | null = null;
   private inputFxIn: GainNode | null = null;
   private inputFxOut: GainNode | null = null;
-  private inputEffects: BuiltEffect[] = [];
+  private inputChain: EffectChain | null = null;
+  private inputStaleChains: EffectChain[] = [];
   private inputEffectSignature = 'uninitialized';
   private liveInputTrack: Track | null = null;
 
@@ -851,42 +951,34 @@ export class StudioEngine {
       return;
     }
     const inserts = track?.inserts ?? [];
-    for (const effect of this.inputEffects) {
+    for (const effect of this.inputChain?.effects ?? []) {
       const instance = inserts.find((item) => item.id === effect.instanceId);
       if (instance) effect.update(instance.params, true);
     }
   }
 
-  /** Reconnect the live input monitor chain from the current effect chain. */
+  /** Swap the live input monitor chain to the current effects with a crossfade. */
   private rebuildInputEffects(): void {
     const ctx = this.ctx;
     const fxIn = this.inputFxIn;
     const fxOut = this.inputFxOut;
     if (!ctx || !fxIn || !fxOut) return;
-    try {
-      fxIn.disconnect();
-    } catch {
-      // Already disconnected.
+    const inserts = this.liveInputTrack?.inserts ?? [];
+    const previous = this.inputChain;
+    const next = buildEffectChain(ctx, fxIn, fxOut, inserts, previous ? 0 : 1);
+    if (previous) {
+      fadeEffectChain(ctx, next, 1);
+      retireEffectChain(ctx, previous, this.inputStaleChains);
     }
-    for (const effect of this.inputEffects) effect.dispose();
-    this.inputEffects = [];
-    const track = this.liveInputTrack;
-    this.inputEffectSignature = effectChainSignature(track?.inserts);
-    let last: AudioNode = fxIn;
-    for (const instance of track?.inserts ?? []) {
-      if (instance.bypassed) continue;
-      const effect = createBuiltEffect(ctx, instance);
-      if (!effect) continue;
-      last.connect(effect.input);
-      last = effect.output;
-      this.inputEffects.push(effect);
-    }
-    last.connect(fxOut);
+    this.inputChain = next;
+    this.inputEffectSignature = next.signature;
   }
 
   private releaseInput(): void {
-    for (const effect of this.inputEffects) effect.dispose();
-    this.inputEffects = [];
+    if (this.inputChain) disposeEffectChain(this.inputChain);
+    this.inputChain = null;
+    for (const chain of this.inputStaleChains) disposeEffectChain(chain);
+    this.inputStaleChains = [];
     this.inputEffectSignature = 'uninitialized';
     this.inputFxIn?.disconnect();
     this.inputFxOut?.disconnect();
@@ -1131,15 +1223,25 @@ export class StudioEngine {
     }
 
     if (!this.ctx) return;
+    const ctx = this.ctx;
     const anySolo = tracks.some((track) => track.soloed);
-    const now = this.ctx.currentTime;
+    const now = ctx.currentTime;
     for (const [id, node] of this.trackNodes) {
       const track = tracks.find((item) => item.id === id);
       if (!track) continue;
       node.gain.gain.setTargetAtTime(effectiveGain(track, anySolo), now, 0.015);
       node.panner.pan.setTargetAtTime(clamp(track.pan, -1, 1), now, 0.015);
       const inserts = track.inserts ?? [];
-      for (const effect of node.effects) {
+      if (effectChainSignature(inserts) !== node.chain.signature) {
+        // Effect structure changed. Crossfade to a new chain so the backing
+        // track keeps playing without a stop or a gap.
+        const next = buildEffectChain(ctx, node.input, node.gain, inserts, 0);
+        fadeEffectChain(ctx, next, 1);
+        retireEffectChain(ctx, node.chain, node.staleChains);
+        node.chain = next;
+        continue;
+      }
+      for (const effect of node.chain.effects) {
         const instance = inserts.find((item) => item.id === effect.instanceId);
         if (instance) effect.update(instance.params, true);
       }
@@ -1256,16 +1358,6 @@ export class StudioEngine {
       // Keep a live node even for silent tracks, so mute and solo changes
       // during playback take effect without a restart.
       const input = ctx.createGain();
-      const effects: BuiltEffect[] = [];
-      let last: AudioNode = input;
-      for (const instance of track.inserts ?? []) {
-        if (instance.bypassed) continue;
-        const effect = createBuiltEffect(ctx, instance);
-        if (!effect) continue;
-        last.connect(effect.input);
-        last = effect.output;
-        effects.push(effect);
-      }
       const gain = ctx.createGain();
       gain.gain.value = effectiveGain(track, anySolo);
       const panner = ctx.createStereoPanner();
@@ -1273,11 +1365,13 @@ export class StudioEngine {
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
       analyser.smoothingTimeConstant = 0.4;
-      last.connect(gain).connect(panner).connect(analyser).connect(this.masterBus ?? this.masterChain!.input);
+      const chain = buildEffectChain(ctx, input, gain, track.inserts, 1);
+      gain.connect(panner).connect(analyser).connect(this.masterBus ?? this.masterChain!.input);
       this.trackNodes.set(track.id, {
         sources: [],
         input,
-        effects,
+        chain,
+        staleChains: [],
         gain,
         panner,
         analyser,
@@ -1407,7 +1501,9 @@ export class StudioEngine {
         }
         source.disconnect();
       }
-      for (const effect of node.effects) effect.dispose();
+      disposeEffectChain(node.chain);
+      for (const chain of node.staleChains) disposeEffectChain(chain);
+      node.staleChains = [];
       node.input.disconnect();
       node.gain.disconnect();
       node.panner.disconnect();
