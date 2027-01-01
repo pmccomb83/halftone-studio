@@ -1,6 +1,6 @@
 import { sanitizeDrumPattern } from '../audio/drums';
 import { computePeaks } from '../audio/peaks';
-import type { AudioClip, PluginInstance, Track } from '../types';
+import type { AudioClip, AutomationLane, PluginInstance, Track } from '../types';
 import { clamp, isFiniteNumber, makeId, nextTrackColor } from './presets';
 import type { LoadedStoredSession, StoredAudio } from './storage';
 
@@ -48,6 +48,30 @@ export function sanitizeInserts(raw: unknown): PluginInstance[] {
     });
   }
   return list;
+}
+
+/** Keep well-formed automation lanes with sorted points. */
+export function sanitizeAutomation(raw: unknown): AutomationLane[] {
+  if (!Array.isArray(raw)) return [];
+  const lanes: AutomationLane[] = [];
+  for (const entry of raw.slice(0, 40)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const record = entry as Record<string, unknown>;
+    if (typeof record.target !== 'string' || !record.target) continue;
+    if (!Array.isArray(record.points)) continue;
+    const points = record.points
+      .filter((point): point is Record<string, unknown> => Boolean(point) && typeof point === 'object')
+      .map((point) => ({
+        time: Number(point.time),
+        value: Number(point.value),
+      }))
+      .filter((point) => Number.isFinite(point.time) && point.time >= 0 && Number.isFinite(point.value))
+      .map((point) => ({ time: Math.min(3600, point.time), value: clamp(point.value, -10000, 10000) }))
+      .sort((a, b) => a.time - b.time)
+      .slice(0, 300);
+    if (points.length > 0) lanes.push({ target: record.target.slice(0, 120), points });
+  }
+  return lanes;
 }
 
 /** Rebuild live tracks from a saved song or a single-session save from an older version. */
@@ -118,6 +142,7 @@ export function restoreTracksFromSession(
         soloed: Boolean(rawTrack.soloed),
         clips,
         inserts: sanitizeInserts(rawTrack.inserts),
+        automation: sanitizeAutomation(rawTrack.automation),
       });
     });
   } else if (session.version === 1 && Array.isArray(session.tracks)) {

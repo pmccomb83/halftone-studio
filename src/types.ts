@@ -7,9 +7,21 @@ export type ActivePresetId = PresetId | 'custom';
 export type MasterSettings = {
   bypass: boolean;
   preset: ActivePresetId;
+  lowCut: number;
+  lowFreq: number;
   low: number;
+  lowMidFreq: number;
+  lowMid: number;
+  lowMidQ: number;
+  midFreq: number;
   mid: number;
+  midQ: number;
+  highMidFreq: number;
+  highMid: number;
+  highMidQ: number;
+  highFreq: number;
   high: number;
+  highCut: number;
   warmth: number;
   glue: number;
   level: number;
@@ -136,6 +148,18 @@ export type AudioClip = {
   peaks: number[];
 };
 
+/** One automation point: a value at a timeline time in seconds. */
+export type AutomationPoint = {
+  time: number;
+  value: number;
+};
+
+/** Automation for one target. Target is 'volume', 'pan' or 'fx:<instanceId>:<param>'. */
+export type AutomationLane = {
+  target: string;
+  points: AutomationPoint[];
+};
+
 export type Track = {
   id: string;
   name: string;
@@ -147,6 +171,7 @@ export type Track = {
   soloed: boolean;
   clips: AudioClip[];
   inserts: PluginInstance[];
+  automation?: AutomationLane[];
 };
 
 /** Timeline loop range in seconds. */

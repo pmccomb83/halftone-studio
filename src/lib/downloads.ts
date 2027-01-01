@@ -9,7 +9,7 @@ export type DesktopInstaller = {
   fileName: string;
 };
 
-export const DESKTOP_VERSION = '1.11.0';
+export const DESKTOP_VERSION = '1.12.0';
 export const REPO_URL = __REPO_URL__;
 export const RELEASES_URL = `${REPO_URL}/releases`;
 const DOWNLOAD_URL = `${RELEASES_URL}/latest/download`;

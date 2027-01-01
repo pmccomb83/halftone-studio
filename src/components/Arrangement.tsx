@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import {
+  Activity,
   ClipboardPaste,
   Copy,
   Download,
@@ -47,6 +48,7 @@ import {
   gainToDb,
   roundTo,
 } from '../lib/presets';
+import { drumPatternDuration, drumStepSeconds, snapDrumStart } from '../lib/drumTiming';
 
 export type SelectedClip = { trackId: string; clipId: string } | null;
 
@@ -86,6 +88,7 @@ type ArrangementProps = {
   onReorderTrack: (trackId: string, toIndex: number) => void;
   onExportTrack: (trackId: string) => void;
   onOpenEffects: (trackId: string) => void;
+  onOpenAutomation: (trackId: string) => void;
   onMoveClip: (trackId: string, clipId: string, start: number) => void;
   onTrimClip: (
     trackId: string,
@@ -381,6 +384,7 @@ type TrackHeaderProps = {
   onDuplicate: (trackId: string) => void;
   onExport: (trackId: string) => void;
   onOpenEffects: (trackId: string) => void;
+  onOpenAutomation: (trackId: string) => void;
   onNewBeat: (trackId: string) => void;
   onReorderStart: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   onReorderKey: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
@@ -402,6 +406,7 @@ function TrackHeader({
   onDuplicate,
   onExport,
   onOpenEffects,
+  onOpenAutomation,
   onNewBeat,
   onReorderStart,
   onReorderKey,
@@ -561,6 +566,16 @@ function TrackHeader({
             </DropdownMenuItem>
             <DropdownMenuItem
               className={MENU_ITEM}
+              onSelect={() => onOpenAutomation(track.id)}
+              disabled={disabled}
+            >
+              <Activity size={14} strokeWidth={1.8} className={MENU_ICON} aria-hidden="true" />
+              <span>
+                Automation{(track.automation?.length ?? 0) > 0 ? ` (${track.automation?.length})` : ''}
+              </span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className={MENU_ITEM}
               onSelect={() => onExport(track.id)}
               disabled={track.clips.length === 0 || isRecording}
               title={
@@ -699,6 +714,22 @@ function ClipView({
 
   useEffect(() => clearLongPress, []);
   const sourceSeconds = clip.sampleRate > 0 ? clip.data.length / clip.sampleRate : 0;
+  const joinedBefore = Boolean(
+    clip.drum &&
+      track.clips.some(
+        (other) =>
+          other.id !== clip.id &&
+          other.drum &&
+          Math.abs(other.start + other.duration - clip.start) <= 0.002,
+      ),
+  );
+  // Beats trim on their step grid and stop at the end of the pattern. The
+  // ring-out tail past the pattern is automatic.
+  const trimSnap = clip.drum ? drumStepSeconds(clip.drum) : TRIM_SNAP;
+  const minClip = clip.drum ? Math.min(MIN_CLIP, trimSnap) : MIN_CLIP;
+  const maxSpan = clip.drum
+    ? Math.max(minClip, drumPatternDuration(clip.drum) - clip.offset)
+    : Math.max(minClip, sourceSeconds - clip.offset);
   const peaks = useMemo(
     () => clipPeakBuckets(clip.peaks, sourceSeconds, clip.offset, clip.duration, 46),
     [clip.peaks, sourceSeconds, clip.offset, clip.duration],
@@ -775,7 +806,10 @@ function ClipView({
 
     if (drag.mode === 'move') {
       const maxStart = Math.max(0, visibleDuration - drag.origDuration);
-      const snapped = roundTo(Math.round((drag.origStart + dxSeconds) / MOVE_SNAP) * MOVE_SNAP, 3);
+      const rawStart = drag.origStart + dxSeconds;
+      const snapped = clip.drum
+        ? snapDrumStart(clip.drum, rawStart)
+        : roundTo(Math.round(rawStart / MOVE_SNAP) * MOVE_SNAP, 3);
       drag.lastStart = clamp(snapped, 0, maxStart);
       drag.el.style.transform = `translate(${(drag.lastStart - drag.origStart) * drag.pxPerSec}px, ${dy}px)`;
       const hit = resolveDropTrack(event.clientY);
@@ -792,9 +826,9 @@ function ClipView({
 
     if (drag.mode === 'trim-left') {
       const minStart = Math.max(0, drag.origStart - drag.origOffset);
-      const maxStart = drag.origStart + drag.origDuration - MIN_CLIP;
+      const maxStart = drag.origStart + drag.origDuration - minClip;
       const desiredStart = roundTo(
-        Math.round((drag.origStart + dxSeconds) / TRIM_SNAP) * TRIM_SNAP,
+        Math.round((drag.origStart + dxSeconds) / trimSnap) * trimSnap,
         3,
       );
       const newStart = clamp(desiredStart, minStart, maxStart);
@@ -807,13 +841,10 @@ function ClipView({
       return;
     }
 
-    const minEnd = drag.origStart + MIN_CLIP;
-    const maxEnd = Math.min(
-      visibleDuration,
-      drag.origStart + Math.max(MIN_CLIP, sourceSeconds - drag.origOffset),
-    );
+    const minEnd = drag.origStart + minClip;
+    const maxEnd = Math.min(visibleDuration, drag.origStart + maxSpan);
     const desiredEnd = roundTo(
-      Math.round((drag.origStart + drag.origDuration + dxSeconds) / TRIM_SNAP) * TRIM_SNAP,
+      Math.round((drag.origStart + drag.origDuration + dxSeconds) / trimSnap) * trimSnap,
       3,
     );
     const newEnd = clamp(desiredEnd, minEnd, Math.max(minEnd, maxEnd));
@@ -962,17 +993,19 @@ function ClipView({
       <div className="pointer-events-none relative z-[1] min-h-0 flex-1 px-[5px] pt-px pb-1 text-[var(--clip-color)] brightness-[1.22] saturate-[1.05] @max-[46px]:px-1 @max-[46px]:py-[3px] [&>svg]:size-full [&>svg]:overflow-visible">
         <MiniWave peaks={peaks} color={track.color} />
       </div>
-      <span
-        className={cn(
-          handleBase,
-          'left-0 z-[4]',
-          selected && 'pointer-events-auto opacity-100',
-          !selected && 'group-hover:opacity-100',
-          disabled && 'hidden',
-        )}
-        aria-hidden="true"
-        onPointerDown={(event) => beginDrag(event, 'trim-left')}
-      />
+      {!joinedBefore ? (
+        <span
+          className={cn(
+            handleBase,
+            'left-0 z-[4]',
+            selected && 'pointer-events-auto opacity-100',
+            !selected && 'group-hover:opacity-100',
+            disabled && 'hidden',
+          )}
+          aria-hidden="true"
+          onPointerDown={(event) => beginDrag(event, 'trim-left')}
+        />
+      ) : null}
       <span
         className={cn(
           handleBase,
@@ -1246,6 +1279,7 @@ export function Arrangement({
   onReorderTrack,
   onExportTrack,
   onOpenEffects,
+  onOpenAutomation,
   onMoveClip,
   onTrimClip,
   onUpdateClip,
@@ -1719,6 +1753,7 @@ export function Arrangement({
                 onDuplicate={onDuplicateTrack}
                 onExport={onExportTrack}
                 onOpenEffects={onOpenEffects}
+                onOpenAutomation={onOpenAutomation}
                 onNewBeat={(trackId) => onOpenDrumEditor(trackId, null)}
                 onReorderStart={(event) => handleTrackReorderStart(event, track.id)}
                 onReorderKey={(event) => handleTrackReorderKey(event, track.id)}
