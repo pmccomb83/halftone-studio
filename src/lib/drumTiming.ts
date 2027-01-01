@@ -56,6 +56,14 @@ export function drumStepSeconds(pattern: DrumPattern): number {
   return 60 / pattern.bpm / stepsPerBeat(timeSig);
 }
 
+/** Snap a start time to the step grid of a drum pattern, in seconds. */
+export function snapDrumStart(pattern: DrumPattern, start: number): number {
+  const step = drumStepSeconds(pattern);
+  if (!(step > 0) || !Number.isFinite(start)) return start;
+  const snapped = Math.round(Math.round(start / step) * step * 1000) / 1000;
+  return Math.max(0, snapped);
+}
+
 /** Musical length of the active pattern in seconds, without the ring-out tail. */
 export function drumPatternDuration(pattern: DrumPattern): number {
   const timeSig = sanitizeDrumTimeSig(pattern.timeSig);

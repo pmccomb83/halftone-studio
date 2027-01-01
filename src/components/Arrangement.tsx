@@ -48,7 +48,7 @@ import {
   gainToDb,
   roundTo,
 } from '../lib/presets';
-import { drumPatternDuration, drumStepSeconds } from '../lib/drumTiming';
+import { drumPatternDuration, drumStepSeconds, snapDrumStart } from '../lib/drumTiming';
 
 export type SelectedClip = { trackId: string; clipId: string } | null;
 
@@ -806,7 +806,10 @@ function ClipView({
 
     if (drag.mode === 'move') {
       const maxStart = Math.max(0, visibleDuration - drag.origDuration);
-      const snapped = roundTo(Math.round((drag.origStart + dxSeconds) / MOVE_SNAP) * MOVE_SNAP, 3);
+      const rawStart = drag.origStart + dxSeconds;
+      const snapped = clip.drum
+        ? snapDrumStart(clip.drum, rawStart)
+        : roundTo(Math.round(rawStart / MOVE_SNAP) * MOVE_SNAP, 3);
       drag.lastStart = clamp(snapped, 0, maxStart);
       drag.el.style.transform = `translate(${(drag.lastStart - drag.origStart) * drag.pxPerSec}px, ${dy}px)`;
       const hit = resolveDropTrack(event.clientY);

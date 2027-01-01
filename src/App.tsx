@@ -100,7 +100,7 @@ import {
   retimeDrumTracks,
   shiftJoinedDrumFollowers,
 } from './lib/drumEdits';
-import { drumPatternDuration } from './lib/drumTiming';
+import { drumPatternDuration, snapDrumStart } from './lib/drumTiming';
 import { getEffectDefinition } from './lib/effects';
 import {
   desktopBridge,
@@ -3391,7 +3391,12 @@ export default function App() {
 
   const handleMoveClip = (trackId: string, clipId: string, start: number) => {
     if (isRecording || autoBusy || exporting) return;
-    handleUpdateClip(trackId, clipId, { start });
+    const clip = tracksRef.current
+      .find((track) => track.id === trackId)
+      ?.clips.find((item) => item.id === clipId);
+    handleUpdateClip(trackId, clipId, {
+      start: clip?.drum ? snapDrumStart(clip.drum, start) : start,
+    });
   };
 
   const handleTrimClip = (
@@ -3446,8 +3451,11 @@ export default function App() {
     const toTrack = previous.find((track) => track.id === toTrackId);
     if (!fromTrack || !clip || !toTrack) return;
     if (clip.drum && toTrack.kind !== 'drum') return;
-    const movedClip =
-      start !== undefined && Number.isFinite(start) ? { ...clip, start: Math.max(0, roundTo(start, 3)) } : clip;
+    const movedStart =
+      start !== undefined && Number.isFinite(start)
+        ? Math.max(0, roundTo(clip.drum ? snapDrumStart(clip.drum, start) : start, 3))
+        : clip.start;
+    const movedClip = { ...clip, start: movedStart };
     const next = previous.map((track) => {
       if (track.id === fromTrackId) return { ...track, clips: track.clips.filter((item) => item.id !== clipId) };
       if (track.id === toTrackId) return { ...track, clips: [...track.clips, movedClip] };
@@ -3535,7 +3543,10 @@ export default function App() {
       );
       return;
     }
-    const start = roundTo(Math.max(0, engine.getPosition()), 3);
+    const rawStart = Math.max(0, engine.getPosition());
+    const start = copied.clip.drum
+      ? snapDrumStart(copied.clip.drum, rawStart)
+      : roundTo(rawStart, 3);
     const pasted: AudioClip = { ...copied.clip, id: makeId(), start };
     const nextTracks = previous.map((track) =>
       track.id === target.id ? { ...track, clips: [...track.clips, pasted] } : track,
