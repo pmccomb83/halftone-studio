@@ -14,6 +14,45 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.12.0',
+    date: '2027-01-01',
+    title: 'More effects, master EQ, and drum edits',
+    summary:
+      'Tracks and the master bus now have a full EQ, effect chains can be saved and bounced, input gain works better, and drum beats stay gapless through edits.',
+    groups: [
+      {
+        title: 'Effects',
+        items: [
+          'Add Overdrive and Fuzz effects.',
+          'Save, apply, and delete your own effect chains, copy and paste a chain, and compare two chains with A/B.',
+          'Give the EQ a low cut, low shelf, three sweepable mid bands with width, high shelf, and high cut.',
+          'Add tempo sync to the delay, a wet/dry mix and level meter to effects, and a Bounce to audio button.',
+          'Give the master bus the same full EQ as tracks, with all controls under Full EQ in the Master dialog.',
+          'Automate track volume, pan, and effect controls over time.',
+          'Keep playback running while you edit clips, with effect tails at the end.',
+        ],
+      },
+      {
+        title: 'Input',
+        items: [
+          'Mix stereo input devices to mono, so a guitar on one channel reads the right level.',
+          'Show a Clip badge on the input meter when the input is too hot.',
+          'Make auto input gain set the gain on its own and aim for a lower level to stop clipping.',
+          'Let the manual input gain go down to -36 dB, with a curved slider that centers 0 dB.',
+          'Fix input distortion caused by auto gain pumping and clipping.',
+        ],
+      },
+      {
+        title: 'Drums',
+        items: [
+          'Keep joined drum beats gapless when you change tempo or time signature, or split or trim a beat.',
+          'End trimmed and split drum beats at the cut edge with a short fade.',
+          'Duplicate and paste drum beats like audio clips, and snap moved and pasted beats to the step grid.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.11.0',
     date: '2026-12-31',
     title: 'Track effects',
