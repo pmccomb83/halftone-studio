@@ -13,31 +13,31 @@ import {
   DRUM_SAMPLE_BANK_PATH,
   DRUM_SAMPLE_MANIFEST,
 } from './drumSampleBank';
+import {
+  DEFAULT_DRUM_TIME_SIG,
+  getTimeSig,
+  patternSteps,
+  sanitizeDrumTimeSig,
+  stepsPerBar,
+  stepsPerBeat,
+} from '../lib/drumTiming';
+
+export {
+  DEFAULT_DRUM_TIME_SIG,
+  DRUM_TIME_SIGNATURES,
+  drumPatternDuration,
+  drumStepSeconds,
+  getTimeSig,
+  patternSteps,
+  sanitizeDrumTimeSig,
+  stepsPerBar,
+  stepsPerBeat,
+  type DrumTimeSigDef,
+} from '../lib/drumTiming';
 
 export const DRUM_STEPS_PER_BAR = 16;
 export const DRUM_STEPS = DRUM_STEPS_PER_BAR;
 export const DRUM_BARS_OPTIONS: DrumBars[] = [1, 2, 4];
-export const DEFAULT_DRUM_TIME_SIG: DrumTimeSignature = '4/4';
-
-export type DrumTimeSigDef = {
-  id: DrumTimeSignature;
-  beats: number;
-  /** Note value of one beat: 4 is a quarter note, 8 is an eighth note. */
-  note: 4 | 8;
-};
-
-export const DRUM_TIME_SIGNATURES: DrumTimeSigDef[] = [
-  { id: '4/4', beats: 4, note: 4 },
-  { id: '3/4', beats: 3, note: 4 },
-  { id: '2/4', beats: 2, note: 4 },
-  { id: '5/4', beats: 5, note: 4 },
-  { id: '6/8', beats: 6, note: 8 },
-  { id: '7/8', beats: 7, note: 8 },
-];
-
-const TIME_SIG_BY_ID = new Map<DrumTimeSignature, DrumTimeSigDef>(
-  DRUM_TIME_SIGNATURES.map((sig) => [sig.id, sig]),
-);
 export const DRUM_MAX_PATTERNS = 26;
 export const DRUM_BPM_MIN = 60;
 export const DRUM_BPM_MAX = 200;
@@ -166,34 +166,6 @@ export function sanitizeDrumBars(input: unknown): DrumBars {
     if (input >= 24) return 2;
   }
   return 1;
-}
-
-export function sanitizeDrumTimeSig(input: unknown): DrumTimeSignature {
-  return typeof input === 'string' && TIME_SIG_BY_ID.has(input as DrumTimeSignature)
-    ? (input as DrumTimeSignature)
-    : DEFAULT_DRUM_TIME_SIG;
-}
-
-export function getTimeSig(id: DrumTimeSignature): DrumTimeSigDef {
-  return TIME_SIG_BY_ID.get(id) ?? DRUM_TIME_SIGNATURES[0];
-}
-
-/** Number of 16th-note steps in one beat of this time signature. */
-export function stepsPerBeat(timeSig: DrumTimeSignature = DEFAULT_DRUM_TIME_SIG): number {
-  return getTimeSig(timeSig).note === 8 ? 2 : 4;
-}
-
-/** Number of 16th-note steps in one bar of this time signature. */
-export function stepsPerBar(timeSig: DrumTimeSignature = DEFAULT_DRUM_TIME_SIG): number {
-  const sig = getTimeSig(timeSig);
-  return sig.beats * (sig.note === 8 ? 2 : 4);
-}
-
-export function patternSteps(
-  bars: DrumBars,
-  timeSig: DrumTimeSignature = DEFAULT_DRUM_TIME_SIG,
-): number {
-  return bars * stepsPerBar(timeSig);
 }
 
 // ---------------------------------------------------------------------------
@@ -661,13 +633,6 @@ export function removeVoiceFromPattern(pattern: DrumPattern, voice: DrumVoiceId)
 export function syncVoicesForKit(pattern: DrumPattern, kit: DrumKitId): DrumPattern {
   const safeKit = sanitizeDrumKit(kit);
   return { ...pattern, kit: safeKit, voiceIds: defaultVoiceIds(safeKit) };
-}
-
-/** Length of the active pattern in seconds. */
-export function drumPatternDuration(pattern: DrumPattern): number {
-  const timeSig = sanitizeDrumTimeSig(pattern.timeSig);
-  const steps = patternSteps(pattern.bars, timeSig);
-  return roundTo((steps * 60) / pattern.bpm / stepsPerBeat(timeSig), 3);
 }
 
 function resampleLinear(data: Float32Array, fromRate: number, toRate: number): Float32Array {

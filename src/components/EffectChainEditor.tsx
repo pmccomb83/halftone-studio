@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import type { StudioEngine } from '../audio/engine';
 import {
-  BUILTIN_CHAIN_PRESETS,
   cloneInserts,
   deleteUserPreset,
   instantiateChainEffects,
@@ -131,10 +130,7 @@ export function EffectChainEditor({
 }: EffectChainEditorProps) {
   const [active, setActive] = useState<'A' | 'B'>('A');
   const [otherSlot, setOtherSlot] = useState<PluginInstance[]>(() => cloneInserts(inserts, false));
-  const [presets, setPresets] = useState<ChainPreset[]>(() => [
-    ...BUILTIN_CHAIN_PRESETS,
-    ...loadUserPresets(),
-  ]);
+  const [presets, setPresets] = useState<ChainPreset[]>(() => loadUserPresets());
   const [presetId, setPresetId] = useState('');
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveName, setSaveName] = useState('');
@@ -200,16 +196,16 @@ export function EffectChainEditor({
   const savePreset = () => {
     if (!saveName.trim()) return;
     const saved = saveUserPreset(saveName, inserts);
-    setPresets([...BUILTIN_CHAIN_PRESETS, ...loadUserPresets()]);
+    setPresets(loadUserPresets());
     setPresetId(saved.id);
     setSaveOpen(false);
     setSaveName('');
   };
 
   const removePreset = () => {
-    if (!selectedPreset || selectedPreset.builtin) return;
+    if (!selectedPreset) return;
     deleteUserPreset(selectedPreset.id);
-    setPresets([...BUILTIN_CHAIN_PRESETS, ...loadUserPresets()]);
+    setPresets(loadUserPresets());
     setPresetId('');
   };
 
@@ -272,19 +268,14 @@ export function EffectChainEditor({
                 disabled={disabled || presets.length === 0}
                 aria-label="Effect chain presets"
               >
-                <option value="">Pick a chain preset...</option>
-                {BUILTIN_CHAIN_PRESETS.map((preset) => (
+                <option value="">
+                  {presets.length === 0 ? 'No saved presets yet' : 'Pick a saved preset...'}
+                </option>
+                {presets.map((preset) => (
                   <option key={preset.id} value={preset.id}>
                     {preset.name}
                   </option>
                 ))}
-                {presets
-                  .filter((preset) => !preset.builtin)
-                  .map((preset) => (
-                    <option key={preset.id} value={preset.id}>
-                      {preset.name}
-                    </option>
-                  ))}
               </select>
               <Button
                 type="button"
@@ -309,7 +300,7 @@ export function EffectChainEditor({
                 <Save size={12} strokeWidth={1.9} aria-hidden="true" />
                 Save
               </Button>
-              {selectedPreset && !selectedPreset.builtin ? (
+              {selectedPreset ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -427,7 +418,7 @@ export function EffectChainEditor({
             </span>
             {inserts.length === 0 ? (
               <div className="rounded-md border border-dashed border-border px-3 py-4 text-center text-[11.5px] text-muted-foreground">
-                No effects yet. Add one below, or apply a preset.
+                No effects yet. Add one below, or apply a saved preset.
               </div>
             ) : (
               inserts.map((instance, index) => {

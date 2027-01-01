@@ -20,6 +20,7 @@ import {
   mixDuration,
   roundTo,
 } from '../lib/presets';
+import { drumPatternDuration } from './drums';
 import {
   createBuiltEffect,
   effectChainSignature,
@@ -49,9 +50,13 @@ const METRONOME_SOUNDS: Record<MetronomeSound, MetronomeSoundSpec> = {
 
 type MasterChain = {
   input: GainNode;
+  lowCut: BiquadFilterNode;
   lowShelf: BiquadFilterNode;
+  lowMidPeak: BiquadFilterNode;
   midPeak: BiquadFilterNode;
+  highMidPeak: BiquadFilterNode;
   highShelf: BiquadFilterNode;
+  highCut: BiquadFilterNode;
   compressor: DynamicsCompressorNode;
   dry: GainNode;
   wet: GainNode;
@@ -96,14 +101,15 @@ type EngineCallbacks = {
 /** Lowest and highest input gain the user can set with the slider, in dB. */
 export const INPUT_GAIN_MIN_DB = -36;
 export const INPUT_GAIN_MAX_DB = 12;
-/** Peak level the auto gain holds the input under (-3 dBFS), leaving headroom for effects. */
-const AUTO_GAIN_TARGET_PEAK = 0.71;
+/** Peak level the auto gain aims for (-12 dBFS). The headroom covers fast transients,
+ * gain smoothing and effects that add gain, so the input does not clip. */
+const AUTO_GAIN_TARGET_PEAK = 0.25;
 /** How often auto gain checks the input peak, in milliseconds. Shorter than the analyser window. */
 const AUTO_GAIN_POLL_MS = 20;
 /** Time auto gain holds a lower gain before easing back up, in milliseconds. */
 const AUTO_GAIN_HOLD_MS = 500;
-/** How fast auto gain eases back toward the input gain setting, in dB per second. */
-const AUTO_GAIN_RELEASE_DB_PER_S = 1.5;
+/** How fast auto gain eases up toward the target peak, in dB per second. */
+const AUTO_GAIN_RISE_DB_PER_S = 4;
 /** Plain gain below the knee, then rounded peaks that never pass the curve ceiling. */
 function softClipCurve(knee: number, head: number, points: number): Float32Array<ArrayBuffer> {
   const curve = new Float32Array(points);
@@ -131,9 +137,21 @@ const OUTPUT_SAFETY_CURVE = softClipCurve(0.96, 0.03, 4097);
 const DEFAULT_MASTER: MasterSettings = {
   bypass: false,
   preset: 'streaming',
+  lowCut: 20,
+  lowFreq: 100,
   low: 0,
+  lowMidFreq: 300,
+  lowMid: 0,
+  lowMidQ: 1,
+  midFreq: 1000,
   mid: 0,
+  midQ: 0.8,
+  highMidFreq: 3200,
+  highMid: 0,
+  highMidQ: 1,
+  highFreq: 9000,
   high: 0.5,
+  highCut: 20000,
   warmth: 16,
   glue: 24,
   level: 0.5,
@@ -163,9 +181,46 @@ function setParam(param: AudioParam, value: number, ctx: BaseAudioContext, smoot
 function applyMasterChain(chain: MasterChain, settings: MasterSettings, ctx: BaseAudioContext, smooth: boolean): void {
   const bypassed = settings.bypass;
 
-  setParam(chain.lowShelf.gain, bypassed ? 0 : settings.low, ctx, smooth);
-  setParam(chain.midPeak.gain, bypassed ? 0 : settings.mid, ctx, smooth);
-  setParam(chain.highShelf.gain, bypassed ? 0 : settings.high, ctx, smooth);
+  setParam(chain.lowCut.frequency, bypassed ? 20 : clamp(settings.lowCut, 20, 500), ctx, smooth);
+  setParam(chain.lowShelf.frequency, bypassed ? 100 : clamp(settings.lowFreq, 40, 400), ctx, smooth);
+  setParam(chain.lowShelf.gain, bypassed ? 0 : clamp(settings.low, -6, 6), ctx, smooth);
+  setParam(
+    chain.lowMidPeak.frequency,
+    bypassed ? 300 : clamp(settings.lowMidFreq, 150, 900),
+    ctx,
+    smooth,
+  );
+  setParam(chain.lowMidPeak.gain, bypassed ? 0 : clamp(settings.lowMid, -6, 6), ctx, smooth);
+  setParam(chain.lowMidPeak.Q, bypassed ? 1 : clamp(settings.lowMidQ, 0.3, 4), ctx, smooth);
+  setParam(
+    chain.midPeak.frequency,
+    bypassed ? 1000 : clamp(settings.midFreq, 400, 3000),
+    ctx,
+    smooth,
+  );
+  setParam(chain.midPeak.gain, bypassed ? 0 : clamp(settings.mid, -6, 6), ctx, smooth);
+  setParam(chain.midPeak.Q, bypassed ? 0.8 : clamp(settings.midQ, 0.3, 4), ctx, smooth);
+  setParam(
+    chain.highMidPeak.frequency,
+    bypassed ? 3200 : clamp(settings.highMidFreq, 1500, 8000),
+    ctx,
+    smooth,
+  );
+  setParam(chain.highMidPeak.gain, bypassed ? 0 : clamp(settings.highMid, -6, 6), ctx, smooth);
+  setParam(chain.highMidPeak.Q, bypassed ? 1 : clamp(settings.highMidQ, 0.3, 4), ctx, smooth);
+  setParam(
+    chain.highShelf.frequency,
+    bypassed ? 9000 : clamp(settings.highFreq, 3000, 14000),
+    ctx,
+    smooth,
+  );
+  setParam(chain.highShelf.gain, bypassed ? 0 : clamp(settings.high, -6, 6), ctx, smooth);
+  setParam(
+    chain.highCut.frequency,
+    bypassed ? 20000 : clamp(settings.highCut, 2000, 20000),
+    ctx,
+    smooth,
+  );
 
   const glue = clamp(settings.glue, 0, 100);
   if (bypassed || glue <= 0.01) {
@@ -218,18 +273,28 @@ function buildMasterChain(
   smooth: boolean,
 ): MasterChain {
   const input = ctx.createGain();
+  const lowCut = ctx.createBiquadFilter();
+  lowCut.type = 'highpass';
+  lowCut.Q.value = 0.7;
+
   const lowShelf = ctx.createBiquadFilter();
   lowShelf.type = 'lowshelf';
-  lowShelf.frequency.value = 100;
+
+  const lowMidPeak = ctx.createBiquadFilter();
+  lowMidPeak.type = 'peaking';
 
   const midPeak = ctx.createBiquadFilter();
   midPeak.type = 'peaking';
-  midPeak.frequency.value = 1000;
-  midPeak.Q.value = 0.8;
+
+  const highMidPeak = ctx.createBiquadFilter();
+  highMidPeak.type = 'peaking';
 
   const highShelf = ctx.createBiquadFilter();
   highShelf.type = 'highshelf';
-  highShelf.frequency.value = 9000;
+
+  const highCut = ctx.createBiquadFilter();
+  highCut.type = 'lowpass';
+  highCut.Q.value = 0.7;
 
   const compressor = ctx.createDynamicsCompressor();
   const dry = ctx.createGain();
@@ -240,16 +305,28 @@ function buildMasterChain(
   const level = ctx.createGain();
   const limiter = ctx.createDynamicsCompressor();
 
-  input.connect(lowShelf).connect(midPeak).connect(highShelf).connect(compressor);
+  input
+    .connect(lowCut)
+    .connect(lowShelf)
+    .connect(lowMidPeak)
+    .connect(midPeak)
+    .connect(highMidPeak)
+    .connect(highShelf)
+    .connect(highCut)
+    .connect(compressor);
   compressor.connect(dry).connect(makeup);
   compressor.connect(shaper).connect(wet).connect(makeup);
   makeup.connect(level).connect(limiter).connect(destination);
 
   const chain: MasterChain = {
     input,
+    lowCut,
     lowShelf,
+    lowMidPeak,
     midPeak,
+    highMidPeak,
     highShelf,
+    highCut,
     compressor,
     dry,
     wet,
@@ -284,6 +361,33 @@ function effectiveGain(track: Track, anySolo: boolean): number {
 
 function clipGain(clip: AudioClip): number {
   return dbToGain(clamp(clip.gainDb, -24, 24));
+}
+
+/**
+ * True when a drum clip ends before its pattern ends and no joined clip picks
+ * the audio up at that exact point. Its end needs a short fade to stop cleanly.
+ */
+function drumClipCutsShort(track: Track, clip: AudioClip): boolean {
+  if (!clip.drum || clip.sampleRate <= 0) return false;
+  const remaining = drumPatternDuration(clip.drum) - clip.offset;
+  if (clip.duration >= remaining - 0.0005) return false;
+  const end = roundTo(clip.start + clip.duration, 3);
+  const nextOffset = roundTo(clip.offset + clip.duration, 3);
+  return !track.clips.some(
+    (other) =>
+      other.id !== clip.id &&
+      Boolean(other.drum) &&
+      Math.abs(other.start - end) < 0.002 &&
+      Math.abs(other.offset - nextOffset) < 0.002,
+  );
+}
+
+/** Fade a drum clip's cut end on a context clock so it does not click. */
+function fadeDrumCutEnd(gain: AudioParam, level: number, startAt: number, endAt: number): void {
+  const fade = Math.min(0.004, Math.max(0.001, endAt - startAt) / 4);
+  gain.setValueAtTime(level, startAt);
+  gain.setValueAtTime(level, Math.max(startAt, endAt - fade));
+  gain.linearRampToValueAtTime(0, endAt);
 }
 
 /** Changes that need the clip schedule to be rescheduled. Volume, pan, mute, solo and effect chains stay live. */
@@ -602,10 +706,15 @@ export async function renderMix(
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       const gain = ctx.createGain();
-      gain.gain.value = clipGain(clip);
+      const level = clipGain(clip);
+      gain.gain.value = level;
       source.connect(gain).connect(trackInput);
+      const startAt = Math.max(0, clip.start);
+      if (drumClipCutsShort(track, clip)) {
+        fadeDrumCutEnd(gain.gain, level, startAt, startAt + clipAudibleDuration(clip));
+      }
       source.start(
-        Math.max(0, clip.start),
+        startAt,
         Math.max(0, clip.offset),
         Math.max(0.001, clipAudibleDuration(clip)),
       );
@@ -785,10 +894,15 @@ export async function bounceTrackEffects(
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     const gain = ctx.createGain();
-    gain.gain.value = clipGain(clip);
+    const level = clipGain(clip);
+    gain.gain.value = level;
     source.connect(gain).connect(trackInput);
+    const startAt = Math.max(0, clip.start);
+    if (drumClipCutsShort(track, clip)) {
+      fadeDrumCutEnd(gain.gain, level, startAt, startAt + clipAudibleDuration(clip));
+    }
     source.start(
-      Math.max(0, clip.start),
+      startAt,
       Math.max(0, clip.offset),
       Math.max(0.001, clipAudibleDuration(clip)),
     );
@@ -853,7 +967,8 @@ export class StudioEngine {
 
   private inputGainDb = 0;
   private inputAutoGain = true;
-  private inputAutoTrimDb = 0;
+  /** Gain set by auto gain, in dB. It replaces the manual slider value while auto gain is on. */
+  private inputAutoGainDb = 0;
   private inputAutoHoldUntil = 0;
   private inputAutoReleaseDb = 0;
   private inputAutoLastTick = 0;
@@ -988,7 +1103,7 @@ export class StudioEngine {
     this.masterInsertsSignature = next.signature;
   }
 
-  /** The gain the user set with the slider. Auto gain may lower it to avoid clipping. */
+  /** The gain the user set with the slider. It applies when auto gain is off. */
   setInputGain(db: number): void {
     this.inputGainDb = clamp(Number.isFinite(db) ? db : 0, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB);
     this.applyInputGain();
@@ -998,22 +1113,21 @@ export class StudioEngine {
     return this.inputGainDb;
   }
 
-  /** Gain applied to the input now, including the auto gain adjustment. */
+  /** Gain applied to the input now: the auto gain value when auto gain is on, else the slider value. */
   getEffectiveInputGainDb(): number {
     return this.effectiveInputGainDb();
   }
 
   setInputAutoGain(on: boolean): void {
+    if (this.inputAutoGain === on) return;
     this.inputAutoGain = on;
     this.inputAutoLastTick = performance.now();
     this.inputAutoReleaseDb = 0;
-    if (on) return;
-    if (this.inputAutoTrimDb !== 0) {
-      this.inputAutoTrimDb = 0;
-      this.applyInputGain();
-    } else {
-      this.callbacks.onInputGainAdjusted?.(this.effectiveInputGainDb());
-    }
+    this.inputAutoHoldUntil = 0;
+    // Auto gain starts from unity gain and adapts to the input level. The
+    // manual slider value is kept for when auto gain is turned off again.
+    if (on) this.inputAutoGainDb = 0;
+    this.applyInputGain(0.04);
   }
 
   getInputAutoGain(): boolean {
@@ -1026,7 +1140,8 @@ export class StudioEngine {
   }
 
   private effectiveInputGainDb(): number {
-    return clamp(this.inputGainDb + this.inputAutoTrimDb, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB);
+    const db = this.inputAutoGain ? this.inputAutoGainDb : this.inputGainDb;
+    return clamp(db, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB);
   }
 
   private applyInputGain(smooth = 0.015): void {
@@ -1055,8 +1170,9 @@ export class StudioEngine {
    * Read the pre-gain peak and the level after the input gain. The analyser
    * window is longer than the poll interval, so no peak slips between checks.
    * A peak at the input ceiling lights the clip warning. When auto gain is on,
-   * lower the gain fast if the input would clip, hold it while playing, and
-   * ease it back slowly after a pause so the gain does not pump between notes.
+   * it sets the gain on its own, ignoring the manual slider value: lower the
+   * gain fast if the input is too loud, hold it while playing, and raise it
+   * slowly when the input is quiet so the gain does not pump between notes.
    */
   private tickInputMonitor(): void {
     const analyser = this.inputPreAnalyser;
@@ -1079,28 +1195,29 @@ export class StudioEngine {
     }
     const elapsed = Math.max(0, Math.min(0.2, (nowMs - this.inputAutoLastTick) / 1000));
     this.inputAutoLastTick = nowMs;
-    let nextTrim = this.inputAutoTrimDb;
+    let nextGain = this.inputAutoGainDb;
     if (peak >= 0.0005 && outputPeak > AUTO_GAIN_TARGET_PEAK) {
       const neededDb = 20 * Math.log10(AUTO_GAIN_TARGET_PEAK / peak);
-      const trimmed = clamp(neededDb - this.inputGainDb, -60, 0);
-      nextTrim = Math.min(this.inputAutoTrimDb, trimmed);
+      nextGain = Math.min(this.inputAutoGainDb, neededDb);
       this.inputAutoHoldUntil = nowMs + AUTO_GAIN_HOLD_MS;
       this.inputAutoReleaseDb = 0;
     } else if (
-      this.inputAutoTrimDb < 0 &&
+      peak >= 0.002 &&
       outputPeak < AUTO_GAIN_TARGET_PEAK * 0.6 &&
-      nowMs >= this.inputAutoHoldUntil
+      nowMs >= this.inputAutoHoldUntil &&
+      this.inputAutoGainDb < INPUT_GAIN_MAX_DB
     ) {
-      this.inputAutoReleaseDb += AUTO_GAIN_RELEASE_DB_PER_S * elapsed;
+      this.inputAutoReleaseDb += AUTO_GAIN_RISE_DB_PER_S * elapsed;
       if (this.inputAutoReleaseDb >= 0.05) {
-        nextTrim = Math.min(0, this.inputAutoTrimDb + this.inputAutoReleaseDb);
+        nextGain = Math.min(INPUT_GAIN_MAX_DB, this.inputAutoGainDb + this.inputAutoReleaseDb);
         this.inputAutoReleaseDb = 0;
       }
     }
-    if (Math.abs(nextTrim - this.inputAutoTrimDb) < 0.05) return;
-    const attack = nextTrim < this.inputAutoTrimDb;
-    this.inputAutoTrimDb = nextTrim;
-    this.applyInputGain(attack ? 0.004 : 0.08);
+    nextGain = clamp(nextGain, INPUT_GAIN_MIN_DB, INPUT_GAIN_MAX_DB);
+    if (Math.abs(nextGain - this.inputAutoGainDb) < 0.05) return;
+    const attack = nextGain < this.inputAutoGainDb;
+    this.inputAutoGainDb = nextGain;
+    this.applyInputGain(attack ? 0.002 : 0.08);
   }
 
   private async ensureContext(): Promise<SinkAudioContext> {
@@ -1372,7 +1489,7 @@ export class StudioEngine {
     this.monitorShaper = null;
     this.inputMeterBuf = null;
     this.inputPreMeterBuf = null;
-    this.inputAutoTrimDb = 0;
+    this.inputAutoGainDb = 0;
     this.inputAutoHoldUntil = 0;
     this.inputAutoReleaseDb = 0;
     this.inputAutoLastTick = 0;
@@ -1832,12 +1949,24 @@ export class StudioEngine {
         const clipLevel = ctx.createGain();
         const startAt = when + (playStart - startSec);
         const playLength = Math.max(0.001, playEnd - playStart);
-        const fade = Math.min(0.004, playLength / 4);
         const level = clipGain(clip);
-        clipLevel.gain.setValueAtTime(0, startAt);
-        clipLevel.gain.linearRampToValueAtTime(level, startAt + fade);
-        clipLevel.gain.setValueAtTime(level, Math.max(startAt + fade, startAt + playLength - fade));
-        clipLevel.gain.linearRampToValueAtTime(0, startAt + playLength);
+        if (clip.drum) {
+          // Beats already have a clean end and loop with their ring-out tail,
+          // the same way the beat editor loops them. Keep the level flat so
+          // adjacent beats join with no dip at the join. Only a trimmed or
+          // split end that nothing continues gets a short fade.
+          if (playEnd >= clipEnd - 0.001 && drumClipCutsShort(track, clip)) {
+            fadeDrumCutEnd(clipLevel.gain, level, startAt, startAt + playLength);
+          } else {
+            clipLevel.gain.setValueAtTime(level, startAt);
+          }
+        } else {
+          const fade = Math.min(0.004, playLength / 4);
+          clipLevel.gain.setValueAtTime(0, startAt);
+          clipLevel.gain.linearRampToValueAtTime(level, startAt + fade);
+          clipLevel.gain.setValueAtTime(level, Math.max(startAt + fade, startAt + playLength - fade));
+          clipLevel.gain.linearRampToValueAtTime(0, startAt + playLength);
+        }
         source.connect(clipLevel).connect(node.input);
         source.start(
           startAt,
