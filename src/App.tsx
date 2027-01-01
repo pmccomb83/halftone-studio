@@ -40,11 +40,9 @@ import {
   DRUM_SAMPLE_RATE,
   defaultDrumPattern,
   loadDrumSamples,
-  patternSteps,
   renderDrumPattern,
   sanitizeDrumPattern,
   sanitizeTempo,
-  setDrumPatternTimeSig,
 } from './audio/drums';
 import { decodeAudioFile } from './audio/import';
 import { computePeaks } from './audio/peaks';
@@ -96,6 +94,13 @@ import { Slider } from './components/ui/slider';
 import { Switch } from './components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from './components/ui/toggle-group';
 import { canShowInstallButton, isNativeDesktopApp } from './lib/device';
+import {
+  changeDrumTimeSignature,
+  isJoinedEnd,
+  retimeDrumTracks,
+  shiftJoinedDrumFollowers,
+} from './lib/drumEdits';
+import { drumPatternDuration } from './lib/drumTiming';
 import { getEffectDefinition } from './lib/effects';
 import {
   desktopBridge,
@@ -384,76 +389,6 @@ function inferSongTempo(doc: LoadedStoredSession, tracks: Track[]): number {
     }
   }
   return DEFAULT_DRUM_BPM;
-}
-
-/**
- * Make every drum clip follow a song tempo. Each clip is rendered again at the
- * new tempo, and its start time scales so it stays on the same musical beat.
- */
-function retimeDrumTracks(tracks: Track[], nextTempo: number): { tracks: Track[]; changed: boolean } {
-  const target = sanitizeTempo(nextTempo);
-  let changed = false;
-  const next = tracks.map((track) => {
-    let trackChanged = false;
-    const clips = track.clips.map((clip) => {
-      if (!clip.drum) return clip;
-      const clipTempo = sanitizeTempo(clip.drum.bpm);
-      if (clipTempo === target) return clip;
-      const pattern: DrumPattern = { ...clip.drum, bpm: target };
-      const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
-      trackChanged = true;
-      changed = true;
-      return {
-        ...clip,
-        audioId: makeId(),
-        start: roundTo(clip.start * (clipTempo / target), 3),
-        offset: 0,
-        duration: rendered.duration,
-        sampleRate: DRUM_SAMPLE_RATE,
-        drum: pattern,
-        data: rendered.data,
-        peaks: rendered.peaks,
-      };
-    });
-    return trackChanged ? { ...track, clips } : track;
-  });
-  return { tracks: changed ? next : tracks, changed };
-}
-
-/** Make every drum clip follow the song time signature. */
-function changeDrumTimeSignature(
-  tracks: Track[],
-  nextTimeSignature: DrumTimeSignature,
-): { tracks: Track[]; changed: boolean } {
-  const target = sanitizeTimeSignature(nextTimeSignature);
-  let changed = false;
-  const next = tracks.map((track) => {
-    let trackChanged = false;
-    const clips = track.clips.map((clip) => {
-      if (!clip.drum) return clip;
-      const oldPattern = clip.drum;
-      const pattern = setDrumPatternTimeSig(oldPattern, target);
-      if (pattern === oldPattern) return clip;
-      const oldSteps = patternSteps(oldPattern.bars, oldPattern.timeSig);
-      const nextSteps = patternSteps(pattern.bars, pattern.timeSig);
-      const rendered = renderDrumPattern(pattern, DRUM_SAMPLE_RATE);
-      trackChanged = true;
-      changed = true;
-      return {
-        ...clip,
-        audioId: makeId(),
-        start: roundTo(clip.start * (nextSteps / Math.max(1, oldSteps)), 3),
-        offset: 0,
-        duration: rendered.duration,
-        sampleRate: DRUM_SAMPLE_RATE,
-        drum: pattern,
-        data: rendered.data,
-        peaks: rendered.peaks,
-      };
-    });
-    return trackChanged ? { ...track, clips } : track;
-  });
-  return { tracks: changed ? next : tracks, changed };
 }
 
 function overlapsClip(track: Track, start: number, duration: number): boolean {
@@ -3446,7 +3381,8 @@ export default function App() {
       if (patch.gainDb !== undefined) next.gainDb = clamp(roundTo(patch.gainDb, 1), -12, 12);
       if (patch.start !== undefined) next.start = Math.max(0, roundTo(patch.start, 3));
       if (patch.duration !== undefined) {
-        const available = Math.max(0.05, sourceSeconds - next.offset);
+        const limit = clip.drum ? drumPatternDuration(clip.drum) : sourceSeconds;
+        const available = Math.max(0.05, limit - next.offset);
         next.duration = clamp(roundTo(patch.duration, 3), 0.05, available);
       }
       return next;
@@ -3464,17 +3400,37 @@ export default function App() {
     patch: { start: number; offset: number; duration: number },
   ) => {
     if (isRecording || autoBusy || exporting) return;
-    replaceClip(trackId, clipId, (clip) => {
-      const sourceSeconds = clip.sampleRate > 0 ? clip.data.length / clip.sampleRate : clip.duration;
-      const offset = clamp(roundTo(patch.offset, 3), 0, Math.max(0, sourceSeconds - 0.05));
-      const duration = clamp(roundTo(patch.duration, 3), 0.05, Math.max(0.05, sourceSeconds - offset));
-      return {
-        ...clip,
-        start: Math.max(0, roundTo(patch.start, 3)),
-        offset,
-        duration,
-      };
-    });
+    applyTracks((previous) =>
+      previous.map((track) => {
+        if (track.id !== trackId) return track;
+        const clip = track.clips.find((item) => item.id === clipId);
+        if (!clip) return track;
+        const sourceSeconds = clip.sampleRate > 0 ? clip.data.length / clip.sampleRate : clip.duration;
+        // A beat trims up to the end of its pattern. The ring-out tail is extra.
+        const limit = clip.drum ? drumPatternDuration(clip.drum) : sourceSeconds;
+        const oldEnd = roundTo(clip.start + clip.duration, 3);
+        let offset = clamp(roundTo(patch.offset, 3), 0, Math.max(0, limit - 0.05));
+        let duration = clamp(roundTo(patch.duration, 3), 0.05, Math.max(0.05, limit - offset));
+        let start = Math.max(0, roundTo(patch.start, 3));
+        if (
+          clip.drum &&
+          start > clip.start + 0.0005 &&
+          track.clips.some((other) => other.drum && isJoinedEnd(other, clip))
+        ) {
+          // Joined beats stay joined. Move the beat first to trim its start.
+          start = clip.start;
+          offset = clip.offset;
+          duration = clip.duration;
+        }
+        const trimmed: AudioClip = { ...clip, start, offset, duration };
+        let clips = track.clips.map((item) => (item.id === clipId ? trimmed : item));
+        if (clip.drum) {
+          // Beats that touch the trimmed end move with it, so no gap opens.
+          clips = shiftJoinedDrumFollowers(clips, clipId, oldEnd, roundTo(start + duration, 3));
+        }
+        return { ...track, clips };
+      }),
+    );
   };
 
   const handleMoveClipToTrack = (

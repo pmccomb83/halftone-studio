@@ -8,6 +8,7 @@ import type {
   TargetLufs,
   Track,
 } from '../types';
+import { drumPatternDuration } from './drumTiming';
 
 export const TARGETS: { value: TargetLufs; label: string; hint: string }[] = [
   { value: -14, label: 'Stream', hint: 'Streaming' },
@@ -375,11 +376,21 @@ export function mixDuration(tracks: Track[]): number {
   return max;
 }
 
-/** How long a clip can sound, including any drum ring-out past its musical length. */
+/**
+ * How long a clip can sound. A drum clip rings out past its pattern length, but
+ * only when the clip still reaches the end of the pattern. A trimmed or split
+ * edge stops the sound at the clip end.
+ */
 export function clipAudibleDuration(clip: AudioClip): number {
   if (!clip.drum || clip.sampleRate <= 0) return clip.duration;
   const sourceSeconds = clip.data.length / clip.sampleRate;
-  return Math.max(clip.duration, Math.max(0, sourceSeconds - clip.offset));
+  const remainingSource = Math.max(0, sourceSeconds - clip.offset);
+  const patternRemaining = Math.max(0, drumPatternDuration(clip.drum) - clip.offset);
+  if (clip.duration < patternRemaining - 0.0005) {
+    return Math.min(clip.duration, remainingSource);
+  }
+  const tail = Math.max(0, remainingSource - patternRemaining);
+  return Math.min(remainingSource, clip.duration + tail);
 }
 
 /** End of the last audible sound, including drum ring-out tails, in seconds. */

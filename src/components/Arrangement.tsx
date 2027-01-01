@@ -48,6 +48,7 @@ import {
   gainToDb,
   roundTo,
 } from '../lib/presets';
+import { drumPatternDuration, drumStepSeconds } from '../lib/drumTiming';
 
 export type SelectedClip = { trackId: string; clipId: string } | null;
 
@@ -713,6 +714,22 @@ function ClipView({
 
   useEffect(() => clearLongPress, []);
   const sourceSeconds = clip.sampleRate > 0 ? clip.data.length / clip.sampleRate : 0;
+  const joinedBefore = Boolean(
+    clip.drum &&
+      track.clips.some(
+        (other) =>
+          other.id !== clip.id &&
+          other.drum &&
+          Math.abs(other.start + other.duration - clip.start) <= 0.002,
+      ),
+  );
+  // Beats trim on their step grid and stop at the end of the pattern. The
+  // ring-out tail past the pattern is automatic.
+  const trimSnap = clip.drum ? drumStepSeconds(clip.drum) : TRIM_SNAP;
+  const minClip = clip.drum ? Math.min(MIN_CLIP, trimSnap) : MIN_CLIP;
+  const maxSpan = clip.drum
+    ? Math.max(minClip, drumPatternDuration(clip.drum) - clip.offset)
+    : Math.max(minClip, sourceSeconds - clip.offset);
   const peaks = useMemo(
     () => clipPeakBuckets(clip.peaks, sourceSeconds, clip.offset, clip.duration, 46),
     [clip.peaks, sourceSeconds, clip.offset, clip.duration],
@@ -806,9 +823,9 @@ function ClipView({
 
     if (drag.mode === 'trim-left') {
       const minStart = Math.max(0, drag.origStart - drag.origOffset);
-      const maxStart = drag.origStart + drag.origDuration - MIN_CLIP;
+      const maxStart = drag.origStart + drag.origDuration - minClip;
       const desiredStart = roundTo(
-        Math.round((drag.origStart + dxSeconds) / TRIM_SNAP) * TRIM_SNAP,
+        Math.round((drag.origStart + dxSeconds) / trimSnap) * trimSnap,
         3,
       );
       const newStart = clamp(desiredStart, minStart, maxStart);
@@ -821,13 +838,10 @@ function ClipView({
       return;
     }
 
-    const minEnd = drag.origStart + MIN_CLIP;
-    const maxEnd = Math.min(
-      visibleDuration,
-      drag.origStart + Math.max(MIN_CLIP, sourceSeconds - drag.origOffset),
-    );
+    const minEnd = drag.origStart + minClip;
+    const maxEnd = Math.min(visibleDuration, drag.origStart + maxSpan);
     const desiredEnd = roundTo(
-      Math.round((drag.origStart + drag.origDuration + dxSeconds) / TRIM_SNAP) * TRIM_SNAP,
+      Math.round((drag.origStart + drag.origDuration + dxSeconds) / trimSnap) * trimSnap,
       3,
     );
     const newEnd = clamp(desiredEnd, minEnd, Math.max(minEnd, maxEnd));
@@ -976,17 +990,19 @@ function ClipView({
       <div className="pointer-events-none relative z-[1] min-h-0 flex-1 px-[5px] pt-px pb-1 text-[var(--clip-color)] brightness-[1.22] saturate-[1.05] @max-[46px]:px-1 @max-[46px]:py-[3px] [&>svg]:size-full [&>svg]:overflow-visible">
         <MiniWave peaks={peaks} color={track.color} />
       </div>
-      <span
-        className={cn(
-          handleBase,
-          'left-0 z-[4]',
-          selected && 'pointer-events-auto opacity-100',
-          !selected && 'group-hover:opacity-100',
-          disabled && 'hidden',
-        )}
-        aria-hidden="true"
-        onPointerDown={(event) => beginDrag(event, 'trim-left')}
-      />
+      {!joinedBefore ? (
+        <span
+          className={cn(
+            handleBase,
+            'left-0 z-[4]',
+            selected && 'pointer-events-auto opacity-100',
+            !selected && 'group-hover:opacity-100',
+            disabled && 'hidden',
+          )}
+          aria-hidden="true"
+          onPointerDown={(event) => beginDrag(event, 'trim-left')}
+        />
+      ) : null}
       <span
         className={cn(
           handleBase,

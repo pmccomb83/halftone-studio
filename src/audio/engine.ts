@@ -20,6 +20,7 @@ import {
   mixDuration,
   roundTo,
 } from '../lib/presets';
+import { drumPatternDuration } from './drums';
 import {
   createBuiltEffect,
   effectChainSignature,
@@ -362,6 +363,33 @@ function clipGain(clip: AudioClip): number {
   return dbToGain(clamp(clip.gainDb, -24, 24));
 }
 
+/**
+ * True when a drum clip ends before its pattern ends and no joined clip picks
+ * the audio up at that exact point. Its end needs a short fade to stop cleanly.
+ */
+function drumClipCutsShort(track: Track, clip: AudioClip): boolean {
+  if (!clip.drum || clip.sampleRate <= 0) return false;
+  const remaining = drumPatternDuration(clip.drum) - clip.offset;
+  if (clip.duration >= remaining - 0.0005) return false;
+  const end = roundTo(clip.start + clip.duration, 3);
+  const nextOffset = roundTo(clip.offset + clip.duration, 3);
+  return !track.clips.some(
+    (other) =>
+      other.id !== clip.id &&
+      Boolean(other.drum) &&
+      Math.abs(other.start - end) < 0.002 &&
+      Math.abs(other.offset - nextOffset) < 0.002,
+  );
+}
+
+/** Fade a drum clip's cut end on a context clock so it does not click. */
+function fadeDrumCutEnd(gain: AudioParam, level: number, startAt: number, endAt: number): void {
+  const fade = Math.min(0.004, Math.max(0.001, endAt - startAt) / 4);
+  gain.setValueAtTime(level, startAt);
+  gain.setValueAtTime(level, Math.max(startAt, endAt - fade));
+  gain.linearRampToValueAtTime(0, endAt);
+}
+
 /** Changes that need the clip schedule to be rescheduled. Volume, pan, mute, solo and effect chains stay live. */
 function arrangementSignature(tracks: Track[]): string {
   return tracks
@@ -678,10 +706,15 @@ export async function renderMix(
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       const gain = ctx.createGain();
-      gain.gain.value = clipGain(clip);
+      const level = clipGain(clip);
+      gain.gain.value = level;
       source.connect(gain).connect(trackInput);
+      const startAt = Math.max(0, clip.start);
+      if (drumClipCutsShort(track, clip)) {
+        fadeDrumCutEnd(gain.gain, level, startAt, startAt + clipAudibleDuration(clip));
+      }
       source.start(
-        Math.max(0, clip.start),
+        startAt,
         Math.max(0, clip.offset),
         Math.max(0.001, clipAudibleDuration(clip)),
       );
@@ -861,10 +894,15 @@ export async function bounceTrackEffects(
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     const gain = ctx.createGain();
-    gain.gain.value = clipGain(clip);
+    const level = clipGain(clip);
+    gain.gain.value = level;
     source.connect(gain).connect(trackInput);
+    const startAt = Math.max(0, clip.start);
+    if (drumClipCutsShort(track, clip)) {
+      fadeDrumCutEnd(gain.gain, level, startAt, startAt + clipAudibleDuration(clip));
+    }
     source.start(
-      Math.max(0, clip.start),
+      startAt,
       Math.max(0, clip.offset),
       Math.max(0.001, clipAudibleDuration(clip)),
     );
@@ -1915,8 +1953,13 @@ export class StudioEngine {
         if (clip.drum) {
           // Beats already have a clean end and loop with their ring-out tail,
           // the same way the beat editor loops them. Keep the level flat so
-          // adjacent beats join with no dip at the join.
-          clipLevel.gain.setValueAtTime(level, startAt);
+          // adjacent beats join with no dip at the join. Only a trimmed or
+          // split end that nothing continues gets a short fade.
+          if (playEnd >= clipEnd - 0.001 && drumClipCutsShort(track, clip)) {
+            fadeDrumCutEnd(clipLevel.gain, level, startAt, startAt + playLength);
+          } else {
+            clipLevel.gain.setValueAtTime(level, startAt);
+          }
         } else {
           const fade = Math.min(0.004, playLength / 4);
           clipLevel.gain.setValueAtTime(0, startAt);
