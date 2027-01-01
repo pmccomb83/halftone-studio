@@ -152,6 +152,16 @@ function timeStretch(input: Float32Array, stretch: number, targetLength: number)
 }
 
 /**
+ * Change the length of the audio by a factor and keep the pitch.
+ * A factor above 1 makes it longer and slower; below 1 makes it shorter and faster.
+ */
+export function stretchAudio(data: Float32Array, factor: number): Float32Array {
+  if (data.length === 0 || factor === 1 || !Number.isFinite(factor) || factor <= 0) return data;
+  const targetLength = Math.max(1, Math.round(data.length * factor));
+  return timeStretch(data, factor, targetLength);
+}
+
+/**
  * Shift pitch by a number of semitones and keep the original length.
  * Positive values transpose up; negative values transpose down.
  */

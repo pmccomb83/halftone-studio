@@ -111,6 +111,7 @@ import { mapDevices } from './lib/devices';
 import { blankPlaylist, sanitizePlaylists, sortPlaylists } from './lib/playlists';
 import { parseRoute, pushRoute, replaceRoute } from './lib/router';
 import { restoreTracksFromSession, sanitizeInserts } from './lib/session';
+import { retimeAudioTracks } from './lib/tempoEdits';
 import { useMusicPlayer } from './lib/useMusicPlayer';
 import { cn } from './lib/utils';
 import {
@@ -3104,13 +3105,15 @@ export default function App() {
     const next = sanitizeTempo(value);
     const previous = tempoRef.current;
     if (next === previous) return;
-    const result = retimeDrumTracks(tracksRef.current, next);
+    const drumResult = retimeDrumTracks(tracksRef.current, next);
+    const audioResult = retimeAudioTracks(drumResult.tracks, previous, next);
     tempoRef.current = next;
     setTempo(next);
-    if (!result.changed) return;
+    if (!drumResult.changed && !audioResult.changed) return;
 
-    tracksRef.current = result.tracks;
-    setTracks(result.tracks);
+    const nextTracks = audioResult.tracks;
+    tracksRef.current = nextTracks;
+    setTracks(nextTracks);
     const ratio = previous / next;
     if (loopRange) {
       setLoopRange({
@@ -3123,6 +3126,13 @@ export default function App() {
       engine.setPosition(nextPosition);
       setPosition(nextPosition);
     }
+    if (audioResult.clipCount > 0) {
+      const count = audioResult.clipCount;
+      notify(
+        `Adjusted ${count} recorded ${count === 1 ? 'clip' : 'clips'} to ${next} BPM.`,
+        'success',
+      );
+    }
   };
 
   const handleApplyDrum = (pattern: DrumPattern) => {
@@ -3130,7 +3140,12 @@ export default function App() {
     const nextTempo = sanitizeTempo(pattern.bpm);
     const nextSig = sanitizeTimeSignature(pattern.timeSig);
     const previous = tracksRef.current;
-    let baseTracks = retimeDrumTracks(previous, nextTempo).tracks;
+    const previousTempo = tempoRef.current;
+    const drumResult = retimeDrumTracks(previous, nextTempo);
+    let baseTracks =
+      nextTempo !== previousTempo
+        ? retimeAudioTracks(drumResult.tracks, previousTempo, nextTempo).tracks
+        : drumResult.tracks;
     if (nextSig !== timeSignature) {
       baseTracks = changeDrumTimeSignature(baseTracks, nextSig).tracks;
       setTimeSignature(nextSig);

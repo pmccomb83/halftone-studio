@@ -153,6 +153,7 @@ export function TransportBar({
   onCountInChange,
 }: TransportBarProps) {
   const [tempoText, setTempoText] = useState(String(tempo));
+  const [dragTempo, setDragTempo] = useState<number | null>(null);
   const metronomeControlRef = useRef<HTMLDivElement>(null);
   const tapTimesRef = useRef<number[]>([]);
   const [tapBpm, setTapBpm] = useState<number | null>(null);
@@ -164,6 +165,7 @@ export function TransportBar({
 
   useEffect(() => {
     setTempoText(String(tempo));
+    setDragTempo(null);
   }, [tempo]);
 
   useEffect(() => {
@@ -406,7 +408,7 @@ export function TransportBar({
         <span className="inline-flex h-[34px] items-center gap-1 max-[760px]:h-10 max-[760px]:gap-1.5 max-[560px]:gap-1">
           <label
             className="inline-flex h-9 items-center gap-[3px] rounded-[5px] bg-[#14161a] px-1.5 max-[760px]:h-10 max-[760px]:px-2 max-[560px]:gap-0 max-[560px]:px-1 max-[359px]:px-0.5"
-            title="Song tempo in beats per minute. Drum clips follow it."
+            title="Song tempo in beats per minute. Recorded and drum clips follow it."
           >
             <Input
               type="number"
@@ -504,8 +506,16 @@ export function TransportBar({
                     min={DRUM_BPM_MIN}
                     max={DRUM_BPM_MAX}
                     step={1}
-                    value={[tempo]}
-                    onValueChange={([next]) => onTempoChange(next)}
+                    value={[dragTempo ?? tempo]}
+                    onValueChange={([next]) => {
+                      setDragTempo(next);
+                      setTempoText(String(next));
+                    }}
+                    onValueCommit={([next]) => {
+                      setDragTempo(null);
+                      setTempoText(String(next));
+                      if (next !== tempo) onTempoChange(next);
+                    }}
                     disabled={tempoDisabled}
                     aria-label="Tempo"
                     title="Drag to set the tempo"
