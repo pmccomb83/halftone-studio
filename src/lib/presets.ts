@@ -15,13 +15,52 @@ export const TARGETS: { value: TargetLufs; label: string; hint: string }[] = [
   { value: -9, label: 'Club', hint: 'Club & live' },
 ];
 
+export type MasterValues = Pick<
+  MasterSettings,
+  | 'lowCut'
+  | 'lowFreq'
+  | 'low'
+  | 'lowMidFreq'
+  | 'lowMid'
+  | 'lowMidQ'
+  | 'midFreq'
+  | 'mid'
+  | 'midQ'
+  | 'highMidFreq'
+  | 'highMid'
+  | 'highMidQ'
+  | 'highFreq'
+  | 'high'
+  | 'highCut'
+  | 'warmth'
+  | 'glue'
+  | 'level'
+  | 'ceiling'
+>;
+
 export type PresetDefinition = {
   id: PresetId;
   label: string;
   description: string;
   target: TargetLufs;
-  values: Pick<MasterSettings, 'low' | 'mid' | 'high' | 'warmth' | 'glue' | 'level' | 'ceiling'>;
+  values: MasterValues;
 };
+
+/** Flat, open master EQ: cut filters at the edges and all bands at 0 dB. */
+const FLAT_EQ = {
+  lowCut: 20,
+  lowFreq: 100,
+  lowMidFreq: 300,
+  lowMid: 0,
+  lowMidQ: 1,
+  midFreq: 1000,
+  midQ: 0.8,
+  highMidFreq: 3200,
+  highMid: 0,
+  highMidQ: 1,
+  highFreq: 9000,
+  highCut: 20000,
+} as const;
 
 export const PRESETS: PresetDefinition[] = [
   {
@@ -29,35 +68,35 @@ export const PRESETS: PresetDefinition[] = [
     label: 'Streaming',
     description: 'Balanced tone for playlists and streaming.',
     target: -14,
-    values: { low: 0, mid: 0, high: 0.5, warmth: 16, glue: 24, level: 0.5, ceiling: -1 },
+    values: { ...FLAT_EQ, low: 0, mid: 0, high: 0.5, warmth: 16, glue: 24, level: 0.5, ceiling: -1 },
   },
   {
     id: 'tape',
     label: 'Warm tape',
     description: 'Soft top end and a rounder low-mid body.',
     target: -11,
-    values: { low: 1.5, mid: -0.5, high: -0.5, warmth: 62, glue: 38, level: 1.5, ceiling: -1 },
+    values: { ...FLAT_EQ, low: 1.5, mid: -0.5, high: -0.5, warmth: 62, glue: 38, level: 1.5, ceiling: -1 },
   },
   {
     id: 'club',
     label: 'Club',
     description: 'Solid low end and a louder, tighter master.',
     target: -9,
-    values: { low: 2.5, mid: -1, high: 1.5, warmth: 28, glue: 55, level: 2, ceiling: -0.6 },
+    values: { ...FLAT_EQ, low: 2.5, mid: -1, high: 1.5, warmth: 28, glue: 55, level: 2, ceiling: -0.6 },
   },
   {
     id: 'vinyl',
     label: 'Vinyl cut',
     description: 'Rounded highs with rich saturation and glue.',
     target: -11,
-    values: { low: 2, mid: 0.5, high: -2, warmth: 68, glue: 42, level: 1.5, ceiling: -1 },
+    values: { ...FLAT_EQ, low: 2, mid: 0.5, high: -2, warmth: 68, glue: 42, level: 1.5, ceiling: -1 },
   },
   {
     id: 'clean',
     label: 'Clean',
     description: 'No colour. Just level and a safety ceiling.',
     target: -14,
-    values: { low: 0, mid: 0, high: 0, warmth: 0, glue: 0, level: 0, ceiling: -0.5 },
+    values: { ...FLAT_EQ, low: 0, mid: 0, high: 0, warmth: 0, glue: 0, level: 0, ceiling: -0.5 },
   },
 ];
 
@@ -381,6 +420,10 @@ export function formatDuration(seconds: number): string {
   return `${minutes}:${String(secs).padStart(2, '0')}`;
 }
 
+export function formatHz(value: number): string {
+  return value >= 1000 ? `${(value / 1000).toFixed(1)} kHz` : `${Math.round(value)} Hz`;
+}
+
 export function formatSigned(value: number, digits = 1, unit = ''): string {
   const safe = Math.abs(value) < 0.05 ? 0 : value;
   const text = `${Math.abs(safe).toFixed(digits)}${unit}`;
@@ -428,9 +471,23 @@ export function sanitizeMaster(input: unknown): MasterSettings {
   return {
     bypass: typeof raw.bypass === 'boolean' ? raw.bypass : fallback.bypass,
     preset,
+    lowCut: isFiniteNumber(raw.lowCut) ? clamp(raw.lowCut, 20, 500) : fallback.lowCut,
+    lowFreq: isFiniteNumber(raw.lowFreq) ? clamp(raw.lowFreq, 40, 400) : fallback.lowFreq,
     low: isFiniteNumber(raw.low) ? clamp(raw.low, -6, 6) : fallback.low,
+    lowMidFreq: isFiniteNumber(raw.lowMidFreq) ? clamp(raw.lowMidFreq, 150, 900) : fallback.lowMidFreq,
+    lowMid: isFiniteNumber(raw.lowMid) ? clamp(raw.lowMid, -6, 6) : fallback.lowMid,
+    lowMidQ: isFiniteNumber(raw.lowMidQ) ? clamp(raw.lowMidQ, 0.3, 4) : fallback.lowMidQ,
+    midFreq: isFiniteNumber(raw.midFreq) ? clamp(raw.midFreq, 400, 3000) : fallback.midFreq,
     mid: isFiniteNumber(raw.mid) ? clamp(raw.mid, -6, 6) : fallback.mid,
+    midQ: isFiniteNumber(raw.midQ) ? clamp(raw.midQ, 0.3, 4) : fallback.midQ,
+    highMidFreq: isFiniteNumber(raw.highMidFreq)
+      ? clamp(raw.highMidFreq, 1500, 8000)
+      : fallback.highMidFreq,
+    highMid: isFiniteNumber(raw.highMid) ? clamp(raw.highMid, -6, 6) : fallback.highMid,
+    highMidQ: isFiniteNumber(raw.highMidQ) ? clamp(raw.highMidQ, 0.3, 4) : fallback.highMidQ,
+    highFreq: isFiniteNumber(raw.highFreq) ? clamp(raw.highFreq, 3000, 14000) : fallback.highFreq,
     high: isFiniteNumber(raw.high) ? clamp(raw.high, -6, 6) : fallback.high,
+    highCut: isFiniteNumber(raw.highCut) ? clamp(raw.highCut, 2000, 20000) : fallback.highCut,
     warmth: isFiniteNumber(raw.warmth) ? clamp(raw.warmth, 0, 100) : fallback.warmth,
     glue: isFiniteNumber(raw.glue) ? clamp(raw.glue, 0, 100) : fallback.glue,
     level: isFiniteNumber(raw.level) ? clamp(raw.level, -12, 12) : fallback.level,

@@ -49,9 +49,13 @@ const METRONOME_SOUNDS: Record<MetronomeSound, MetronomeSoundSpec> = {
 
 type MasterChain = {
   input: GainNode;
+  lowCut: BiquadFilterNode;
   lowShelf: BiquadFilterNode;
+  lowMidPeak: BiquadFilterNode;
   midPeak: BiquadFilterNode;
+  highMidPeak: BiquadFilterNode;
   highShelf: BiquadFilterNode;
+  highCut: BiquadFilterNode;
   compressor: DynamicsCompressorNode;
   dry: GainNode;
   wet: GainNode;
@@ -132,9 +136,21 @@ const OUTPUT_SAFETY_CURVE = softClipCurve(0.96, 0.03, 4097);
 const DEFAULT_MASTER: MasterSettings = {
   bypass: false,
   preset: 'streaming',
+  lowCut: 20,
+  lowFreq: 100,
   low: 0,
+  lowMidFreq: 300,
+  lowMid: 0,
+  lowMidQ: 1,
+  midFreq: 1000,
   mid: 0,
+  midQ: 0.8,
+  highMidFreq: 3200,
+  highMid: 0,
+  highMidQ: 1,
+  highFreq: 9000,
   high: 0.5,
+  highCut: 20000,
   warmth: 16,
   glue: 24,
   level: 0.5,
@@ -164,9 +180,46 @@ function setParam(param: AudioParam, value: number, ctx: BaseAudioContext, smoot
 function applyMasterChain(chain: MasterChain, settings: MasterSettings, ctx: BaseAudioContext, smooth: boolean): void {
   const bypassed = settings.bypass;
 
-  setParam(chain.lowShelf.gain, bypassed ? 0 : settings.low, ctx, smooth);
-  setParam(chain.midPeak.gain, bypassed ? 0 : settings.mid, ctx, smooth);
-  setParam(chain.highShelf.gain, bypassed ? 0 : settings.high, ctx, smooth);
+  setParam(chain.lowCut.frequency, bypassed ? 20 : clamp(settings.lowCut, 20, 500), ctx, smooth);
+  setParam(chain.lowShelf.frequency, bypassed ? 100 : clamp(settings.lowFreq, 40, 400), ctx, smooth);
+  setParam(chain.lowShelf.gain, bypassed ? 0 : clamp(settings.low, -6, 6), ctx, smooth);
+  setParam(
+    chain.lowMidPeak.frequency,
+    bypassed ? 300 : clamp(settings.lowMidFreq, 150, 900),
+    ctx,
+    smooth,
+  );
+  setParam(chain.lowMidPeak.gain, bypassed ? 0 : clamp(settings.lowMid, -6, 6), ctx, smooth);
+  setParam(chain.lowMidPeak.Q, bypassed ? 1 : clamp(settings.lowMidQ, 0.3, 4), ctx, smooth);
+  setParam(
+    chain.midPeak.frequency,
+    bypassed ? 1000 : clamp(settings.midFreq, 400, 3000),
+    ctx,
+    smooth,
+  );
+  setParam(chain.midPeak.gain, bypassed ? 0 : clamp(settings.mid, -6, 6), ctx, smooth);
+  setParam(chain.midPeak.Q, bypassed ? 0.8 : clamp(settings.midQ, 0.3, 4), ctx, smooth);
+  setParam(
+    chain.highMidPeak.frequency,
+    bypassed ? 3200 : clamp(settings.highMidFreq, 1500, 8000),
+    ctx,
+    smooth,
+  );
+  setParam(chain.highMidPeak.gain, bypassed ? 0 : clamp(settings.highMid, -6, 6), ctx, smooth);
+  setParam(chain.highMidPeak.Q, bypassed ? 1 : clamp(settings.highMidQ, 0.3, 4), ctx, smooth);
+  setParam(
+    chain.highShelf.frequency,
+    bypassed ? 9000 : clamp(settings.highFreq, 3000, 14000),
+    ctx,
+    smooth,
+  );
+  setParam(chain.highShelf.gain, bypassed ? 0 : clamp(settings.high, -6, 6), ctx, smooth);
+  setParam(
+    chain.highCut.frequency,
+    bypassed ? 20000 : clamp(settings.highCut, 2000, 20000),
+    ctx,
+    smooth,
+  );
 
   const glue = clamp(settings.glue, 0, 100);
   if (bypassed || glue <= 0.01) {
@@ -219,18 +272,28 @@ function buildMasterChain(
   smooth: boolean,
 ): MasterChain {
   const input = ctx.createGain();
+  const lowCut = ctx.createBiquadFilter();
+  lowCut.type = 'highpass';
+  lowCut.Q.value = 0.7;
+
   const lowShelf = ctx.createBiquadFilter();
   lowShelf.type = 'lowshelf';
-  lowShelf.frequency.value = 100;
+
+  const lowMidPeak = ctx.createBiquadFilter();
+  lowMidPeak.type = 'peaking';
 
   const midPeak = ctx.createBiquadFilter();
   midPeak.type = 'peaking';
-  midPeak.frequency.value = 1000;
-  midPeak.Q.value = 0.8;
+
+  const highMidPeak = ctx.createBiquadFilter();
+  highMidPeak.type = 'peaking';
 
   const highShelf = ctx.createBiquadFilter();
   highShelf.type = 'highshelf';
-  highShelf.frequency.value = 9000;
+
+  const highCut = ctx.createBiquadFilter();
+  highCut.type = 'lowpass';
+  highCut.Q.value = 0.7;
 
   const compressor = ctx.createDynamicsCompressor();
   const dry = ctx.createGain();
@@ -241,16 +304,28 @@ function buildMasterChain(
   const level = ctx.createGain();
   const limiter = ctx.createDynamicsCompressor();
 
-  input.connect(lowShelf).connect(midPeak).connect(highShelf).connect(compressor);
+  input
+    .connect(lowCut)
+    .connect(lowShelf)
+    .connect(lowMidPeak)
+    .connect(midPeak)
+    .connect(highMidPeak)
+    .connect(highShelf)
+    .connect(highCut)
+    .connect(compressor);
   compressor.connect(dry).connect(makeup);
   compressor.connect(shaper).connect(wet).connect(makeup);
   makeup.connect(level).connect(limiter).connect(destination);
 
   const chain: MasterChain = {
     input,
+    lowCut,
     lowShelf,
+    lowMidPeak,
     midPeak,
+    highMidPeak,
     highShelf,
+    highCut,
     compressor,
     dry,
     wet,

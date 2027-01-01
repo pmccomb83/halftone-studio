@@ -115,6 +115,7 @@ import {
   countClips,
   defaultMaster,
   formatClock,
+  formatHz,
   formatLufs,
   formatPeak,
   formatSigned,
@@ -205,6 +206,54 @@ const TONE_DOT: Record<'good' | 'warn' | 'bad' | 'idle', string> = {
   bad: 'bg-destructive shadow-[0_0_0_3px_rgba(224,90,68,0.16)]',
   idle: 'bg-muted-foreground/60 shadow-[0_0_0_3px_rgba(148,154,164,0.1)]',
 };
+
+type MasterEqKey =
+  | 'lowCut'
+  | 'lowFreq'
+  | 'low'
+  | 'lowMidFreq'
+  | 'lowMid'
+  | 'lowMidQ'
+  | 'midFreq'
+  | 'mid'
+  | 'midQ'
+  | 'highMidFreq'
+  | 'highMid'
+  | 'highMidQ'
+  | 'highFreq'
+  | 'high'
+  | 'highCut';
+
+const formatDb = (value: number) => formatSigned(value, 1, ' dB');
+const formatQ = (value: number) => value.toFixed(1);
+
+/** Full master EQ controls, in signal order like the track EQ effect. */
+const MASTER_FULL_EQ_KNOBS: {
+  key: MasterEqKey;
+  label: string;
+  hint?: string;
+  min: number;
+  max: number;
+  step: number;
+  defaultValue: number;
+  format: (value: number) => string;
+}[] = [
+  { key: 'lowCut', label: 'Low Cut', hint: 'High-pass', min: 20, max: 500, step: 5, defaultValue: 20, format: formatHz },
+  { key: 'lowFreq', label: 'Low Freq', hint: 'Shelf', min: 40, max: 400, step: 5, defaultValue: 100, format: formatHz },
+  { key: 'low', label: 'Low', hint: 'dB', min: -6, max: 6, step: 0.5, defaultValue: 0, format: formatDb },
+  { key: 'lowMidFreq', label: 'Low-Mid Freq', min: 150, max: 900, step: 10, defaultValue: 300, format: formatHz },
+  { key: 'lowMid', label: 'Low-Mid', hint: 'dB', min: -6, max: 6, step: 0.5, defaultValue: 0, format: formatDb },
+  { key: 'lowMidQ', label: 'Low-Mid Q', hint: 'Width', min: 0.3, max: 4, step: 0.1, defaultValue: 1, format: formatQ },
+  { key: 'midFreq', label: 'Mid Freq', min: 400, max: 3000, step: 20, defaultValue: 1000, format: formatHz },
+  { key: 'mid', label: 'Mid', hint: 'dB', min: -6, max: 6, step: 0.5, defaultValue: 0, format: formatDb },
+  { key: 'midQ', label: 'Mid Q', hint: 'Width', min: 0.3, max: 4, step: 0.1, defaultValue: 0.8, format: formatQ },
+  { key: 'highMidFreq', label: 'High-Mid Freq', min: 1500, max: 8000, step: 50, defaultValue: 3200, format: formatHz },
+  { key: 'highMid', label: 'High-Mid', hint: 'dB', min: -6, max: 6, step: 0.5, defaultValue: 0, format: formatDb },
+  { key: 'highMidQ', label: 'High-Mid Q', hint: 'Width', min: 0.3, max: 4, step: 0.1, defaultValue: 1, format: formatQ },
+  { key: 'highFreq', label: 'High Freq', hint: 'Shelf', min: 3000, max: 14000, step: 100, defaultValue: 9000, format: formatHz },
+  { key: 'high', label: 'High', hint: 'dB', min: -6, max: 6, step: 0.5, defaultValue: 0, format: formatDb },
+  { key: 'highCut', label: 'High Cut', hint: 'Low-pass', min: 2000, max: 20000, step: 100, defaultValue: 20000, format: formatHz },
+];
 
 // The input gain slider uses a curved scale with 0 dB at the middle.
 // Below 0 dB, small cuts get more travel and the deepest cuts compress.
@@ -1121,6 +1170,7 @@ export default function App() {
   const [saveComment, setSaveComment] = useState('');
   const [notesOpen, setNotesOpen] = useState(false);
   const [masteringOpen, setMasteringOpen] = useState(false);
+  const [masterEqOpen, setMasterEqOpen] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [leavePrompt, setLeavePrompt] = useState(false);
 
@@ -4962,79 +5012,124 @@ export default function App() {
                       </ToggleGroup>
                     </div>
 
-                    <div className="grid grid-cols-3 justify-items-center gap-x-1 gap-y-2.5 border-y border-border py-2">
-                      <Knob
-                        label="Low"
-                        hint="100 Hz"
-                        value={master.low}
-                        min={-6}
-                        max={6}
-                        step={0.5}
-                        defaultValue={0}
-                        formatValue={(value) => formatSigned(value, 1, ' dB')}
-                        onChange={(value) => updateMaster({ low: value })}
-                        ariaLabel="Low shelf gain"
-                      />
-                      <Knob
-                        label="Mid"
-                        hint="1 kHz"
-                        value={master.mid}
-                        min={-6}
-                        max={6}
-                        step={0.5}
-                        defaultValue={0}
-                        formatValue={(value) => formatSigned(value, 1, ' dB')}
-                        onChange={(value) => updateMaster({ mid: value })}
-                        ariaLabel="Mid-range gain"
-                      />
-                      <Knob
-                        label="High"
-                        hint="9 kHz"
-                        value={master.high}
-                        min={-6}
-                        max={6}
-                        step={0.5}
-                        defaultValue={0}
-                        formatValue={(value) => formatSigned(value, 1, ' dB')}
-                        onChange={(value) => updateMaster({ high: value })}
-                        ariaLabel="High shelf gain"
-                      />
-                      <Knob
-                        label="Warmth"
-                        hint="Saturation"
-                        value={master.warmth}
-                        min={0}
-                        max={100}
-                        step={1}
-                        defaultValue={0}
-                        formatValue={(value) => `${Math.round(value)}%`}
-                        onChange={(value) => updateMaster({ warmth: value })}
-                        ariaLabel="Warmth saturation"
-                      />
-                      <Knob
-                        label="Glue"
-                        hint="Compressor"
-                        value={master.glue}
-                        min={0}
-                        max={100}
-                        step={1}
-                        defaultValue={0}
-                        formatValue={(value) => `${Math.round(value)}%`}
-                        onChange={(value) => updateMaster({ glue: value })}
-                        ariaLabel="Glue compression"
-                      />
-                      <Knob
-                        label="Output"
-                        hint="Gain"
-                        value={master.level}
-                        min={-12}
-                        max={12}
-                        step={0.5}
-                        defaultValue={0}
-                        formatValue={(value) => formatSigned(value, 1, ' dB')}
-                        onChange={(value) => updateMaster({ level: value })}
-                        ariaLabel="Master output gain"
-                      />
+                    <div className="flex flex-col gap-2 border-y border-border py-2">
+                      <div className="flex items-center justify-between gap-2.5">
+                        <span className={PANEL_LABEL_CLASS}>Tone</span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-auto gap-1 rounded-md border-border bg-surface-strong px-2 py-1 text-[10px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+                          onClick={() => setMasterEqOpen((open) => !open)}
+                          aria-expanded={masterEqOpen}
+                          aria-controls="master-eq-controls"
+                          title="Show or hide all master EQ controls"
+                        >
+                          <SlidersHorizontal size={11} strokeWidth={1.9} aria-hidden="true" />
+                          {masterEqOpen ? 'Simple tone' : 'Full EQ'}
+                        </Button>
+                      </div>
+                      {masterEqOpen ? (
+                        <div
+                          id="master-eq-controls"
+                          className="grid grid-cols-3 justify-items-center gap-x-1 gap-y-2.5"
+                        >
+                          {MASTER_FULL_EQ_KNOBS.map((knob) => (
+                            <Knob
+                              key={knob.key}
+                              label={knob.label}
+                              hint={knob.hint}
+                              value={master[knob.key]}
+                              min={knob.min}
+                              max={knob.max}
+                              step={knob.step}
+                              defaultValue={knob.defaultValue}
+                              formatValue={knob.format}
+                              onChange={(value) =>
+                                updateMaster({ [knob.key]: value } as Partial<MasterSettings>)
+                              }
+                              ariaLabel={`Master ${knob.label}`}
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-3 justify-items-center gap-x-1 gap-y-2.5">
+                          <Knob
+                            label="Low"
+                            hint={formatHz(master.lowFreq)}
+                            value={master.low}
+                            min={-6}
+                            max={6}
+                            step={0.5}
+                            defaultValue={0}
+                            formatValue={formatDb}
+                            onChange={(value) => updateMaster({ low: value })}
+                            ariaLabel="Low shelf gain"
+                          />
+                          <Knob
+                            label="Mid"
+                            hint={formatHz(master.midFreq)}
+                            value={master.mid}
+                            min={-6}
+                            max={6}
+                            step={0.5}
+                            defaultValue={0}
+                            formatValue={formatDb}
+                            onChange={(value) => updateMaster({ mid: value })}
+                            ariaLabel="Mid-range gain"
+                          />
+                          <Knob
+                            label="High"
+                            hint={formatHz(master.highFreq)}
+                            value={master.high}
+                            min={-6}
+                            max={6}
+                            step={0.5}
+                            defaultValue={0}
+                            formatValue={formatDb}
+                            onChange={(value) => updateMaster({ high: value })}
+                            ariaLabel="High shelf gain"
+                          />
+                        </div>
+                      )}
+                      <div className="grid grid-cols-3 justify-items-center gap-x-1 gap-y-2.5">
+                        <Knob
+                          label="Warmth"
+                          hint="Saturation"
+                          value={master.warmth}
+                          min={0}
+                          max={100}
+                          step={1}
+                          defaultValue={0}
+                          formatValue={(value) => `${Math.round(value)}%`}
+                          onChange={(value) => updateMaster({ warmth: value })}
+                          ariaLabel="Warmth saturation"
+                        />
+                        <Knob
+                          label="Glue"
+                          hint="Compressor"
+                          value={master.glue}
+                          min={0}
+                          max={100}
+                          step={1}
+                          defaultValue={0}
+                          formatValue={(value) => `${Math.round(value)}%`}
+                          onChange={(value) => updateMaster({ glue: value })}
+                          ariaLabel="Glue compression"
+                        />
+                        <Knob
+                          label="Output"
+                          hint="Gain"
+                          value={master.level}
+                          min={-12}
+                          max={12}
+                          step={0.5}
+                          defaultValue={0}
+                          formatValue={formatDb}
+                          onChange={(value) => updateMaster({ level: value })}
+                          ariaLabel="Master output gain"
+                        />
+                      </div>
                     </div>
 
                     <div className="flex flex-col gap-2.5 rounded-md border border-border bg-surface-strong p-2.5">
