@@ -673,7 +673,41 @@ type ImportedSong = {
   doc: StoredSong;
   versions: StoredVersion[];
   audio: Map<string, { data: Float32Array; sampleRate: number }>;
+  /** Audio files in an imported folder that could not be decoded. */
+  skipped?: number;
 };
+
+const IMPORT_AUDIO_EXTENSIONS = new Set([
+  'wav',
+  'wave',
+  'mp3',
+  'm4a',
+  'aac',
+  'ogg',
+  'oga',
+  'opus',
+  'flac',
+  'aif',
+  'aiff',
+  'weba',
+  'webm',
+]);
+
+/** True when a file picked with a folder input is an audio file we can try to decode. */
+function isImportableAudioFile(file: File): boolean {
+  const relative = file.webkitRelativePath || file.name;
+  const parts = relative.split('/');
+  if (parts.some((part) => part.startsWith('.') || part === '__MACOSX')) return false;
+  const name = file.name.toLowerCase();
+  if (name.startsWith('.')) return false;
+  const dot = name.lastIndexOf('.');
+  const ext = dot >= 0 ? name.slice(dot + 1) : '';
+  return IMPORT_AUDIO_EXTENSIONS.has(ext) || file.type.startsWith('audio/');
+}
+
+function audioFileBaseName(file: File): string {
+  return file.name.replace(/\.[^.]+$/, '').trim();
+}
 
 /** Find a file in a ZIP by its path, or by its file name when the folder moved. */
 function zipEntryByPath(entries: ZipEntry[], path: string): ZipEntry | undefined {
@@ -1052,6 +1086,93 @@ async function importSongFromZip(file: File): Promise<ImportedSong> {
   }
 
   return { doc, versions, audio };
+}
+
+/**
+ * Build a song from a folder of audio files. Each audio file becomes its own
+ * track with one clip at the start of the timeline.
+ */
+async function importSongFromFolder(files: File[]): Promise<ImportedSong> {
+  const audioFiles = files
+    .filter(isImportableAudioFile)
+    .sort((a, b) =>
+      (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name, 'en', {
+        numeric: true,
+      }),
+    );
+  if (audioFiles.length === 0) {
+    throw new Error(
+      'That folder has no audio files. Pick a folder with WAV, MP3, M4A, OGG or FLAC files.',
+    );
+  }
+
+  const folderName = (audioFiles[0].webkitRelativePath || '').split('/')[0]?.trim() ?? '';
+  const songId = makeId();
+  const updatedAt = Date.now();
+  const tracks: TrackMeta[] = [];
+  const audio = new Map<string, { data: Float32Array; sampleRate: number }>();
+  let skipped = 0;
+
+  for (const file of audioFiles) {
+    let decoded: { data: Float32Array; sampleRate: number; duration: number };
+    try {
+      decoded = await decodeAudioFile(file);
+    } catch (error) {
+      console.warn('Skipped an audio file in the imported folder.', error);
+      skipped += 1;
+      continue;
+    }
+    if (decoded.duration <= 0 || decoded.data.length === 0) {
+      skipped += 1;
+      continue;
+    }
+    const baseName = audioFileBaseName(file);
+    const fallbackName = `Track ${String(tracks.length + 1).padStart(2, '0')}`;
+    const track = createEmptyTrack((baseName || fallbackName).slice(0, 28), tracks.length);
+    const audioId = makeId();
+    audio.set(audioId, { data: decoded.data, sampleRate: decoded.sampleRate });
+    track.clips = [
+      {
+        id: makeId(),
+        audioId,
+        name: (baseName || `Take ${String(tracks.length + 1).padStart(2, '0')}`).slice(0, 40),
+        start: 0,
+        offset: 0,
+        duration: roundTo(decoded.duration, 3),
+        gainDb: 0,
+        sampleRate: decoded.sampleRate,
+        data: decoded.data,
+        peaks: computePeaks(decoded.data),
+      },
+    ];
+    tracks.push(stripTrack(track));
+  }
+
+  if (tracks.length === 0) {
+    throw new Error('Could not decode any audio files in that folder.');
+  }
+
+  const doc: StoredSong = {
+    version: 3,
+    id: songId,
+    title: validTitle(folderName || 'Imported song'),
+    notes: '',
+    key: '',
+    tracks,
+    armedTrackId: tracks[0]?.id ?? null,
+    tempo: DEFAULT_DRUM_BPM,
+    timeSignature: '4/4',
+    metronomeOn: false,
+    master: defaultMaster(),
+    masterInserts: [],
+    target: -14,
+    revision: 1,
+    updatedAt,
+  };
+  const versions: StoredVersion[] = [
+    { id: `${songId}:1`, songId, revision: 1, savedAt: updatedAt, doc },
+  ];
+  return { doc, versions, audio, skipped };
 }
 
 export default function App() {
@@ -2958,6 +3079,26 @@ export default function App() {
     }
   };
 
+  // Save an imported song, its audio and its versions together, then add it to the library list.
+  const saveImportedSong = async (imported: ImportedSong) => {
+    try {
+      for (const [audioId, audioRecord] of imported.audio) {
+        await saveAudio(audioId, imported.doc.id, audioRecord.data, audioRecord.sampleRate);
+      }
+      await saveSong(imported.doc);
+      for (const version of imported.versions) await saveVersion(version);
+    } catch (error) {
+      await deleteSong(imported.doc.id).catch(() => undefined);
+      throw error;
+    }
+    const summary = summarizeSong(imported.doc);
+    if (summary) {
+      setLibrary((previous) =>
+        sortSongs([summary, ...previous.filter((song) => song.id !== summary.id)]),
+      );
+    }
+  };
+
   // Import a song export ZIP into the library. Its audio, song and versions are saved together.
   const handleImportSong = async (file: File) => {
     if (busySwitchRef.current || savingRef.current) return;
@@ -2965,22 +3106,7 @@ export default function App() {
     setOpeningSongId('import');
     try {
       const imported = await importSongFromZip(file);
-      try {
-        for (const [audioId, audioRecord] of imported.audio) {
-          await saveAudio(audioId, imported.doc.id, audioRecord.data, audioRecord.sampleRate);
-        }
-        await saveSong(imported.doc);
-        for (const version of imported.versions) await saveVersion(version);
-      } catch (error) {
-        await deleteSong(imported.doc.id).catch(() => undefined);
-        throw error;
-      }
-      const summary = summarizeSong(imported.doc);
-      if (summary) {
-        setLibrary((previous) =>
-          sortSongs([summary, ...previous.filter((song) => song.id !== summary.id)]),
-        );
-      }
+      await saveImportedSong(imported);
       const trackCount = imported.doc.tracks.length;
       const extras: string[] = [];
       if (imported.doc.notes?.trim()) extras.push('notes');
@@ -2997,6 +3123,32 @@ export default function App() {
       );
     } catch (error) {
       notify(errorText(error, 'Could not import that song.'), 'error');
+    } finally {
+      busySwitchRef.current = false;
+      setOpeningSongId(null);
+    }
+  };
+
+  // Import a folder of audio files into the library. Each file becomes a separate track.
+  const handleImportFolder = async (files: File[]) => {
+    if (busySwitchRef.current || savingRef.current) return;
+    busySwitchRef.current = true;
+    setOpeningSongId('import');
+    try {
+      const imported = await importSongFromFolder(files);
+      await saveImportedSong(imported);
+      const trackCount = imported.doc.tracks.length;
+      const skipped = imported.skipped ?? 0;
+      const skippedText =
+        skipped > 0
+          ? ` Skipped ${skipped} ${skipped === 1 ? 'file' : 'files'} that could not be decoded.`
+          : '';
+      notify(
+        `Imported “${imported.doc.title}” with ${trackCount} ${trackCount === 1 ? 'track' : 'tracks'}.${skippedText}`,
+        'success',
+      );
+    } catch (error) {
+      notify(errorText(error, 'Could not import that folder.'), 'error');
     } finally {
       busySwitchRef.current = false;
       setOpeningSongId(null);
@@ -3683,15 +3835,10 @@ export default function App() {
     try {
       const decoded = await decodeAudioFile(file);
       if (decoded.duration < 0.1) throw new Error('That audio file is too short to use as a clip.');
+      // Add track > Import always makes a new track for the file.
       const existing = tracksRef.current;
-      let targetTrack = armedTrackIdRef.current
-        ? existing.find((track) => track.id === armedTrackIdRef.current)
-        : undefined;
-      let baseTracks = existing;
-      if (!targetTrack) {
-        targetTrack = createDefaultTrack(existing);
-        baseTracks = [...existing, targetTrack];
-      }
+      const targetTrack = createDefaultTrack(existing);
+      const baseTracks = [...existing, targetTrack];
       const baseName =
         file.name.replace(/\.[^.]+$/, '').trim().slice(0, 40) || nextTakeName(baseTracks);
       const playhead = Math.max(0, engine.getPosition());
@@ -4255,6 +4402,9 @@ export default function App() {
           }}
           onImportSong={(file) => {
             void handleImportSong(file);
+          }}
+          onImportFolder={(files) => {
+            void handleImportFolder(files);
           }}
           onOpenDownload={() => {
             void handleGoDownload();

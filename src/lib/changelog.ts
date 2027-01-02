@@ -14,6 +14,27 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.14.0',
+    date: '2027-01-02',
+    title: 'Folder import and a new track for Studio imports',
+    summary:
+      'Import a folder of audio files into the Library as a new song, and add imported audio files to their own new track in the Studio.',
+    groups: [
+      {
+        title: 'Library',
+        items: [
+          'Import a folder of audio files with Import song. Each audio file becomes a separate track.',
+        ],
+      },
+      {
+        title: 'Studio',
+        items: [
+          'Create a new track automatically when you import an audio file from Add track > Import.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.13.0',
     date: '2027-01-02',
     title: 'Tempo-matched clips and saved loop',
