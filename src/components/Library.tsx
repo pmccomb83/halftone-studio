@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import {
   ArrowRight,
+  FileArchive,
+  FolderOpen,
   LibraryBig,
   ListMusic,
   LoaderCircle,
@@ -22,6 +24,12 @@ import type { LibrarySong, Playlist } from '../types';
 import type { PlayerContext } from '../lib/useMusicPlayer';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 type Props = {
   songs: LibrarySong[];
@@ -41,6 +49,7 @@ type Props = {
   onNewSong: () => void;
   onDeleteSong: (id: string) => void;
   onImportSong: (file: File) => void;
+  onImportFolder: (files: File[]) => void;
   onOpenDownload: () => void;
   onOpenAbout: () => void;
   canInstall: boolean;
@@ -60,6 +69,8 @@ const CANCEL_BTN =
   'h-8 rounded-full border border-border bg-[#22262c] px-3 text-xs font-semibold text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[#2b3038] hover:text-foreground';
 const ICON_ROUND =
   'size-[38px] rounded-full border border-border bg-[#22262c] text-muted-foreground hover:border-[var(--line-strong)] hover:bg-[#2b3038] hover:text-foreground';
+const MENU_ITEM_COLOR =
+  'gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-soft)] focus:bg-white/10 focus:text-foreground [&_svg]:size-3.5';
 
 function isPlainClick(event: MouseEvent): boolean {
   return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
@@ -83,6 +94,7 @@ export function Library({
   onNewSong,
   onDeleteSong,
   onImportSong,
+  onImportFolder,
   onOpenDownload,
   onOpenAbout,
   canInstall,
@@ -92,6 +104,7 @@ export function Library({
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [playlistConfirmId, setPlaylistConfirmId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const importFolderInputRef = useRef<HTMLInputElement>(null);
   const busy = openingId !== null;
   const importing = openingId === 'import';
   const newSongDisabled = busy || loading;
@@ -179,21 +192,58 @@ export function Library({
                 if (file) onImportSong(file);
               }}
             />
-            <Button
-              type="button"
-              variant="outline"
-              className="h-auto rounded-md border-[var(--line-strong)] bg-transparent px-[18px] py-3 text-[13px] font-semibold text-foreground shadow-none hover:bg-[rgba(232,230,225,0.09)] hover:text-foreground disabled:opacity-45 max-[430px]:w-full"
-              onClick={() => importInputRef.current?.click()}
-              disabled={newSongDisabled}
-              title="Import a song ZIP exported from Halftone Studio"
-            >
-              {importing ? (
-                <LoaderCircle className="size-[17px] animate-spin" aria-hidden="true" />
-              ) : (
-                <Upload className="size-[17px]" strokeWidth={2.2} aria-hidden="true" />
-              )}
-              <span>{importing ? 'Importing…' : 'Import song'}</span>
-            </Button>
+            <input
+              ref={importFolderInputRef}
+              type="file"
+              multiple
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+              {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+              onChange={(event) => {
+                const files = event.target.files ? Array.from(event.target.files) : [];
+                event.target.value = '';
+                if (files.length > 0) onImportFolder(files);
+              }}
+            />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-auto rounded-md border-[var(--line-strong)] bg-transparent px-[18px] py-3 text-[13px] font-semibold text-foreground shadow-none hover:bg-[rgba(232,230,225,0.09)] hover:text-foreground data-[state=open]:bg-[rgba(232,230,225,0.09)] disabled:opacity-45 max-[430px]:w-full"
+                  disabled={newSongDisabled}
+                  title="Import a song ZIP or a folder of audio files"
+                >
+                  {importing ? (
+                    <LoaderCircle className="size-[17px] animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Upload className="size-[17px]" strokeWidth={2.2} aria-hidden="true" />
+                  )}
+                  <span>{importing ? 'Importing…' : 'Import song'}</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="start"
+                sideOffset={6}
+                className="min-w-[210px] rounded-lg border border-[var(--line-strong)] bg-[#1b1e23] p-1.5 text-[var(--ink-soft)] shadow-[0_18px_40px_-16px_rgba(0,0,0,0.85)]"
+              >
+                <DropdownMenuItem
+                  className={MENU_ITEM_COLOR}
+                  onSelect={() => importInputRef.current?.click()}
+                >
+                  <FileArchive aria-hidden="true" />
+                  <span>Song</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className={MENU_ITEM_COLOR}
+                  onSelect={() => importFolderInputRef.current?.click()}
+                >
+                  <FolderOpen aria-hidden="true" />
+                  <span>Audio folder</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button
               asChild
               variant="ghost"
