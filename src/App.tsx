@@ -180,6 +180,7 @@ import type {
   PresetId,
   RecordedTake,
   SongKey,
+  StoredLoop,
   TargetLufs,
   ToastAction,
   ToastMessage,
@@ -415,6 +416,8 @@ type SongDraftState = {
   tempo: number;
   timeSignature: DrumTimeSignature;
   metronomeOn: boolean;
+  loopRange: LoopRange | null;
+  loopEnabled: boolean;
   master: MasterSettings;
   masterInserts: PluginInstance[];
   target: TargetLufs;
@@ -438,6 +441,28 @@ function sanitizeTimeSignature(value: unknown): DrumTimeSignature {
   return typeof value === 'string' && TIME_SIGNATURES.includes(value as DrumTimeSignature)
     ? (value as DrumTimeSignature)
     : '4/4';
+}
+
+/** Read a saved loop setting. Invalid loop data means no loop. */
+function sanitizeLoop(value: unknown): { range: LoopRange | null; enabled: boolean } {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { range: null, enabled: false };
+  }
+  const record = value as Record<string, unknown>;
+  if (!isFiniteNumber(record.start) || !isFiniteNumber(record.end)) {
+    return { range: null, enabled: false };
+  }
+  const start = Math.max(0, roundTo(record.start, 3));
+  const end = roundTo(record.end, 3);
+  if (!(end > start)) return { range: null, enabled: false };
+  return { range: { start, end }, enabled: record.enabled === true };
+}
+
+/** Convert a saved loop value to the song document field. Empty loop data gives undefined. */
+function storedLoopFromRaw(value: unknown): StoredLoop | undefined {
+  const loop = sanitizeLoop(value);
+  if (!loop.range) return undefined;
+  return { start: loop.range.start, end: loop.range.end, enabled: loop.enabled };
 }
 
 /** Keep a version comment as trimmed text, capped at the size limit. */
@@ -475,6 +500,15 @@ function makeSongDraft(id: string, state: SongDraftState): SongDraft {
     tempo: state.tempo,
     timeSignature: state.timeSignature,
     metronomeOn: state.metronomeOn,
+    ...(state.loopRange
+      ? {
+          loop: {
+            start: state.loopRange.start,
+            end: state.loopRange.end,
+            enabled: state.loopEnabled,
+          },
+        }
+      : {}),
     master: state.master,
     masterInserts: state.masterInserts,
     target: state.target,
@@ -498,6 +532,8 @@ function blankSongState(title = 'Untitled session'): SongDraftState {
     tempo: DEFAULT_DRUM_BPM,
     timeSignature: '4/4',
     metronomeOn: false,
+    loopRange: null,
+    loopEnabled: false,
     master: defaultMaster(),
     masterInserts: [],
     target: -14,
@@ -514,6 +550,7 @@ function songSignature(draft: SongDraft): string {
     tempo: draft.tempo,
     timeSignature: draft.timeSignature,
     metronomeOn: draft.metronomeOn,
+    loop: draft.loop ?? null,
     master: draft.master,
     masterInserts: draft.masterInserts,
     target: draft.target,
@@ -541,6 +578,8 @@ const HISTORY_FIELDS: Array<keyof SongDraftState> = [
   'tempo',
   'timeSignature',
   'metronomeOn',
+  'loopRange',
+  'loopEnabled',
   'master',
   'masterInserts',
   'target',
@@ -948,6 +987,7 @@ async function importSongFromZip(file: File): Promise<ImportedSong> {
     const versionTracks = await buildTracks(item.doc.tracks);
     const versionArmedOld =
       typeof item.doc.armedTrackId === 'string' ? item.doc.armedTrackId : '';
+    const versionLoop = storedLoopFromRaw(item.doc.loop);
     const versionDoc: StoredSong = {
       version: 3,
       id: songId,
@@ -960,6 +1000,7 @@ async function importSongFromZip(file: File): Promise<ImportedSong> {
       tempo: tempoFromImportedDoc(item.doc.tempo, versionTracks),
       timeSignature: sanitizeTimeSignature(item.doc.timeSignature),
       metronomeOn: item.doc.metronomeOn === true,
+      ...(versionLoop ? { loop: versionLoop } : {}),
       master: sanitizeMaster(item.doc.master),
       masterInserts: sanitizeInserts(item.doc.masterInserts),
       target: sanitizeTarget(item.doc.target),
@@ -980,6 +1021,7 @@ async function importSongFromZip(file: File): Promise<ImportedSong> {
     isFiniteNumber(project.revision) && project.revision > 0 ? Math.floor(project.revision) : 0;
   const revision = Math.max(exportedRevision, ...versions.map((version) => version.revision), 1);
   const updatedAt = Date.now();
+  const importedLoop = storedLoopFromRaw(project.loop);
   const doc: StoredSong = {
     version: 3,
     id: songId,
@@ -991,6 +1033,7 @@ async function importSongFromZip(file: File): Promise<ImportedSong> {
     tempo: tempoFromImportedDoc(project.tempo, tracks),
     timeSignature: sanitizeTimeSignature(project.timeSignature),
     metronomeOn: project.metronomeOn === true,
+    ...(importedLoop ? { loop: importedLoop } : {}),
     master: sanitizeMaster(project.master),
     masterInserts: sanitizeInserts(project.masterInserts),
     target: sanitizeTarget(project.target),
@@ -1176,6 +1219,8 @@ export default function App() {
     tempo,
     timeSignature,
     metronomeOn,
+    loopRange,
+    loopEnabled,
     master,
     masterInserts,
     target,
@@ -1189,6 +1234,8 @@ export default function App() {
     tempo,
     timeSignature,
     metronomeOn,
+    loopRange,
+    loopEnabled,
     master,
     masterInserts,
     target,
@@ -1218,6 +1265,8 @@ export default function App() {
     setTempo(state.tempo);
     setTimeSignature(state.timeSignature);
     setMetronomeOn(state.metronomeOn);
+    setLoopRange(state.loopRange);
+    setLoopEnabled(state.loopEnabled);
     setMaster(state.master);
     setMasterInserts(state.masterInserts);
     setTarget(state.target);
@@ -1612,6 +1661,7 @@ export default function App() {
       const nextTempo = inferSongTempo(doc, restoredTracks);
       const nextTimeSignature = sanitizeTimeSignature(doc.timeSignature);
       const nextMetronomeOn = doc.metronomeOn === true;
+      const nextLoop = sanitizeLoop(doc.loop);
       restoredTracks = retimeDrumTracks(restoredTracks, nextTempo).tracks;
       const nextKey = sanitizeSongKey(doc.key);
       const nextMaster = sanitizeMaster(doc.master);
@@ -1626,6 +1676,8 @@ export default function App() {
         tempo: nextTempo,
         timeSignature: nextTimeSignature,
         metronomeOn: nextMetronomeOn,
+        loopRange: nextLoop.range,
+        loopEnabled: nextLoop.enabled,
         master: nextMaster,
         masterInserts: nextInserts,
         target: nextTarget,
@@ -1640,6 +1692,8 @@ export default function App() {
       setTempo(nextTempo);
       setTimeSignature(nextTimeSignature);
       setMetronomeOn(nextMetronomeOn);
+      setLoopRange(nextLoop.range);
+      setLoopEnabled(nextLoop.enabled);
       setSongKey(nextKey);
       setMaster(nextMaster);
       setMasterInserts(nextInserts);
@@ -1650,8 +1704,6 @@ export default function App() {
       selectedClipRef.current = null;
       setSelectedClip(null);
       setDrumEditor(null);
-      setLoopRange(null);
-      setLoopEnabled(false);
       setNotesOpen(false);
       audioSavedIdsRef.current = new Set(audioRecords.keys());
       if (!options.keepBaseline) {
@@ -1780,6 +1832,8 @@ export default function App() {
           tempo: legacyTempo,
           timeSignature: sanitizeTimeSignature(legacyDoc.timeSignature),
           metronomeOn: legacyDoc.metronomeOn === true,
+          loopRange: null,
+          loopEnabled: false,
           master: sanitizeMaster(legacyDoc.master),
           masterInserts: sanitizeInserts(legacyDoc.masterInserts),
           target: sanitizeTarget(legacyDoc.target),
@@ -2051,6 +2105,8 @@ export default function App() {
           tempo,
           timeSignature,
           metronomeOn,
+          loopRange,
+          loopEnabled,
           master,
           masterInserts,
           target,
@@ -2067,6 +2123,8 @@ export default function App() {
       tempo,
       timeSignature,
       metronomeOn,
+      loopRange,
+      loopEnabled,
       master,
       masterInserts,
       target,
@@ -2096,6 +2154,8 @@ export default function App() {
       tempo,
       timeSignature,
       metronomeOn,
+      loopRange,
+      loopEnabled,
       master,
       masterInserts,
       target,
@@ -2147,6 +2207,8 @@ export default function App() {
     tempo,
     timeSignature,
     metronomeOn,
+    loopRange,
+    loopEnabled,
     master,
     masterInserts,
     target,
