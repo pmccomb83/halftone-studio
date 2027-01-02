@@ -180,6 +180,11 @@ export type LoopRange = {
   end: number;
 };
 
+/** Saved loop setting of a song: the range and whether the loop is on. */
+export type StoredLoop = LoopRange & {
+  enabled: boolean;
+};
+
 export type ClipMeta = Omit<AudioClip, 'data' | 'peaks'>;
 
 export type TrackMeta = Omit<Track, 'clips'> & {

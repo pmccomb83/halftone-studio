@@ -14,6 +14,22 @@ export type ChangelogEntry = {
 /** Release notes, newest first. Backfilled from the project history. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.13.0',
+    date: '2027-01-02',
+    title: 'Tempo-matched clips and saved loop',
+    summary:
+      'Recorded clips now follow the song tempo, and the loop setting saves with the song.',
+    groups: [
+      {
+        title: 'Studio',
+        items: [
+          'Adjust recorded and imported audio clips to match the song tempo when you change the tempo, keeping their pitch.',
+          'Save the loop range and on/off state with the song, and restore it on load, export, import, and undo.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.12.0',
     date: '2027-01-01',
     title: 'More effects, master EQ, and drum edits',
