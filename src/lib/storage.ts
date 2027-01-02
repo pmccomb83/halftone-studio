@@ -4,6 +4,7 @@ import type {
   Playlist,
   PluginInstance,
   SongKey,
+  StoredLoop,
   TargetLufs,
   TrackMeta,
 } from '../types';
@@ -36,6 +37,8 @@ export type StoredSong = {
   timeSignature?: DrumTimeSignature;
   /** Metronome on or off for this song. Songs saved before this setting start off. */
   metronomeOn?: boolean;
+  /** Loop range and on/off state for this song. Songs saved before this setting have no loop. */
+  loop?: StoredLoop;
   master: MasterSettings;
   masterInserts: PluginInstance[];
   target: TargetLufs;
@@ -82,6 +85,7 @@ export type LoadedStoredSession = {
   tempo?: unknown;
   timeSignature?: unknown;
   metronomeOn?: unknown;
+  loop?: unknown;
   master?: unknown;
   masterInserts?: unknown;
   target?: unknown;
